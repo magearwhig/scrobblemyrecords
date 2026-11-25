@@ -1,11 +1,14 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 
 import '@testing-library/jest-dom';
 import AlbumDetailPage from '../../../src/renderer/pages/AlbumDetailPage';
 import { imagesApi, statsApi } from '../../../src/renderer/services/statsApi';
-import { AlbumDetailResponse } from '../../../src/shared/types';
+import {
+  AlbumDetailRecord as AlbumRecord,
+  AlbumDetailResponse,
+} from '../../../src/shared/types';
 
 // Mock recharts to avoid rendering issues in jsdom (used by AlbumListeningArc)
 jest.mock('recharts', () => ({
@@ -62,8 +65,18 @@ const baseAlbumData: AlbumDetailResponse = {
     { period: '2024-02', playCount: 42, trackCount: 5 },
   ],
   inCollection: false,
+  records: [],
   mappings: {},
 };
+
+const record = (releaseId: number, extra: Partial<AlbumRecord> = {}) => ({
+  releaseId,
+  artist: 'Radiohead',
+  title: 'Kid A',
+  format: ['Vinyl', 'LP'],
+  label: ['XL Recordings'],
+  ...extra,
+});
 
 const setSelectedAlbum = (
   value: { artist: string; album: string } | string | null
@@ -420,16 +433,81 @@ describe('AlbumDetailPage', () => {
         screen.getByRole('button', { name: /^view in collection$/i })
       ).toBeInTheDocument();
     });
-    // The mapping card also shows a "View Release Details" button
-    expect(
-      screen.getByRole('button', { name: /view release details/i })
-    ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Add Kid A to a crate' })
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(mockGetCratesForRelease).toHaveBeenCalledWith(12345)
     );
+  });
+
+  it('lists every record you own, each opening its own Release Details', async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        inCollection: true,
+        collectionReleaseId: 1,
+        collectionArtist: 'Radiohead',
+        collectionAlbum: 'Kid A',
+        records: [
+          record(1, { year: 2000, catalogNumber: 'XLLP 782' }),
+          record(2, { year: 0, format: ['CD'], label: [] }),
+        ],
+      },
+    });
+    render(<AlbumDetailPage />);
+
+    const card = await screen.findByRole('region', { name: 'Your records' });
+    const items = within(card).getAllByRole('listitem');
+    expect(
+      within(items[0]).getByText('2000 · Vinyl, LP · XL Recordings · XLLP 782')
+    ).toBeInTheDocument();
+    // An unknown year (Discogs 0) and no label are left out
+    expect(within(items[1]).getByText('CD')).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', {
+      name: /^scrobble this record/i,
+    });
+    expect(buttons).toHaveLength(2);
+
+    await userEvent.click(buttons[1]);
+
+    expect(localStorage.setItem).toHaveBeenCalledWith(
+      'selectedRelease',
+      JSON.stringify({ id: 2, artist: 'Radiohead', title: 'Kid A' })
+    );
+    expect(localStorage.setItem).toHaveBeenCalledWith(
+      'selectedCollectionItemId',
+      '2'
+    );
+    expect(window.location.hash).toBe('#release-details?from=album');
+  });
+
+  it('calls a single record "Your record"', async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        inCollection: true,
+        collectionReleaseId: 1,
+        records: [record(1)],
+      },
+    });
+    render(<AlbumDetailPage />);
+
+    expect(
+      await screen.findByRole('region', { name: 'Your record' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Scrobble this record: Kid A' })
+    ).toBeInTheDocument();
+  });
+
+  it('has no records card for an album you do not own', async () => {
+    render(<AlbumDetailPage />);
+
+    await screen.findByText('Kid A', { selector: 'h1' });
+    expect(screen.queryByText(/^your records?$/i)).not.toBeInTheDocument();
   });
 
   it('back button navigates to the ?from= page', async () => {
@@ -586,7 +664,6 @@ describe('AlbumDetailPage', () => {
     });
     expect(screen.getByText('Artist Mapping')).toBeInTheDocument();
     expect(screen.getByText('Compound Artist')).toBeInTheDocument();
-    expect(screen.getByText('In Your Collection')).toBeInTheDocument();
   });
 
   // -------------------------------------------------------------- forward-compat

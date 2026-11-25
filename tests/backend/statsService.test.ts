@@ -5275,6 +5275,89 @@ describe('StatsService', () => {
     });
   });
 
+  describe('getAlbumDetail lists every record you own of the album', () => {
+    const now = Math.floor(Date.now() / 1000);
+    const pressing = (id: number, artist = 'Luna') =>
+      createMockCollectionItem({
+        id,
+        artist,
+        title: 'Penthouse',
+        coverImage: `https://example.com/${id}.jpg`,
+      });
+
+    beforeEach(() => {
+      mockHistoryStorage.getIndex.mockResolvedValue(
+        createMockIndex({
+          'luna|penthouse': {
+            lastPlayed: now,
+            playCount: 3,
+            plays: [{ timestamp: now }, { timestamp: now }, { timestamp: now }],
+          },
+        })
+      );
+    });
+
+    it('returns each pressing once, with what tells them apart', async () => {
+      const first = pressing(1);
+      const second = pressing(2, 'Luna (5)');
+      const other = createMockCollectionItem({
+        id: 3,
+        artist: 'Luna',
+        title: 'Bewitched',
+      });
+
+      const result = await statsService.getAlbumDetail('Luna', 'Penthouse', [
+        first,
+        second,
+        { ...first },
+        other,
+      ]);
+
+      expect(result.records).toEqual([
+        {
+          releaseId: 1,
+          artist: 'Luna',
+          title: 'Penthouse',
+          year: 2021,
+          format: ['Vinyl', 'LP'],
+          label: ['Test Label'],
+          coverUrl: 'https://example.com/1.jpg',
+        },
+        expect.objectContaining({ releaseId: 2, artist: 'Luna (5)' }),
+      ]);
+      // Plays belong to the album, never to a copy
+      expect(result.playCount).toBe(3);
+      expect(result.collectionReleaseId).toBe(1);
+    });
+
+    it("shows a record's details as they are now, after a collection refresh", async () => {
+      const before = pressing(1);
+      await statsService.getAlbumDetail('Luna', 'Penthouse', [before]);
+
+      const refreshed = {
+        ...before,
+        release: { ...before.release, year: 1995, label: ['Elektra'] },
+      };
+      const result = await statsService.getAlbumDetail('Luna', 'Penthouse', [
+        refreshed,
+      ]);
+
+      expect(result.records[0]).toMatchObject({
+        year: 1995,
+        label: ['Elektra'],
+      });
+    });
+
+    it('is empty for an album you do not own', async () => {
+      const result = await statsService.getAlbumDetail('Luna', 'Penthouse', [
+        createMockCollectionItem({ id: 3, artist: 'Luna', title: 'Bewitched' }),
+      ]);
+
+      expect(result.records).toEqual([]);
+      expect(result.inCollection).toBe(false);
+    });
+  });
+
   describe('getTrackDetail mapping service integration', () => {
     // Helper to create a mock index with track info
     const createMockIndexWithTracks = (

@@ -516,3 +516,112 @@ describe('movesPlaysTo with merges saved on another version', () => {
     expect(resolve.movesPlaysTo(name => name === 'c')('b', 'base')).toBe(true);
   });
 });
+
+describe('ownedCopies (every record you own of an album)', () => {
+  const base = {
+    mapTrack: trackMapperFrom([]),
+    resolveArtist: (name: string) => name.toLowerCase(),
+    fuzzyKey: (artist: string, album: string) =>
+      `${artist.toLowerCase().replace(/\s*\(\d+\)$/, '')}|${album.toLowerCase()}`,
+  };
+
+  it('lists every pressing, the one a mapping links first', () => {
+    const pressing1 = item(1, 'Weezer', 'Pinkerton');
+    const pressing2 = item(2, 'Weezer', 'Pinkerton');
+    const resolve = createPlayIdentityResolver({
+      ...base,
+      albumMappings: [
+        albumMapping('weezer', 'pinkerton (deluxe)', 'Weezer', 'Pinkerton', 2),
+      ],
+      collection: [pressing1, pressing2],
+    });
+
+    expect(resolve.ownedCopies('Weezer', 'Pinkerton')).toEqual([
+      pressing2,
+      pressing1,
+    ]);
+    // Opened under a merged version's name: the same records
+    expect(resolve.ownedCopies('weezer', 'pinkerton (deluxe)')).toEqual([
+      pressing2,
+      pressing1,
+    ]);
+  });
+
+  it('includes a pressing credited with a Discogs number suffix', () => {
+    const plain = item(1, 'Luna', 'Penthouse');
+    const suffixed = item(2, 'Luna (5)', 'Penthouse');
+    const resolve = createPlayIdentityResolver({
+      ...base,
+      albumMappings: [],
+      collection: [plain, suffixed],
+    });
+
+    expect(resolve.ownedCopies('Luna', 'Penthouse')).toEqual([plain, suffixed]);
+  });
+
+  it('includes a record a mapping links under another artist', () => {
+    const blockhead = item(3, 'Aesop Rock, Blockhead', 'Garbology');
+    const resolve = createPlayIdentityResolver({
+      ...base,
+      albumMappings: [
+        albumMapping(
+          'aesop rock',
+          'garbology',
+          'Aesop Rock, Blockhead',
+          'Garbology',
+          3
+        ),
+      ],
+      collection: [blockhead],
+    });
+
+    expect(resolve.ownedCopies('Aesop Rock', 'Garbology')).toEqual([blockhead]);
+  });
+
+  it('leaves out other albums, the same title by another artist and repeats', () => {
+    const record = item(1, 'Band', 'Record');
+    const resolve = createPlayIdentityResolver({
+      ...base,
+      albumMappings: [],
+      collection: [
+        record,
+        { ...record },
+        item(2, 'Band', 'Other Record'),
+        item(3, 'Someone Else', 'Record'),
+      ],
+    });
+
+    expect(resolve.ownedCopies('Band', 'Record')).toEqual([record]);
+  });
+
+  it('is empty for an album you do not own', () => {
+    const resolve = createPlayIdentityResolver({
+      ...base,
+      albumMappings: [],
+      collection: [item(1, 'Band', 'Record')],
+    });
+
+    expect(resolve.ownedCopies('Band', 'Nope')).toEqual([]);
+  });
+
+  it("opened under a spelling that only matches loosely, still lists the owner's other pressings", () => {
+    const record = item(1, 'Band', 'Record');
+    const deluxe = item(2, 'Band', 'Record (Deluxe Edition)');
+    const resolve = createPlayIdentityResolver({
+      ...base,
+      // Edition notes don't count, like the real spelling-tolerant key
+      fuzzyKey: (artist, album) =>
+        `${artist.toLowerCase()}|${album.toLowerCase().replace(/\s*\((deluxe edition|remastered)\)$/, '')}`,
+      albumMappings: [
+        albumMapping('band', 'record (deluxe edition)', 'Band', 'Record', 1),
+      ],
+      collection: [record, deluxe],
+    });
+
+    expect(resolve.ownedCopies('Band', 'Record')).toEqual([record, deluxe]);
+    expect(resolve.ownedCopies('Band', 'Record (Remastered)')).toEqual([
+      record,
+      deluxe,
+    ]);
+  });
+});

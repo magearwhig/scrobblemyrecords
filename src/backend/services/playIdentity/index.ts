@@ -93,6 +93,12 @@ export interface PlayIdentityResolver {
    */
   ownedByArtist(artist: string): CollectionItem[];
   /**
+   * Every record you own of an album (each pressing once): the owner
+   * `album()` gives first, then records whose own name, or a mapping linked
+   * to them, is this album, then other copies of the owner (`recordKey`)
+   */
+  ownedCopies(artist: string, album: string): CollectionItem[];
+  /**
    * Groups copies of one album (same merged album), so a play owned by one
    * copy counts for all; see PlayIdentityService.readModel
    */
@@ -400,6 +406,43 @@ export function createPlayIdentityResolver(
       stripDiscogsSuffixes(item.release.artist),
       item.release.title
     ).key;
+  // Every record of a merged album: by its own name (any spelling of its
+  // artist) and by album mappings linked to it
+  const copiesByAlbumKey = new Map<string, CollectionItem[]>();
+  const addCopy = (key: string, item: CollectionItem) => {
+    const items = copiesByAlbumKey.get(key) ?? [];
+    if (!items.includes(item)) items.push(item);
+    copiesByAlbumKey.set(key, items);
+  };
+  for (const item of collection) {
+    for (const artist of recordArtists(item)) {
+      addCopy(canonicalize(artist, item.release.title).key, item);
+    }
+  }
+  for (const m of albumMappings) {
+    const item = isCollectionLinked(m)
+      ? itemsById.get(m.collectionId)
+      : undefined;
+    if (item) addCopy(canonicalize(m.historyArtist, m.historyAlbum).key, item);
+  }
+  const ownedCopies = (artist: string, albumName: string) => {
+    const { albumKey, collectionItem: owner } = album(artist, albumName);
+    if (!owner) return [];
+    const ownerRecord = recordKey(owner);
+    const copies = [
+      owner,
+      ...(copiesByAlbumKey.get(albumKey) ?? []),
+      // The owner's own album too: a name that only matches the owner
+      // loosely has a key of its own
+      ...Array.from(recordArtists(owner)).flatMap(
+        name =>
+          copiesByAlbumKey.get(canonicalize(name, owner.release.title).key) ??
+          []
+      ),
+      ...collection.filter(item => recordKey(item) === ownerRecord),
+    ];
+    return copies.filter((item, i) => copies.indexOf(item) === i);
+  };
   const isOwnName = (
     item: CollectionItem,
     artist: string,
@@ -425,6 +468,7 @@ export function createPlayIdentityResolver(
     album,
     movesPlaysTo,
     ownedByArtist,
+    ownedCopies,
     recordKey,
     isOwnName,
     trackMappingsFor,

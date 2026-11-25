@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 
 import './AlbumDetailPage.page.css';
 
-import { AlbumDetailResponse } from '../../shared/types';
+import { AlbumDetailRecord, AlbumDetailResponse } from '../../shared/types';
 import AlbumLabelLine from '../components/AlbumLabelLine';
 import ArtistLink from '../components/ArtistLink';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
@@ -45,6 +45,17 @@ const PAGE_NAMES: Record<string, string> = {
  */
 const stripDisambiguation = (name: string): string =>
   name.replace(/\s+\(\d+\)$/, '');
+
+/** What tells one pressing from another: year, format, label, catalog no. */
+const recordDetails = (record: AlbumDetailRecord): string =>
+  [
+    record.year ? String(record.year) : '',
+    record.format.join(', '),
+    Array.from(new Set(record.label)).join(', '),
+    record.catalogNumber ?? '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 /** Album identification stored in localStorage by AlbumLink navigation. */
 interface SelectedAlbumInfo {
@@ -245,25 +256,30 @@ const AlbumDetailPage: React.FC = () => {
     [displayArtist]
   );
 
+  /** Release Details for one record you own, to scrobble or manage it */
+  const openRecord = useCallback(
+    (releaseId: number, artist: string, title: string) => {
+      // ReleaseDetailsPage reads release info from localStorage, mirroring
+      // the AlbumCard navigation pattern.
+      localStorage.setItem(
+        'selectedRelease',
+        JSON.stringify({ id: releaseId, artist, title })
+      );
+      // Owned records only; CollectionItem.id is the Discogs release id
+      localStorage.setItem('selectedCollectionItemId', releaseId.toString());
+      navigate(ROUTES.RELEASE_DETAILS, { from: 'album' });
+    },
+    []
+  );
+
   const handleViewInCollection = useCallback(() => {
     if (!data?.collectionReleaseId) return;
-    // ReleaseDetailsPage reads release info from localStorage, mirroring
-    // the AlbumCard navigation pattern.
-    localStorage.setItem(
-      'selectedRelease',
-      JSON.stringify({
-        id: data.collectionReleaseId,
-        artist: data.collectionArtist ?? data.artist,
-        title: data.collectionAlbum ?? data.album,
-      })
+    openRecord(
+      data.collectionReleaseId,
+      data.collectionArtist ?? data.artist,
+      data.collectionAlbum ?? data.album
     );
-    // Only shown for owned albums; CollectionItem.id is the Discogs release id
-    localStorage.setItem(
-      'selectedCollectionItemId',
-      data.collectionReleaseId.toString()
-    );
-    navigate(ROUTES.RELEASE_DETAILS, { from: 'album' });
-  }, [data]);
+  }, [data, openRecord]);
 
   const handlePlayAlbum = useCallback(() => {
     if (!data) return;
@@ -476,28 +492,65 @@ const AlbumDetailPage: React.FC = () => {
             </div>
           )}
 
-          {data.inCollection && (
-            <div className='detail-page-section album-detail-mapping-card'>
-              <h3>In Your Collection</h3>
-              {data.collectionArtist && data.collectionAlbum && (
-                <p className='detail-page-meta'>
-                  Stored as{' '}
-                  <strong>
-                    {data.collectionArtist} &mdash; {data.collectionAlbum}
-                  </strong>
-                </p>
-              )}
-              {data.collectionReleaseId && (
-                <Button
-                  variant='outline'
-                  size='small'
-                  onClick={handleViewInCollection}
-                  iconLeft={<Library size={14} aria-hidden='true' />}
-                >
-                  View Release Details
-                </Button>
-              )}
-            </div>
+          {data.records.length > 0 && (
+            <section
+              className='detail-page-section album-detail-mapping-card'
+              aria-labelledby='album-detail-records-heading'
+            >
+              <h3 id='album-detail-records-heading'>
+                {data.records.length === 1 ? 'Your record' : 'Your records'}
+              </h3>
+              <ul className='album-detail-record-list'>
+                {data.records.map(record => {
+                  const detailsId = `album-detail-record-${record.releaseId}`;
+                  return (
+                    <li key={record.releaseId} className='album-detail-record'>
+                      {record.coverUrl ? (
+                        <img
+                          className='album-detail-record-cover'
+                          src={record.coverUrl}
+                          alt=''
+                        />
+                      ) : (
+                        <div
+                          className='album-detail-record-cover album-detail-record-cover--empty'
+                          aria-hidden='true'
+                        >
+                          <Disc3 size={20} aria-hidden='true' />
+                        </div>
+                      )}
+                      <div className='album-detail-record-info'>
+                        <span className='album-detail-record-name'>
+                          {record.artist} &mdash; {record.title}
+                        </span>
+                        <span
+                          id={detailsId}
+                          className='album-detail-record-details'
+                        >
+                          {recordDetails(record)}
+                        </span>
+                        <Button
+                          variant='outline'
+                          size='small'
+                          onClick={() =>
+                            openRecord(
+                              record.releaseId,
+                              record.artist,
+                              record.title
+                            )
+                          }
+                          iconLeft={<Disc3 size={14} aria-hidden='true' />}
+                          aria-label={`Scrobble this record: ${record.title}`}
+                          aria-describedby={detailsId}
+                        >
+                          Scrobble this record
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
 
           {mappings.albumMapping && (

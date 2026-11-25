@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7511%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7523%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -310,6 +310,11 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 - Merge action on each album row to fold one version of an album into another (e.g. a live or deluxe edition)
 - First/last played dates
 - External links to Last.fm and Spotify
+
+**Album Page:**
+- Plays across every version of the album, listening arc, most played tracks (merge tracks by hand) and the mappings that shape it
+- **Your records**: every pressing you own of the album (year, format, label), each with **Scrobble this record** to open its Release Details; plays belong to the album, never to one copy
+- Opens for a record you own but never played
 
 **Track Detail Page:**
 - Play trend chart with period selector

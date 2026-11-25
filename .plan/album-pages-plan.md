@@ -1,6 +1,7 @@
 # Album and record pages: one overview, one scrobble screen
 
-Status: in progress 2026-11-25. Step 1 implemented on `feat/artist-owned-records`.
+Status: in progress 2026-11-25. Step 1 merged (#37); step 2 implemented on
+`feat/album-your-records`.
 
 ## Problem
 
@@ -42,6 +43,10 @@ copy was played, so copy-level play counts are never added up.
    a "Scrobble this record" action that opens Release Details for that
    release. Release Details links back to the album overview. Unowned albums
    unchanged.
+   Done 2026-11-25: `identity.ownedCopies(artist, album)` (the owner first,
+   then records named as the album or linked to it by a mapping, then other
+   copies of the owner); `AlbumDetailResponse.records`. Release Details
+   already linked back ("Listening stats", "Back to Album").
 3. **Consistent links.** Album titles always open the overview; scrobble and
    manage actions open the record. Album and release go in the URL (keeping
    the localStorage fallback) so reloads, back links and new tabs work.
@@ -52,3 +57,11 @@ Real data (copy): 65 artists gain records they own but never played (e.g.
 Andrew Bird's *Hark!* and *Inside Problems*), 14 artists you only own now list
 their records. Spot-checked ten: none were in the scrobble history under any
 spelling, so they are real gaps, not matching misses.
+
+## Step 2 notes
+
+`CollectionItem.id` is the Discogs release id, so two copies of the same
+pressing are one row (Release Details is per pressing anyway). Real data
+(copy): all 1,194 owned releases list themselves on their album page; 17
+albums show two pressings (e.g. Pinkerton 2013 MoFi and 2016). Doolittle and
+Doolittle 25 show together because an album mapping merges them.
