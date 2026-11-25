@@ -392,7 +392,7 @@ describe('LastFmHistoryTab list rows', () => {
 
     expect(
       await screen.findByRole('button', {
-        name: 'View Triple Fat Lice in your collection',
+        name: 'Open your record of Triple Fat Lice',
       })
     ).toBeInTheDocument();
     expect(

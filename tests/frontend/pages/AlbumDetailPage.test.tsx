@@ -339,7 +339,7 @@ describe('AlbumDetailPage', () => {
     expect(screen.queryByTestId('album-label-line')).not.toBeInTheDocument();
   });
 
-  it('does not render "View in Collection" when inCollection is false', async () => {
+  it('has no record button when the album is not owned', async () => {
     render(<AlbumDetailPage />);
     await waitFor(() => {
       expect(
@@ -347,7 +347,9 @@ describe('AlbumDetailPage', () => {
       ).toBeInTheDocument();
     });
     expect(
-      screen.queryByRole('button', { name: /view in collection/i })
+      screen.queryByRole('button', {
+        name: /scrobble this record|choose a record/i,
+      })
     ).not.toBeInTheDocument();
     // Crates only hold owned albums
     expect(
@@ -416,7 +418,7 @@ describe('AlbumDetailPage', () => {
     });
   });
 
-  it('renders "View in Collection" when inCollection is true with a release id', async () => {
+  it('offers Scrobble this record in the header for an album with one record', async () => {
     mockStatsApi.getAlbumDetail.mockResolvedValue({
       success: true,
       data: {
@@ -425,14 +427,17 @@ describe('AlbumDetailPage', () => {
         collectionReleaseId: 12345,
         collectionArtist: 'Radiohead',
         collectionAlbum: 'Kid A',
+        records: [record(12345)],
       },
     });
     render(<AlbumDetailPage />);
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /^view in collection$/i })
-      ).toBeInTheDocument();
+    const user = userEvent.setup();
+    const header = await screen.findByRole('button', {
+      name: /^scrobble this record$/i,
     });
+    await user.click(header);
+    expect(window.location.hash).toMatch(/^#release-details\?id=12345&/);
+
     expect(
       screen.getByRole('button', { name: 'Add Kid A to a crate' })
     ).toBeInTheDocument();
@@ -480,7 +485,34 @@ describe('AlbumDetailPage', () => {
       'selectedCollectionItemId',
       '2'
     );
-    expect(window.location.hash).toBe('#release-details?from=album');
+    // The record by id, and the way back to this exact album
+    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect(window.location.hash.startsWith('#release-details?')).toBe(true);
+    expect(params.get('id')).toBe('2');
+    expect(params.get('from')).toBe('album');
+    expect(params.get('returnTo')).toBe('album?artist=Radiohead&album=Kid+A');
+  });
+
+  it('with several records, Choose a record takes you to the list', async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        inCollection: true,
+        collectionReleaseId: 1,
+        records: [record(1), record(2)],
+      },
+    });
+    const user = userEvent.setup();
+    render(<AlbumDetailPage />);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Choose a record' })
+    );
+
+    const list = screen.getByRole('region', { name: 'Your records' });
+    expect(list).toHaveFocus();
+    expect(window.location.hash).toBe('');
   });
 
   it('calls a single record "Your record"', async () => {
@@ -508,6 +540,73 @@ describe('AlbumDetailPage', () => {
 
     await screen.findByText('Kid A', { selector: 'h1' });
     expect(screen.queryByText(/^your records?$/i)).not.toBeInTheDocument();
+  });
+
+  it('opens the album named in the URL, ahead of the stored one', async () => {
+    window.location.hash = '#album?artist=Weezer&album=Pinkerton&from=stats';
+    render(<AlbumDetailPage />);
+
+    await waitFor(() =>
+      expect(mockStatsApi.getAlbumDetail).toHaveBeenCalledWith(
+        'Weezer',
+        'Pinkerton'
+      )
+    );
+    expect(mockStatsApi.getAlbumDetail).not.toHaveBeenCalledWith(
+      'Radiohead',
+      'Kid A'
+    );
+  });
+
+  it('stores the album opened from its URL, for pages that come back by route', async () => {
+    // Storage still holds Kid A (beforeEach); the URL names Pinkerton
+    window.location.hash = '#album?artist=Weezer&album=Pinkerton&from=stats';
+    render(<AlbumDetailPage />);
+
+    await waitFor(() =>
+      expect(localStorage.setItem).toHaveBeenCalledWith(
+        'selectedAlbum',
+        JSON.stringify({ artist: 'Weezer', album: 'Pinkerton' })
+      )
+    );
+  });
+
+  it('shows no album for a URL naming only half of one', async () => {
+    window.location.hash = '#album?artist=Weezer&from=stats';
+    render(<AlbumDetailPage />);
+
+    expect(await screen.findByText('No album selected')).toBeInTheDocument();
+    expect(mockStatsApi.getAlbumDetail).not.toHaveBeenCalled();
+  });
+
+  it('loads another album when the URL changes on the same page', async () => {
+    window.location.hash = '#album?artist=Radiohead&album=Kid%20A';
+    render(<AlbumDetailPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Kid A' });
+
+    window.location.hash = '#album?artist=Weezer&album=Pinkerton';
+    window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+
+    await waitFor(() =>
+      expect(mockStatsApi.getAlbumDetail).toHaveBeenLastCalledWith(
+        'Weezer',
+        'Pinkerton'
+      )
+    );
+  });
+
+  it('goes back to the exact page it came from', async () => {
+    window.location.hash =
+      '#album?artist=Radiohead&album=Kid%20A&from=release-details&returnTo=release-details%3Fid%3D42';
+    const user = userEvent.setup();
+    render(<AlbumDetailPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Kid A' });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Back to Release Details' })
+    );
+
+    expect(window.location.hash).toBe('#release-details?id=42');
   });
 
   it('back button navigates to the ?from= page', async () => {

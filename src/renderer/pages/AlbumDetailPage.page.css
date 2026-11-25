@@ -124,6 +124,12 @@
    Your records: each owned pressing, opening its Release Details
    ========================================================================== */
 
+/* Focused by "Choose a record" */
+.album-detail-records:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
 .album-detail-record-list {
   list-style: none;
   padding: 0;

@@ -37,6 +37,31 @@ describe('DustyCornersSection compact', () => {
     expect(navigate).toHaveBeenCalledWith('what-to-play?tab=dusty');
   });
 
+  it('opens your record from the card, the album overview from its title', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <DustyCornersSection albums={[album(1)]} compact />
+    );
+
+    await user.click(
+      container.querySelector('.dusty-corners-card') as HTMLElement
+    );
+    expect(navigate).toHaveBeenCalledWith(
+      expect.stringMatching(/^release-details\?id=1&from=/)
+    );
+    expect(localStorage.setItem).toHaveBeenCalledWith(
+      'selectedCollectionItemId',
+      '1'
+    );
+
+    const title = screen.getByRole('link', {
+      name: 'View album details for Album 1',
+    });
+    expect(title.getAttribute('href')).toMatch(
+      /^#album\?artist=Artist\+1&album=Album\+1&from=/
+    );
+  });
+
   it('plays a record with an icon button, not a text glyph', () => {
     render(<DustyCornersSection albums={[album(1)]} compact />);
 

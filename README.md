@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7523%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7561%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -262,7 +262,7 @@ Your personalized dashboard showing key metrics and insights at a glance:
 - One-click navigation to relevant pages
 
 **Recent Activity:**
-- Last 5 albums you played (album-focused view)
+- Albums you played lately: a row opens the album page, and the record button on ones you own opens your record
 - Monthly top 5 artists and albums
 - On This Day: what you were listening to on this date in previous years
 - Calendar heatmap of listening activity
@@ -313,8 +313,14 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 
 **Album Page:**
 - Plays across every version of the album, listening arc, most played tracks (merge tracks by hand) and the mappings that shape it
-- **Your records**: every pressing you own of the album (year, format, label), each with **Scrobble this record** to open its Release Details; plays belong to the album, never to one copy
+- **Your records**: every pressing you own of the album (year, format, label), each with **Scrobble this record** to open its Release Details; plays belong to the album, never to one copy. The header button scrobbles your only record, or with several, **Choose a record** takes you to the list
 - Opens for a record you own but never played
+
+**Album and record links:**
+- An album's name opens the album page everywhere; scrobble and manage actions (Owned badges, record buttons, collection cards, crates, suggestions, Dusty Corners) open your record
+- The album and the record are in the URL (`#album?artist=…&album=…`, `#release-details?id=…`), so reloads, new tabs (Cmd/Ctrl-click an album name) and bookmarks open the same page
+- Back buttons name the page you came from and return to it exactly (e.g. the album or the crate you opened a record from)
+- A record opened from its URL still gets its crate and discard controls: the server says whether that exact release is in your collection
 
 **Track Detail Page:**
 - Play trend chart with period selector

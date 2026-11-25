@@ -350,6 +350,14 @@ class ApiService {
     return response.data.data;
   }
 
+  /** Whether this exact release is in the collection */
+  async isReleaseOwned(releaseId: number): Promise<boolean> {
+    const response = await this.api.get(
+      `/collection/release/${releaseId}/owned`
+    );
+    return response.data.data.owned === true;
+  }
+
   async getCacheProgress(username: string): Promise<DiscogsCollectionProgress> {
     const response = await this.api.get(`/collection/${username}/progress`);
     return response.data.data;

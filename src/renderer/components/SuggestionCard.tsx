@@ -2,7 +2,7 @@ import { Music } from 'lucide-react';
 import React, { useState } from 'react';
 
 import { SuggestionResult, SuggestionFactors } from '../../shared/types';
-import { navigate } from '../routes';
+import { openRecord } from '../utils/detailLinks';
 
 import AlbumLink from './AlbumLink';
 import ArtistLink from './ArtistLink';
@@ -71,12 +71,14 @@ const SuggestionCard: React.FC<SuggestionCardProps> = ({
     return labels[name] || name;
   };
 
-  const handleViewDetails = () => {
-    // Same keys as AlbumCard in the collection
-    localStorage.setItem('selectedRelease', JSON.stringify(release));
-    localStorage.setItem('selectedCollectionItemId', album.id.toString());
-    navigate('release-details');
-  };
+  // Suggestions come from the collection: open the record you own
+  const handleViewDetails = () =>
+    openRecord({
+      id: release.id,
+      artist: release.artist,
+      title: release.title,
+      owned: true,
+    });
 
   return (
     <div className='suggestion-card'>
@@ -88,7 +90,7 @@ const SuggestionCard: React.FC<SuggestionCardProps> = ({
             ? `url(${release.cover_image})`
             : 'none',
         }}
-        title='View album details'
+        title='Open your record'
       >
         {!release.cover_image && <Music size={32} aria-hidden='true' />}
       </div>

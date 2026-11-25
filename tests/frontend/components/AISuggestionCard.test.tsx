@@ -202,7 +202,7 @@ describe('AISuggestionCard', () => {
       render(<AISuggestionCard suggestion={noCoverSuggestion} />);
 
       // The emoji is in the cover div as text content
-      expect(screen.getByTitle('View album details')).toBeInTheDocument();
+      expect(screen.getByTitle('Open your record')).toBeInTheDocument();
     });
   });
 
@@ -246,15 +246,23 @@ describe('AISuggestionCard', () => {
 
       await user.click(screen.getByRole('button', { name: 'Open release' }));
 
-      expect(window.location.hash).toBe('#release-details');
+      expect(window.location.hash).toMatch(
+        new RegExp(
+          `^#release-details\\?id=${mockSuggestion.album?.release.id}&from=`
+        )
+      );
     });
 
     it('should navigate to release details when cover is clicked', async () => {
       render(<AISuggestionCard suggestion={mockSuggestion} />);
 
-      await user.click(screen.getByTitle('View album details'));
+      await user.click(screen.getByTitle('Open your record'));
 
-      expect(window.location.hash).toBe('#release-details');
+      expect(window.location.hash).toMatch(
+        new RegExp(
+          `^#release-details\\?id=${mockSuggestion.album?.release.id}&from=`
+        )
+      );
     });
 
     it('should render empty state when release is missing', () => {

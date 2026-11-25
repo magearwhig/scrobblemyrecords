@@ -272,6 +272,14 @@
   white-space: nowrap;
 }
 
+/* Opens the record you own; an empty one on other rows keeps times aligned */
+.dashboard-album-record {
+  flex-shrink: 0;
+  width: 1.875rem;
+  height: 1.875rem;
+  justify-content: center;
+}
+
 /* Monthly Highlights */
 .dashboard-highlights-grid {
   display: grid;

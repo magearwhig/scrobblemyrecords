@@ -25,16 +25,45 @@ describe('AlbumLink', () => {
     expect(screen.getByText('OK Computer')).toBeInTheDocument();
   });
 
-  it('should have correct role and tabIndex for accessibility', () => {
-    // Arrange & Act
+  it("is a real link to the album's address, so it opens in a new tab too", () => {
+    window.location.hash = '#history?view=tracks';
     render(<AlbumLink artist='Radiohead' album='OK Computer' />);
 
-    // Assert
     const link = screen.getByRole('link', {
       name: /view album details for ok computer/i,
     });
-    expect(link).toBeInTheDocument();
-    expect(link).toHaveAttribute('tabindex', '0');
+    expect(link.tagName).toBe('A');
+    const href = link.getAttribute('href') ?? '';
+    expect(href.startsWith('#album?')).toBe(true);
+    expect(Object.fromEntries(new URLSearchParams(href.split('?')[1]))).toEqual(
+      {
+        artist: 'Radiohead',
+        album: 'OK Computer',
+        from: 'history',
+        returnTo: 'history?view=tracks',
+      }
+    );
+  });
+
+  it('leaves a Cmd/Ctrl click to the browser (new tab), still not opening the card behind it', () => {
+    const parentClick = jest.fn();
+    render(
+      <div onClick={parentClick}>
+        <AlbumLink artist='Radiohead' album='OK Computer' />
+      </div>
+    );
+    const link = screen.getByRole('link');
+    const event = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      metaKey: true,
+    });
+
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(parentClick).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('');
   });
 
   it('should store JSON {artist, album} in localStorage on click', async () => {

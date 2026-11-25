@@ -1,5 +1,11 @@
-import { ExternalLink, Disc3, Play, Library, Unlink } from 'lucide-react';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { ExternalLink, Disc3, Play, Unlink } from 'lucide-react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react';
 
 import './AlbumDetailPage.page.css';
 
@@ -19,25 +25,16 @@ import { getApiService } from '../services/api';
 import { statsApi } from '../services/statsApi';
 import { lookUpMissingCovers } from '../utils/albumCovers';
 import { formatLocalDateOnly, formatRelativeTime } from '../utils/dateUtils';
+import {
+  albumPage,
+  backLink,
+  openRecord,
+  readAlbumFromUrl,
+} from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
 import { playAlbumOnSpotify } from '../utils/spotifyUtils';
 
 const logger = createLogger('AlbumDetailPage');
-
-/** Page name mapping for back navigation label. */
-const PAGE_NAMES: Record<string, string> = {
-  [ROUTES.HOME]: 'Dashboard',
-  [ROUTES.STATS]: 'Stats',
-  [ROUTES.HISTORY]: 'History',
-  [ROUTES.COLLECTION]: 'Collection',
-  [ROUTES.DISCOVERY]: 'Discovery',
-  [ROUTES.DISCARD_PILE]: 'Discard Pile',
-  [ROUTES.WHAT_TO_PLAY]: 'What to Play',
-  [ROUTES.WRAPPED]: 'Wrapped',
-  [ROUTES.ARTIST_DETAIL]: 'Artist',
-  [ROUTES.TRACK_DETAIL]: 'Track',
-  [ROUTES.RELEASE_DETAILS]: 'Release Details',
-};
 
 /**
  * Strip Discogs disambiguation suffix like " (2)" from artist names
@@ -64,11 +61,11 @@ interface SelectedAlbumInfo {
 }
 
 /**
- * Album detail page showing play stats, tracks, listening arc, and any
- * surfaced mappings (album / artist / compound). Reads the selected album
- * from `localStorage('selectedAlbum')` (JSON `{ artist, album }`) set by
- * `AlbumLink` navigation. Back navigation honours a `?from=` hash query
- * param, falling back to `#stats`.
+ * Album overview: play stats, tracks, listening arc, the records you own of
+ * it and any surfaced mappings (album / artist / compound). The album comes
+ * from the URL (`#album?artist=&album=`, see utils/detailLinks), else from
+ * `localStorage('selectedAlbum')` for older links. Back goes to `returnTo` /
+ * `from`, falling back to `#stats`.
  */
 const AlbumDetailPage: React.FC = () => {
   const { state } = useApp();
@@ -79,10 +76,22 @@ const AlbumDetailPage: React.FC = () => {
   const [error, setError] = useState<string>('');
 
   /**
-   * Album info parsed from localStorage. `null` if missing or malformed —
-   * the page renders a friendly empty state in that case rather than crashing.
+   * The album to show: from the URL (#album?artist=&album=), else the one
+   * stored by older links. `null` when missing, malformed or half given:
+   * the page shows a friendly empty state rather than a stale album.
    */
-  const albumInfo = useMemo<SelectedAlbumInfo | null>(() => {
+  const readAlbumInfo = (): SelectedAlbumInfo | null => {
+    const fromUrl = readAlbumFromUrl();
+    if (fromUrl) {
+      // Artist, track and label pages still come back by route only, to
+      // the stored album: keep it this one
+      try {
+        localStorage.setItem('selectedAlbum', JSON.stringify(fromUrl));
+      } catch {
+        // Storage unavailable: those back links show no album
+      }
+    }
+    if (fromUrl !== undefined) return fromUrl;
     const raw = localStorage.getItem('selectedAlbum');
     if (!raw) return null;
     try {
@@ -100,23 +109,37 @@ const AlbumDetailPage: React.FC = () => {
       logger.error('Failed to parse selectedAlbum from localStorage', err);
       return null;
     }
+  };
+  const [albumInfo, setAlbumInfo] = useState<SelectedAlbumInfo | null>(
+    readAlbumInfo
+  );
+  const [back, setBack] = useState(() => backLink(ROUTES.STATS));
+
+  // The route stays the same when only the album changes, so nothing
+  // remounts: follow the URL here
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!window.location.hash.startsWith(`#${ROUTES.ALBUM_DETAIL}`)) return;
+      const next = readAlbumInfo();
+      setAlbumInfo(current =>
+        current?.artist === next?.artist && current?.album === next?.album
+          ? current
+          : next
+      );
+      setBack(current => {
+        const nextBack = backLink(ROUTES.STATS);
+        return current.target === nextBack.target ? current : nextBack;
+      });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  /** The page to navigate back to — derived from `?from=` URL param. */
-  const previousPage = useMemo<string>(() => {
-    const hash = window.location.hash.replace('#', '');
-    const query = hash.includes('?') ? hash.split('?')[1] : '';
-    return new URLSearchParams(query).get('from') || ROUTES.STATS;
-  }, []);
-
-  const backLabel = useMemo(() => {
-    const pageName = PAGE_NAMES[previousPage] || 'Stats';
-    return `Back to ${pageName}`;
-  }, [previousPage]);
+  const backLabel = back.label;
 
   const handleBackClick = useCallback(() => {
-    navigate(previousPage);
-  }, [previousPage]);
+    navigate(back.target);
+  }, [back]);
 
   const fetchAlbumDetail = useCallback(
     async (info: SelectedAlbumInfo, signal: AbortSignal) => {
@@ -257,29 +280,37 @@ const AlbumDetailPage: React.FC = () => {
   );
 
   /** Release Details for one record you own, to scrobble or manage it */
-  const openRecord = useCallback(
-    (releaseId: number, artist: string, title: string) => {
-      // ReleaseDetailsPage reads release info from localStorage, mirroring
-      // the AlbumCard navigation pattern.
-      localStorage.setItem(
-        'selectedRelease',
-        JSON.stringify({ id: releaseId, artist, title })
-      );
-      // Owned records only; CollectionItem.id is the Discogs release id
-      localStorage.setItem('selectedCollectionItemId', releaseId.toString());
-      navigate(ROUTES.RELEASE_DETAILS, { from: 'album' });
-    },
-    []
+  const openOwnedRecord = useCallback(
+    (releaseId: number, artist: string, title: string) =>
+      // CollectionItem.id is the Discogs release id. Back comes to this
+      // album by name, even when an older link opened it from storage.
+      openRecord(
+        { id: releaseId, artist, title, owned: true },
+        {
+          cameFrom: albumInfo
+            ? albumPage(albumInfo.artist, albumInfo.album)
+            : undefined,
+        }
+      ),
+    [albumInfo]
   );
 
   const handleViewInCollection = useCallback(() => {
     if (!data?.collectionReleaseId) return;
-    openRecord(
+    openOwnedRecord(
       data.collectionReleaseId,
       data.collectionArtist ?? data.artist,
       data.collectionAlbum ?? data.album
     );
-  }, [data, openRecord]);
+  }, [data, openOwnedRecord]);
+
+  // Several records: take you to the list to pick one
+  const recordsRef = useRef<HTMLElement>(null);
+  const chooseRecord = useCallback(() => {
+    const list = recordsRef.current;
+    list?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    list?.focus({ preventScroll: true });
+  }, []);
 
   const handlePlayAlbum = useCallback(() => {
     if (!data) return;
@@ -440,15 +471,27 @@ const AlbumDetailPage: React.FC = () => {
             >
               <ExternalLink size={14} aria-hidden='true' /> Last.fm
             </a>
-            {data.inCollection && data.collectionReleaseId && (
+            {data.records.length > 1 ? (
               <Button
                 variant='secondary'
                 size='small'
-                onClick={handleViewInCollection}
-                iconLeft={<Library size={14} aria-hidden='true' />}
+                onClick={chooseRecord}
+                iconLeft={<Disc3 size={14} aria-hidden='true' />}
               >
-                View in Collection
+                Choose a record
               </Button>
+            ) : (
+              data.inCollection &&
+              data.collectionReleaseId && (
+                <Button
+                  variant='secondary'
+                  size='small'
+                  onClick={handleViewInCollection}
+                  iconLeft={<Disc3 size={14} aria-hidden='true' />}
+                >
+                  Scrobble this record
+                </Button>
+              )
             )}
             {data.inCollection && data.collectionReleaseId && (
               <AddToCrateMenu
@@ -494,7 +537,9 @@ const AlbumDetailPage: React.FC = () => {
 
           {data.records.length > 0 && (
             <section
-              className='detail-page-section album-detail-mapping-card'
+              ref={recordsRef}
+              tabIndex={-1}
+              className='detail-page-section album-detail-mapping-card album-detail-records'
               aria-labelledby='album-detail-records-heading'
             >
               <h3 id='album-detail-records-heading'>
@@ -533,7 +578,7 @@ const AlbumDetailPage: React.FC = () => {
                           variant='outline'
                           size='small'
                           onClick={() =>
-                            openRecord(
+                            openOwnedRecord(
                               record.releaseId,
                               record.artist,
                               record.title

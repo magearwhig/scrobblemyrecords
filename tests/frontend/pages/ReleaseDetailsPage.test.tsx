@@ -16,6 +16,8 @@ const mockApiService = {
   scrobbleBatch: jest.fn(),
   getScrobbleProgress: jest.fn(),
   getReleaseDetails: jest.fn(),
+  isReleaseOwned: jest.fn(),
+  getDiscardPileCollectionIds: jest.fn(),
   getMarketplaceStats: jest.fn().mockResolvedValue(null),
   getCrates: jest.fn().mockResolvedValue([]),
   getCratesForRelease: jest.fn().mockResolvedValue([]),
@@ -465,6 +467,82 @@ describe('ReleaseDetailsPage Side Selection', () => {
     } finally {
       window.location.hash = '';
     }
+  });
+
+  it('asks the server whether this release is owned when nothing says so', async () => {
+    window.location.hash = '#release-details?id=123';
+    mockApiService.getReleaseDetails.mockResolvedValue(mockRelease);
+    mockApiService.isReleaseOwned.mockResolvedValue(true);
+    try {
+      renderWithProviders(<ReleaseDetailsPage />);
+
+      expect(
+        await screen.findByText(/Add to Discard Pile/)
+      ).toBeInTheDocument();
+      expect(mockApiService.isReleaseOwned).toHaveBeenCalledWith(123);
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('ignores a late ownership answer for the record it moved on from', async () => {
+    window.location.hash = '#release-details?id=777';
+    mockApiService.getReleaseDetails.mockImplementation(async (id: number) => ({
+      ...mockRelease,
+      id,
+      title: id === 777 ? 'Linked Album' : 'Second Album',
+    }));
+    let answerFirst: (owned: boolean) => void = () => undefined;
+    mockApiService.isReleaseOwned.mockImplementation((id: number) =>
+      id === 777
+        ? new Promise<boolean>(resolve => {
+            answerFirst = resolve;
+          })
+        : Promise.resolve(false)
+    );
+    try {
+      renderWithProviders(<ReleaseDetailsPage />);
+      await screen.findByText('Linked Album');
+
+      act(() => {
+        window.location.hash = '#release-details?id=888';
+        window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+      });
+      await screen.findByText('Second Album');
+      await act(async () => answerFirst(true));
+
+      expect(screen.queryByText(/Add to Discard Pile/)).not.toBeInTheDocument();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('shows a record opened from its URL as on the discard pile when it is', async () => {
+    window.location.hash = '#release-details?id=123';
+    mockApiService.getReleaseDetails.mockResolvedValue(mockRelease);
+    mockApiService.isReleaseOwned.mockResolvedValue(true);
+    mockApiService.getDiscardPileCollectionIds.mockResolvedValue([123]);
+    try {
+      renderWithProviders(<ReleaseDetailsPage />);
+
+      expect(await screen.findByText(/In Discard Pile/)).toBeInTheDocument();
+      expect(screen.queryByText(/Add to Discard Pile/)).not.toBeInTheDocument();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('trusts the server over a stored id for a record no longer owned', async () => {
+    mockLocalStorage.setItem('selectedRelease', JSON.stringify(mockRelease));
+    mockLocalStorage.setItem('selectedCollectionItemId', '123');
+    mockApiService.getReleaseDetails.mockResolvedValue(mockRelease);
+    mockApiService.isReleaseOwned.mockResolvedValue(false);
+    renderWithProviders(<ReleaseDetailsPage />);
+
+    await screen.findByText('Test Album');
+    await waitFor(() =>
+      expect(screen.queryByText(/Add to Discard Pile/)).not.toBeInTheDocument()
+    );
   });
 
   it('should ignore a stale collection item id left by a previous release', async () => {
@@ -1227,7 +1305,52 @@ describe('ReleaseDetailsPage Track Filtering and Interactions', () => {
     expect(mockLocalStorage.getItem('selectedAlbum')).toBe(
       JSON.stringify({ artist: 'Test Artist', album: 'Detailed Album' })
     );
-    expect(window.location.hash).toBe('#album?from=release-details');
+    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect(window.location.hash.startsWith('#album?')).toBe(true);
+    expect(params.get('artist')).toBe('Test Artist');
+    expect(params.get('album')).toBe('Detailed Album');
+    expect(params.get('from')).toBe('release-details');
+    window.location.hash = '';
+  });
+
+  it('comes back to this record from the album page', async () => {
+    window.location.hash = '#release-details?id=789';
+    renderWithProviders(<ReleaseDetailsPage />);
+    await screen.findByText('Detailed Album');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Listening stats/ })
+    );
+
+    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect(params.get('returnTo')).toBe('release-details?id=789');
+    window.location.hash = '';
+  });
+
+  it('goes back to the exact album it was opened from', async () => {
+    window.location.hash =
+      '#release-details?id=123&from=album&returnTo=album%3Fartist%3DWeezer%26album%3DPinkerton';
+    renderWithProviders(<ReleaseDetailsPage />);
+    await screen.findByText('Detailed Album');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Back to Album' })
+    );
+
+    expect(window.location.hash).toBe('#album?artist=Weezer&album=Pinkerton');
+    window.location.hash = '';
+  });
+
+  it('names the back button after the page it was opened from', async () => {
+    window.location.hash = '#release-details?id=123&from=history';
+    renderWithProviders(<ReleaseDetailsPage />);
+    await screen.findByText('Detailed Album');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Back to History' })
+    );
+
+    expect(window.location.hash).toBe('#history');
     window.location.hash = '';
   });
 

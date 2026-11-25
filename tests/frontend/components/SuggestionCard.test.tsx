@@ -231,7 +231,11 @@ describe('SuggestionCard', () => {
     await user.click(screen.getByText('Open release'));
 
     expect(localStorageMock.setItem).toHaveBeenCalled();
-    // Component navigates to release-details (without the ID in hash)
-    expect(window.location.hash).toBe('#release-details');
+    // The record by id, owned (suggestions come from the collection)
+    expect(window.location.hash).toMatch(/^#release-details\?id=789&from=/);
+    expect(localStorageMock.setItem).toHaveBeenCalledWith(
+      'selectedCollectionItemId',
+      '789'
+    );
   });
 });

@@ -48,13 +48,35 @@ describe('RecentAlbums', () => {
     expect(screen.getByText(/^Today/)).toBeInTheDocument();
   });
 
-  it('opens the owned release when the row is clicked', () => {
+  it('opens the album overview when a row is clicked, owned or not', () => {
+    window.location.hash = '#home';
+    const { container } = render(
+      <RecentAlbums
+        albums={[album({ inCollection: false, releaseId: undefined })]}
+      />
+    );
+
+    fireEvent.click(
+      container.querySelector('.dashboard-album-item') as HTMLElement
+    );
+
+    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect(window.location.hash.startsWith('#album?')).toBe(true);
+    expect(params.get('artist')).toBe('U2');
+    expect(params.get('album')).toBe('The Unforgettable Fire');
+    expect(params.get('from')).toBe('home');
+  });
+
+  it('opens your record from its own button', () => {
+    window.location.hash = '#home';
     render(
       <RecentAlbums albums={[album({ lastPlayed: seconds(new Date()) })]} />
     );
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Open The Unforgettable Fire by U2' })
+      screen.getByRole('button', {
+        name: 'Open your record of The Unforgettable Fire',
+      })
     );
 
     expect(window.location.hash).toBe('#release-details?id=42&from=home');
@@ -62,5 +84,17 @@ describe('RecentAlbums', () => {
       'selectedCollectionItemId',
       '42'
     );
+  });
+
+  it('has no record button for an album you do not own', () => {
+    render(
+      <RecentAlbums
+        albums={[album({ inCollection: false, releaseId: undefined })]}
+      />
+    );
+
+    expect(
+      screen.queryByRole('button', { name: /open your record/i })
+    ).not.toBeInTheDocument();
   });
 });

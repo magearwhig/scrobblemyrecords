@@ -42,15 +42,20 @@ let currentRoute: string | null = null;
 let previousRoute: string | null = null;
 
 /**
- * Record that the app is now rendering `route`. Leaving the collection/album
- * flow for any other page discards the snapshot, so a later visit starts fresh.
+ * Record that the app is now rendering `route`. Leaving the collection,
+ * record and album flow for any other page discards the snapshot, so a later visit starts fresh.
  */
 export function recordRouteVisit(route: string): void {
   if (route === currentRoute) return;
   previousRoute = currentRoute;
   currentRoute = route;
 
-  if (route !== ROUTES.COLLECTION && route !== ROUTES.RELEASE_DETAILS) {
+  // A record's album page (and back) is part of the flow too
+  if (
+    route !== ROUTES.COLLECTION &&
+    route !== ROUTES.RELEASE_DETAILS &&
+    route !== ROUTES.ALBUM_DETAIL
+  ) {
     clearCollectionViewSnapshot();
   }
 }

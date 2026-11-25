@@ -13,9 +13,10 @@ import { Badge, BadgeVariant } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useApp } from '../context/AppContext';
-import { navigate, ROUTES } from '../routes';
+import { ROUTES } from '../routes';
 import { getApiService } from '../services/api';
 import { formatLocalDateOnly } from '../utils/dateUtils';
+import { openRecord } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
 import { getHashParam } from '../utils/tabUtils';
 
@@ -125,17 +126,8 @@ const formatPrice = (price: number | null, currency: string | null) =>
         currency: currency || 'USD',
       }).format(price)}`;
 
-const openRelease = (releaseId: number, owned: boolean) => {
-  if (owned) {
-    // CollectionItem.id is the release id; the release page uses it for
-    // the crate and discard controls
-    localStorage.setItem('selectedCollectionItemId', String(releaseId));
-  }
-  navigate(ROUTES.RELEASE_DETAILS, {
-    id: String(releaseId),
-    from: ROUTES.CHECK_RECORD,
-  });
-};
+const openRelease = (releaseId: number, owned: boolean) =>
+  openRecord({ id: releaseId, owned });
 
 const WantLine: React.FC<{ want: RecordCheckWant }> = ({ want }) => {
   const note = ownedNote(want);
