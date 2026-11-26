@@ -689,7 +689,14 @@ export class ScrobbleHistorySyncService extends EventEmitter {
           setTimeout(resolve, this.getRequestDelay())
         );
 
-        const pageData = await this.fetchScrobblePage(page);
+        // Last.fm sometimes fails a request (a 500): try the page again
+        // before giving up, like the full sync
+        const pageData = await this.fetchPageWithRetry(
+          page,
+          {},
+          3,
+          'Incremental sync'
+        );
         if (page === 1) {
           this.recordLastfmTotal(existingIndex, pageData.totalScrobbles);
         }

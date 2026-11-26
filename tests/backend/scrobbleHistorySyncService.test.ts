@@ -938,6 +938,37 @@ describe('ScrobbleHistorySyncService', () => {
       expect(afterSecond.lastSyncTimestamp).toBe(6000 * 1000);
     });
 
+    it('retries a page Last.fm fails to serve once (a 500)', async () => {
+      await service.saveSyncSettings({ syncPace: 'fast' });
+      await writeIndex({
+        lastSyncTimestamp: 5000 * 1000,
+        totalScrobbles: 0,
+        oldestScrobbleDate: 5000,
+        albums: {},
+        unresolved: {},
+        schemaVersion: 2,
+      });
+      mockAxiosInstance.get
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Request failed with status code 500'), {
+            response: { status: 500 },
+          })
+        )
+        .mockResolvedValue(
+          page([
+            { artist: 'A', album: 'Album', name: 'New', uts: 6000 },
+            { artist: 'Z', album: 'Old', name: 'Before window', uts: 3000 },
+          ])
+        );
+
+      await service.startIncrementalSync();
+
+      const index = (await service.getHistoryIndex())!;
+      expect(index.albums['a|album'].plays).toHaveLength(1);
+      expect(index.lastSyncTimestamp).toBe(6000 * 1000);
+      expect(mockAxiosInstance.get).toHaveBeenCalledTimes(2);
+    });
+
     it('moves an unresolved play to its album when Last.fm later has the album', async () => {
       await service.saveSyncSettings({ syncPace: 'fast' });
       await writeIndex({
