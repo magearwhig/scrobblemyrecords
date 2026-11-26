@@ -648,6 +648,43 @@ describe('ArtistNameResolver', () => {
       expect(resolver.areSameArtist('New Alias', 'New Canonical')).toBe(true);
     });
 
+    it('runs one rebuild at a time, so an older one never undoes a newer one', async () => {
+      // The first rebuild is slow to read; a mapping is added meanwhile
+      let releaseFirst: () => void = () => {};
+      const firstRead = new Promise<void>(resolve => {
+        releaseFirst = resolve;
+      });
+      mockMappingService.getAllAlbumMappings
+        .mockImplementationOnce(async () => {
+          await firstRead;
+          return [];
+        })
+        .mockResolvedValue([
+          createAlbumMapping({
+            historyArtist: 'Godspeed',
+            collectionArtist: 'Godspeed You Black Emperor',
+          }),
+        ]);
+
+      const older = resolver.rebuild(new Map());
+      const newer = resolver.rebuild(new Map());
+      releaseFirst();
+      await Promise.all([older, newer]);
+
+      expect(
+        resolver.areSameArtist('Godspeed', 'Godspeed You Black Emperor')
+      ).toBe(true);
+    });
+
+    it('a failed rebuild does not stop the next one', async () => {
+      mockMappingService.getAllAlbumMappings
+        .mockRejectedValueOnce(new Error('disk'))
+        .mockResolvedValue([]);
+
+      await expect(resolver.rebuild(new Map())).rejects.toThrow('disk');
+      await expect(resolver.rebuild(new Map())).resolves.toBeUndefined();
+    });
+
     it('should change the fingerprint only when the aliases change', async () => {
       (mockArtistMappingService.getAllMappings as jest.Mock).mockReturnValue([
         { discogsName: 'A', lastfmName: 'B', dateAdded: Date.now() },
@@ -985,6 +1022,96 @@ describe('ArtistNameResolver', () => {
 
       expect(provider).toHaveBeenCalled();
       expect(resolver.getDisplayName('X')).toBe('Y');
+    });
+  });
+
+  describe('Spellings that differ only by punctuation, accents or spacing', () => {
+    const rebuildWith = (names: Record<string, number>) =>
+      resolver.rebuild(new Map(Object.entries(names)));
+
+    it('count as one artist, keyed by the most-played spelling', async () => {
+      await rebuildWith({
+        'bobby bare, jr.': 206,
+        'bobby bare jr': 9,
+        'bobby bare jr.': 1,
+      });
+
+      expect(resolver.resolveArtist('Bobby Bare Jr.')).toBe('bobby bare, jr.');
+      expect(resolver.resolveArtist('Bobby Bare Jr')).toBe('bobby bare, jr.');
+      expect(resolver.resolveArtist('Bobby Bare, Jr.')).toBe('bobby bare, jr.');
+      expect(resolver.getAliases('Bobby Bare Jr.').sort()).toEqual([
+        'bobby bare jr',
+        'bobby bare jr.',
+        'bobby bare, jr.',
+      ]);
+    });
+
+    it.each([
+      ['st. vincent', 'st vincent'],
+      ['p.j. harvey', 'pj harvey'],
+      ['rodríguez', 'rodriguez'],
+      ['låpsley', 'lapsley'],
+      ['songs: ohia', 'songs:ohia'],
+      ['bonnie "prince" billy', "bonnie 'prince' billy"],
+      ['bonnie prince billy', 'bonnie “prince” billy'],
+      ['godspeed you! black emperor', 'godspeed you black emperor!'],
+      ['at the drive-in', 'at the drive in'],
+      ['the  weather machines', 'the weather machines'],
+      ["lil' wayne", 'lil wayne'],
+    ])('%s and %s', async (a, b) => {
+      await rebuildWith({ [a]: 5, [b]: 2 });
+
+      expect(resolver.areSameArtist(a, b)).toBe(true);
+    });
+
+    it.each([
+      ['xiu xiu', 'xiuxiu'], // a missing space isn't punctuation
+      ['pascal', 'pas/cal'],
+      ['taku', 'ta-ku'],
+      ['+/-', '¥$'], // no letters at all: nothing to compare
+      ['!!!', '!!'],
+      ['teenage fanclub & jad fair', 'teenage fanclub, jad fair'],
+    ])('but %s and %s stay apart', async (a, b) => {
+      await rebuildWith({ [a]: 5, [b]: 2 });
+
+      expect(resolver.areSameArtist(a, b)).toBe(false);
+    });
+
+    it('a spelling first seen after the last rebuild joins the artist', async () => {
+      await rebuildWith({ 'bobby bare, jr.': 206 });
+
+      expect(resolver.resolveArtist('Bobby Bare Jr.')).toBe('bobby bare, jr.');
+      expect(resolver.resolveArtist('Someone New')).toBe('someone new');
+    });
+
+    it('joins the names an artist mapping links', async () => {
+      (mockArtistMappingService.getAllMappings as jest.Mock).mockReturnValue([
+        {
+          discogsName: 'Annie Clark',
+          lastfmName: 'St. Vincent',
+          dateAdded: 1,
+        },
+      ]);
+
+      await rebuildWith({ 'st. vincent': 129, 'st vincent': 10 });
+
+      expect(resolver.areSameArtist('Annie Clark', 'St Vincent')).toBe(true);
+      expect(resolver.getDisplayName('St Vincent')).toBe('St. Vincent');
+    });
+
+    it('a new scrobbled spelling changes the fingerprint (cached keys move)', async () => {
+      await rebuildWith({ 'bobby bare jr': 9 });
+      const before = resolver.getFingerprint();
+
+      await rebuildWith({ 'bobby bare, jr.': 206 });
+
+      expect(resolver.getFingerprint()).not.toBe(before);
+    });
+
+    it("doesn't name the artist with a lowercase key", async () => {
+      await rebuildWith({ 'bobby bare, jr.': 206, 'bobby bare jr': 9 });
+
+      expect(resolver.getDisplayName('Bobby Bare Jr')).toBe('Bobby Bare Jr');
     });
   });
 });

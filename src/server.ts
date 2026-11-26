@@ -795,6 +795,15 @@ async function startServer() {
       await artistNameResolver.rebuild();
     }
 
+    // A sync can bring new spellings of an artist ("Bobby Bare Jr." for
+    // "Bobby Bare, Jr."): rebuild so they count as the same artist
+    syncService.on('statusChange', (status: { status: string }) => {
+      if (status.status !== 'completed') return;
+      artistNameResolver.rebuild().catch(err => {
+        log.warn('Artist names not rebuilt after sync', err);
+      });
+    });
+
     // Mount artist mapping routes with resolver for rebuild-on-change
     app.use(
       '/api/v1/artist-mappings',

@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 
-import { AlbumMapping } from '../../shared/types';
+import { AlbumMapping, CompoundArtistMapping } from '../../shared/types';
 import { isCollectionLinked } from '../../shared/utils/albumMapping';
 import { createLogger } from '../utils/logger';
 
@@ -12,6 +12,29 @@ import {
 import { MappingService } from './mappingService';
 
 const log = createLogger('artistNameResolver');
+
+/** A name with no letters or digits (e.g. "+/-") has nothing to compare */
+const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/**
+ * An artist name without punctuation, accents or extra spaces, so spellings
+ * Last.fm keeps apart compare equal: "Bobby Bare, Jr." / "Bobby Bare Jr",
+ * "P.J. Harvey" / "PJ Harvey", "Rodríguez" / "Rodriguez", "Songs: Ohia" /
+ * "Songs:Ohia". Word breaks stay ("Xiu Xiu" isn't "XiuXiu"), and so do "/"
+ * and "&" ("Pas/Cal", compound names). Null when the name has no letters or
+ * digits.
+ */
+export function foldArtistName(name: string): string | null {
+  const folded = name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[.,'"\u2018\u2019\u201C\u201D!?\u00A1\u00BF]/g, '')
+    .replace(/[:;\-\u2010-\u2015]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return HAS_LETTER_OR_DIGIT.test(folded) ? folded : null;
+}
 
 /** Result from detecting missing scrobble mappings */
 export interface MissingScrobbleMapping {
@@ -44,6 +67,15 @@ export class ArtistNameResolver {
   private displayNames: Map<string, string> = new Map();
   /** lowercased name -> original casing (as encountered in mapping data) */
   private originalCasing: Map<string, string> = new Map();
+  /**
+   * Folded name (foldArtistName) -> canonical, for every name known at the
+   * last rebuild: a new spelling of a known artist resolves to it too
+   */
+  private foldToCanonical: Map<string, string> = new Map();
+  /** Names resolved through foldToCanonical, saved until the next rebuild */
+  private foldedLookups: Map<string, string> = new Map();
+  /** The rebuild running or last run (rebuilds run one at a time) */
+  private rebuilding: Promise<void> = Promise.resolve();
 
   /** Union-find parent pointers (lowercased name -> parent lowercased name) */
   private parent: Map<string, string> = new Map();
@@ -182,6 +214,28 @@ export class ArtistNameResolver {
    *   If not provided and a playCountProvider is set, it will be called automatically.
    */
   async rebuild(artistPlayCounts?: Map<string, number>): Promise<void> {
+    // One at a time, in the order asked: a rebuild that started earlier
+    // (and read older mappings) never replaces a later one
+    const run = this.rebuilding.then(() => this.rebuildNow(artistPlayCounts));
+    this.rebuilding = run.catch(() => undefined);
+    return run;
+  }
+
+  private async rebuildNow(
+    artistPlayCounts?: Map<string, number>
+  ): Promise<void> {
+    // 0. Read everything first, then rebuild without awaiting, so a request
+    //    never sees a half-built graph. The scrobbled names and their plays
+    //    pick display names and join spellings of one artist.
+    const playCounts =
+      artistPlayCounts ??
+      (this.playCountProvider ? await this.playCountProvider() : undefined);
+    const albumMappings = await this.mappingService.getAllAlbumMappings();
+    const historyArtistMappings =
+      await this.mappingService.getAllArtistMappings();
+    const compoundMappings =
+      (await this.compoundMappingService?.getAllMappings()) ?? [];
+
     // 1. Clear all maps
     this.aliasToCanonical.clear();
     this.canonicalToAliases.clear();
@@ -191,6 +245,8 @@ export class ArtistNameResolver {
     this.rank.clear();
     this.compoundToComponents.clear();
     this.componentToCompounds.clear();
+    this.foldToCanonical.clear();
+    this.foldedLookups.clear();
 
     // 2. Read artistMappingService.getAllMappings() -> union discogsName and lastfmName
     //    Prefer lastfmName as canonical (it's the scrobble history name)
@@ -214,7 +270,6 @@ export class ArtistNameResolver {
     //    and collectionArtist is not, prefer collectionArtist as root so the
     //    compound name doesn't hijack the equivalence class.
     const GENERIC_COLLECTION_ARTISTS = new Set(['various', 'various artists']);
-    const albumMappings = await this.mappingService.getAllAlbumMappings();
     let albumArtistUnions = 0;
     for (const mapping of albumMappings) {
       if (!mapping.historyArtist || !mapping.collectionArtist) continue;
@@ -257,8 +312,6 @@ export class ArtistNameResolver {
     );
 
     // 4. Read mappingService artist mappings -> union historyArtist and collectionArtist
-    const historyArtistMappings =
-      await this.mappingService.getAllArtistMappings();
     for (const mapping of historyArtistMappings) {
       if (!mapping.historyArtist || !mapping.collectionArtist) continue;
       if (
@@ -283,16 +336,19 @@ export class ArtistNameResolver {
     //    component names exist in the graph even without persisted mappings)
     this.processCompoundArtists(albumMappings);
 
+    // 5b. Spellings that differ only by punctuation, accents or spacing are
+    //     one artist
+    const knownNames = [...this.parent.keys(), ...(playCounts?.keys() ?? [])];
+    this.unionSpellings(knownNames, playCounts);
+
     // 6. Build final lookup maps from union-find structure
     this.buildLookupMaps();
+    this.buildFoldLookup(knownNames);
 
     // 7. Build compound decomposition maps from persisted + auto-detected mappings
-    await this.buildCompoundDecompositionMaps();
+    this.buildCompoundDecompositionMaps(compoundMappings);
 
     // 8. Assign play-count-weighted display names
-    const playCounts =
-      artistPlayCounts ??
-      (this.playCountProvider ? await this.playCountProvider() : undefined);
     if (playCounts) {
       this.assignPlayCountWeightedDisplayNames(playCounts);
     }
@@ -301,6 +357,7 @@ export class ArtistNameResolver {
       .update(
         JSON.stringify([
           [...this.aliasToCanonical].sort(),
+          [...this.foldToCanonical].sort(),
           [...this.compoundToComponents].sort(),
           [...this.displayNames].sort(),
         ])
@@ -362,6 +419,50 @@ export class ArtistNameResolver {
   }
 
   /**
+   * Join names whose folded form (foldArtistName) is the same. The
+   * most-played spelling goes first, so it names the artist when no mapping
+   * already does.
+   */
+  private unionSpellings(
+    names: string[],
+    playCounts?: Map<string, number>
+  ): void {
+    const byFold = new Map<string, Set<string>>();
+    for (const name of names) {
+      const folded = foldArtistName(name);
+      if (!folded) continue;
+      const group = byFold.get(folded) ?? new Set<string>();
+      group.add(name.toLowerCase());
+      byFold.set(folded, group);
+    }
+    const plays = (name: string) => playCounts?.get(name) ?? 0;
+    let joined = 0;
+    for (const group of byFold.values()) {
+      if (group.size < 2) continue;
+      const [first, ...rest] = [...group].sort(
+        (a, b) => plays(b) - plays(a) || a.localeCompare(b)
+      );
+      for (const name of rest) this.union(first, name);
+      joined += rest.length;
+    }
+    if (joined > 0) {
+      log.info(
+        `Joined ${joined} artist spellings that differ only in punctuation`
+      );
+    }
+  }
+
+  /** Map each known name's folded form to its artist */
+  private buildFoldLookup(names: string[]): void {
+    for (const name of names) {
+      const folded = foldArtistName(name);
+      if (folded && !this.foldToCanonical.has(folded)) {
+        this.foldToCanonical.set(folded, this.resolveArtist(name));
+      }
+    }
+  }
+
+  /**
    * Record the original casing for a name (first seen wins).
    */
   private recordOriginalCasing(name: string): void {
@@ -406,10 +507,9 @@ export class ArtistNameResolver {
    * Build compound decomposition maps from the CompoundArtistMappingService.
    * Each compound name is mapped to the canonical keys of its component artists.
    */
-  private async buildCompoundDecompositionMaps(): Promise<void> {
-    if (!this.compoundMappingService) return;
-
-    const mappings = await this.compoundMappingService.getAllMappings();
+  private buildCompoundDecompositionMaps(
+    mappings: CompoundArtistMapping[]
+  ): void {
     for (const mapping of mappings) {
       const compoundKey = mapping.compoundName.toLowerCase();
 
@@ -475,8 +575,10 @@ export class ArtistNameResolver {
       });
 
       const best = candidates[0];
-      // Use original casing if available, otherwise the key itself
-      const displayName = this.originalCasing.get(best.key) ?? best.key;
+      // Only a name seen with its casing (a mapping's) can name the artist:
+      // scrobbled names are kept lowercase
+      const displayName = this.originalCasing.get(best.key);
+      if (!displayName) continue;
       const current = this.displayNames.get(canonical);
       if (current !== displayName) {
         this.displayNames.set(canonical, displayName);
@@ -508,7 +610,17 @@ export class ArtistNameResolver {
   resolveArtist(name: string): string {
     if (!name) return '';
     const key = name.toLowerCase();
-    return this.aliasToCanonical.get(key) ?? key;
+    const alias = this.aliasToCanonical.get(key);
+    if (alias !== undefined) return alias;
+    // Another spelling of a known artist (e.g. one first scrobbled since the
+    // last rebuild)
+    let resolved = this.foldedLookups.get(key);
+    if (resolved === undefined) {
+      const folded = foldArtistName(key);
+      resolved = (folded && this.foldToCanonical.get(folded)) || key;
+      this.foldedLookups.set(key, resolved);
+    }
+    return resolved;
   }
 
   /**

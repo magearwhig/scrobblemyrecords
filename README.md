@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7562%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7589%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -869,6 +869,9 @@ View detailed listening history for any album:
 - The album page shows totals across all versions, with a **Merged Versions** card to unmerge
 - Mappings stay one hop deep: chains are flattened, and merging back reverses an earlier merge
 - **Suggested Album Merges** (Settings → Mappings) lists albums that look like versions of each other (spelling, punctuation, "Deluxe"/"Remastered" tags, artist aliases) with their play counts; merge or dismiss each one
+
+**Artist Spellings:**
+- Artist names that differ only by punctuation, accents or spacing ("Bobby Bare, Jr." / "Bobby Bare Jr", "St. Vincent" / "St Vincent", "P.J. Harvey" / "PJ Harvey", "Rodríguez" / "Rodriguez", "Songs: Ohia" / "Songs:Ohia") count as one artist everywhere, with no mapping needed; a new spelling joins its artist as soon as it's scrobbled. Names that differ by more stay apart: a missing space ("Xiu Xiu" / "XiuXiu"), "/" ("Pas/Cal"), "&" or "," between artists, and names with no letters ("+/-")
 
 **Track Spellings and Merging:**
 - Within one album, track names that differ only by featured-artist credits ("feat. T-Pain" / "(with T-Pain)"), punctuation and spacing ("vs" / "vs.", "Woman(Intro)" / "Woman (Intro)"), "&" / "and", accents or "[Explicit]"-style tags count as one track, named by the most-played spelling

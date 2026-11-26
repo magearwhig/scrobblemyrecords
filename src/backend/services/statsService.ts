@@ -96,7 +96,7 @@ const AVG_TRACK_DURATION_SECONDS = 210;
  * Bump when a change alters what warm-cached stats contain (e.g. how albums
  * are grouped), so caches built by older code are recomputed.
  */
-const WARM_CACHE_VERSION = 8;
+const WARM_CACHE_VERSION = 9;
 
 // Album shown for unresolved plays; re-exported for existing importers
 export { UNKNOWN_ALBUM_LABEL };
@@ -3355,7 +3355,8 @@ export class StatsService {
       string,
       {
         album: string | null;
-        artist: string;
+        // Spellings of one artist share a row, named by the most-played
+        artists: TrackSpellings;
         playCount: number;
         lastPlayed: number;
         collectionItem?: CollectionItem;
@@ -3443,14 +3444,17 @@ export class StatsService {
         const existing = albumAppearances.get(appearanceKey);
         if (existing) {
           existing.playCount++;
+          existing.artists.add(target.artist);
           if (play.timestamp > existing.lastPlayed) {
             existing.lastPlayed = play.timestamp;
           }
           existing.collectionItem ??= target.collectionItem;
         } else {
+          const artists = new TrackSpellings();
+          artists.add(target.artist);
           albumAppearances.set(appearanceKey, {
             album: target.album,
-            artist: target.artist,
+            artists,
             playCount: 1,
             lastPlayed: play.timestamp,
             collectionItem: target.collectionItem,
@@ -3484,7 +3488,7 @@ export class StatsService {
         const { collectionItem } = a;
         return {
           album: this.displayAlbum(a.album),
-          artist: this.capitalizeArtist(a.artist),
+          artist: this.capitalizeArtist(a.artists.best),
           playCount: a.playCount,
           lastPlayed: a.lastPlayed,
           coverUrl: collectionItem?.release.cover_image,
