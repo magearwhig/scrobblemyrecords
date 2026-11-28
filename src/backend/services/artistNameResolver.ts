@@ -17,12 +17,12 @@ const log = createLogger('artistNameResolver');
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 /**
- * An artist name without punctuation, accents or extra spaces, so spellings
- * Last.fm keeps apart compare equal: "Bobby Bare, Jr." / "Bobby Bare Jr",
- * "P.J. Harvey" / "PJ Harvey", "Rodríguez" / "Rodriguez", "Songs: Ohia" /
- * "Songs:Ohia". Word breaks stay ("Xiu Xiu" isn't "XiuXiu"), and so do "/"
- * and "&" ("Pas/Cal", compound names). Null when the name has no letters or
- * digits.
+ * An artist name without punctuation, accents or extra spaces, and with "&"
+ * read as "and", so spellings Last.fm keeps apart compare equal: "Bobby
+ * Bare, Jr." / "Bobby Bare Jr", "P.J. Harvey" / "PJ Harvey", "Rodríguez" /
+ * "Rodriguez", "Songs: Ohia" / "Songs:Ohia", "Peter Bjorn & John" / "Peter
+ * Bjorn and John". Word breaks stay ("Xiu Xiu" isn't "XiuXiu"), and so does
+ * "/" ("Pas/Cal"). Null when the name has no letters or digits.
  */
 export function foldArtistName(name: string): string | null {
   const folded = name
@@ -30,10 +30,9 @@ export function foldArtistName(name: string): string | null {
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .replace(/[.,'"\u2018\u2019\u201C\u201D!?\u00A1\u00BF]/g, '')
-    .replace(/[:;\-\u2010-\u2015]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return HAS_LETTER_OR_DIGIT.test(folded) ? folded : null;
+    .replace(/[:;\-\u2010-\u2015]/g, ' ');
+  if (!HAS_LETTER_OR_DIGIT.test(folded)) return null;
+  return folded.replace(/&/g, ' and ').replace(/\s+/g, ' ').trim();
 }
 
 /** Result from detecting missing scrobble mappings */

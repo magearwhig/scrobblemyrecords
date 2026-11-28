@@ -1058,6 +1058,10 @@ describe('ArtistNameResolver', () => {
       ['at the drive-in', 'at the drive in'],
       ['the  weather machines', 'the weather machines'],
       ["lil' wayne", 'lil wayne'],
+      ['peter bjorn & john', 'peter bjorn and john'],
+      ["margot & the nuclear so & so's", "margot & the nuclear so and so's"],
+      ['nick cave & the bad seeds', 'nick cave and the bad seeds'],
+      ['the jesus & mary chain', 'the jesus and mary chain'],
     ])('%s and %s', async (a, b) => {
       await rebuildWith({ [a]: 5, [b]: 2 });
 
@@ -1071,6 +1075,8 @@ describe('ArtistNameResolver', () => {
       ['+/-', '¥$'], // no letters at all: nothing to compare
       ['!!!', '!!'],
       ['teenage fanclub & jad fair', 'teenage fanclub, jad fair'],
+      ['&', 'and'], // "&" alone has no letters
+      ['andrew bird', '&rew bird'], // only a whole word "and"
     ])('but %s and %s stay apart', async (a, b) => {
       await rebuildWith({ [a]: 5, [b]: 2 });
 
