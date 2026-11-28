@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7595%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7656%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -517,8 +517,9 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 
 **Local Monitored List:**
 - Add albums from Discovery page to monitor for vinyl availability
-- Check for vinyl availability on demand
-- Notifications when vinyl becomes available
+- Check for vinyl availability on demand; a card also shows vinyl as soon as the app sees a vinyl pressing of the album any other way (a new-release check, a seller scan)
+- **First vinyl**: when an album whose card said CD only gets a vinyl pressing, it goes to the notification bell ("Exhibit A is out on vinyl", linking to New Releases), however the pressing was found and even with new-release tracking off. The app asks the server when it opens, every 15 minutes and after a check; each album is announced once (Settings → Wishlist → Vinyl Notifications turns it off)
+- **Add to Discogs wishlist** on a card with vinyl adds the album's newest vinyl pressing to your Discogs wantlist (or notes it's already there) and stops monitoring it; the wishlist then tracks its prices and pressings
 - Independent from Discogs wantlist (monitor anything)
 
 **Settings (Settings → Wishlist):**
@@ -541,7 +542,7 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 - **Check All Now** fetches the newest pressings of every wishlist and want-list record in one pass, even ones checked this week; the same Discogs pressings card shows what is stored
 - Filter by source: Discogs Wishlist, Local Want List, or Vinyl Watch List
 - Filter by detection timeframe: 7 days, 30 days, or 90 days
-- Dismiss individual releases or bulk dismiss all
+- Dismiss individual releases or bulk dismiss all. The first vinyl of a monitored album is marked **First vinyl**, listed first, and left by Dismiss All until you dismiss it on its own
 - Quick links to Discogs marketplace listings
 
 #### 🏪 Local Sellers

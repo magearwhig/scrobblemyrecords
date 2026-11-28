@@ -67,6 +67,7 @@ import {
   LastFmTopTrack,
   LocalWantItem,
   MarketplaceStats,
+  MonitoredMoveResult,
   MissingAlbum,
   MissingArtist,
   MonitoredLabel,
@@ -1686,6 +1687,28 @@ class ApiService {
   async checkLocalWantListForVinyl(): Promise<LocalWantItem[]> {
     const response = await this.api.post('/wishlist/local/check');
     return response.data.data;
+  }
+
+  /**
+   * Add a Monitoring album's newest vinyl pressing to the Discogs wishlist
+   * (unless it's already there) and stop monitoring it
+   */
+  async moveMonitoredToDiscogs(id: string): Promise<MonitoredMoveResult> {
+    const response = await this.api.post(
+      `/wishlist/local/${encodeURIComponent(id)}/move-to-discogs`
+    );
+    return response.data.data;
+  }
+
+  /** First vinyl of Monitoring albums not yet shown in the bell */
+  async checkVinylArrivals(): Promise<WishlistNewRelease[]> {
+    const response = await this.api.post('/wishlist/vinyl-arrivals/check');
+    return response.data.data;
+  }
+
+  /** The bell shows these now */
+  async markVinylArrivalsSeen(ids: string[]): Promise<void> {
+    await this.api.post('/wishlist/vinyl-arrivals/seen', { ids });
   }
 
   // ============================================

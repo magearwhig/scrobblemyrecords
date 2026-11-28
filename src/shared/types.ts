@@ -1118,6 +1118,8 @@ export interface AppNotification {
   message: string;
   timestamp: number;
   read: boolean;
+  /** Names what it's about, so the same notification is only added once */
+  key?: string;
   action?: {
     label: string;
     route: string;
@@ -1532,6 +1534,14 @@ export interface LocalWantItem {
   notified: boolean; // Whether user was notified of vinyl availability
 }
 
+/** What moving a Monitoring album to the Discogs wishlist did */
+export interface MonitoredMoveResult {
+  /** The release now on the Discogs wishlist */
+  releaseId: number;
+  /** The album was already there, so only monitoring stopped */
+  alreadyOnWishlist: boolean;
+}
+
 /**
  * Stored local want list
  */
@@ -1637,6 +1647,12 @@ export interface WishlistNewRelease {
   detectedAt: number; // When we first saw this release
   notified: boolean; // Have we notified the user?
   dismissed: boolean; // User dismissed this alert
+  /**
+   * The first vinyl of an album on the Monitoring list (no vinyl known
+   * before). Shown first, sent to the notification bell, and left by
+   * Dismiss all.
+   */
+  firstVinyl?: boolean;
 
   // Links
   discogsUrl: string; // Direct link to release page

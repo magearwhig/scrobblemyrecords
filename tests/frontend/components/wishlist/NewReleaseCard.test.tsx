@@ -51,6 +51,23 @@ describe('NewReleaseCard', () => {
     expect(screen.getByText('Test Album')).toBeInTheDocument();
   });
 
+  it('marks the first vinyl of a monitored album', () => {
+    render(
+      <NewReleaseCard
+        {...defaultProps}
+        release={makeRelease({ firstVinyl: true })}
+      />
+    );
+
+    expect(screen.getByText('First vinyl')).toBeInTheDocument();
+  });
+
+  it('marks nothing on other new pressings', () => {
+    render(<NewReleaseCard {...defaultProps} />);
+
+    expect(screen.queryByText('First vinyl')).not.toBeInTheDocument();
+  });
+
   it('renders cover image when provided', () => {
     render(<NewReleaseCard {...defaultProps} />);
 
@@ -60,12 +77,18 @@ describe('NewReleaseCard', () => {
 
   it('renders vinyl placeholder when no cover image', () => {
     const release = makeRelease({ coverImage: undefined });
-    render(<NewReleaseCard {...defaultProps} release={release} />);
+    const { container } = render(
+      <NewReleaseCard {...defaultProps} release={release} />
+    );
 
     expect(
       screen.queryByAltText('Test Artist - Test Album')
     ).not.toBeInTheDocument();
-    expect(screen.getByText('\uD83D\uDCBF')).toBeInTheDocument();
+    // A record icon, not an emoji
+    expect(
+      container.querySelector('.new-release-cover-placeholder svg')
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('\uD83D\uDCBF');
   });
 
   it('renders format details', () => {

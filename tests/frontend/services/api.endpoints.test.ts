@@ -682,6 +682,27 @@ const specs: EndpointSpec[] = [
     expected: undefined,
   },
   {
+    name: 'moveMonitoredToDiscogs',
+    verb: 'post',
+    url: '/wishlist/local/a%2Fb/move-to-discogs',
+    call: api => api.moveMonitoredToDiscogs('a/b'),
+    expected: DATA,
+  },
+  {
+    name: 'checkVinylArrivals',
+    verb: 'post',
+    url: '/wishlist/vinyl-arrivals/check',
+    call: api => api.checkVinylArrivals(),
+    expected: DATA,
+  },
+  {
+    name: 'markVinylArrivalsSeen',
+    verb: 'post',
+    url: '/wishlist/vinyl-arrivals/seen',
+    call: api => api.markVinylArrivalsSeen(['1-2']),
+    expected: undefined,
+  },
+  {
     name: 'getLocalWantList',
     verb: 'get',
     url: '/wishlist/local',

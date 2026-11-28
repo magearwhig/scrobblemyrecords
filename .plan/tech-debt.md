@@ -30,6 +30,7 @@ Open items are ranked by **what to do next**. The original audit severity is kep
 | M33 | "Median sale price" label shows a Discogs price suggestion | **P2** | Medium (new) | Low | Misleading value estimates. Copy and field-name fix. |
 | C1 | Coverage thresholds (60/65/73/72) vs 90% target | **P2** | Critical (policy) | Ongoing | Policy gap, but thresholds already stop regressions. Next step is to measure and ratchet. |
 | M23 | Two notification systems (toast vs persistent) | **P2** | Medium | Low (doc) / High (merge) | Short-term guidance doc is cheap. `SellersPage` uses both. |
+| M35 | New-release "auto check" and "check every N days" settings do nothing | **P2** | Medium (new) | Medium | Monitoring and new pressings are only checked when you press a button (or a seller scan happens to fetch the record). |
 | M24 | Destructive actions use native `confirm()` | **P2** | Medium | Low | 3 call sites bypass `useConfirmModal`. |
 | L17 | Icon-only buttons missing `aria-label` | **P2** | Low | Low | 2 concrete instances found. Quick a11y fix. |
 | C1-a | `suggestions.ts` route coverage | **P2** | (part of C1) | Medium | Biggest route file (2,242 lines). Coverage last measured Feb 2026. |
@@ -48,7 +49,7 @@ Open items are ranked by **what to do next**. The original audit severity is kep
 | L15 | Hook/context tests | **P3** | Low → narrowed | Medium | 6 hooks and ThemeContext have no dedicated test. |
 | L16 | E2E coverage (7 smoke tests) | **P3** | Low | High | Only a smoke suite. |
 
-> C1-a is a sub-action of C1, shown separately for visibility. It is **not** counted separately: 19 open = C1, H8, H10, H14 (3), M21–M25, M27, M28, M30, M32, M33 (10), L13–L17 (5).
+> C1-a is a sub-action of C1, shown separately for visibility. It is **not** counted separately: 20 open = C1, H8, H10, H14 (3), M21–M25, M27, M28, M30, M32, M33, M35 (11), L13–L17 (5).
 
 ---
 
@@ -105,11 +106,26 @@ There are two systems:
 
 `SellersPage` uses both.
 
+Since 2026-11-28 `useNotifications` is one store shared by every component (and followed across browser tabs). Before, each component had its own copy, so the bell didn't show a notification another page added until a reload, and could overwrite it. `WishlistPage` now uses toasts; Monitoring's first vinyl reaches the bell through `useVinylArrivals`.
+
 **Action:**
 - [ ] Short term: add a "which to use" note to `CONTRIBUTING.md`: toast for action feedback, notifications for things the user should see later.
 - [ ] Long term: one system with optional persistence.
 
 **Files:** `src/renderer/context/ToastContext.tsx`, `src/renderer/hooks/useNotifications.ts`
+
+---
+
+#### M35. New-release auto-check settings are not wired (new, 2026-11-28)
+
+**Audit severity**: Medium | **Effort**: Medium
+
+`WishlistNewReleaseSettings.autoCheck` and `checkFrequencyDays` are saved and shown in Settings, but nothing reads them: new pressings (and the first vinyl of a Monitoring album) are found only by Check Next Batch / Check All Now, Check for Vinyl, a wishlist sync or a seller scan that fetches the record. Found while tracing why Exhibit A's vinyl went unnoticed.
+
+**Action:**
+- [ ] A server-side schedule that runs the batch check when `autoCheck` is on, every `checkFrequencyDays`, or remove the settings.
+
+**Files:** `src/backend/services/wishlistService.ts`, `src/server.ts`
 
 ---
 

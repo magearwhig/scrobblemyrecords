@@ -8,6 +8,7 @@ import {
   LocalWantItem,
   LocalWantStore,
   MarketplaceStats,
+  MonitoredMoveResult,
   NewReleaseSyncStatus,
   PriceSuggestions,
   ReleaseVersion,
@@ -38,6 +39,7 @@ import {
   DiscogsPressingsService,
   MASTER_COMPLETE_FRESH_MS,
 } from './discogsPressingsService';
+import { MonitoredMoveError } from './monitoredMoveError';
 
 // Cache expiration times
 const WISHLIST_CACHE_HOURS = 24;
@@ -46,6 +48,111 @@ const VERSIONS_CACHE_DAYS = 7;
 
 // Rate limiting
 const VINYL_CHECK_BATCH_SIZE = 50; // Check up to 50 items per sync (with rate limiting)
+
+/** One row of a Discogs wantlist, as /users/:name/wants returns it */
+interface DiscogsWant {
+  id: number;
+  date_added?: string;
+  notes?: string;
+  rating?: number;
+  basic_information?: {
+    id?: number;
+    master_id?: number;
+    title?: string;
+    year?: number;
+    cover_image?: string;
+    artists?: { name: string }[];
+  };
+}
+
+/** A wantlist row as a wishlist item */
+function toWishlistItem(want: DiscogsWant): WishlistItem {
+  return {
+    id: want.id,
+    masterId: want.basic_information?.master_id || 0,
+    releaseId: want.basic_information?.id || want.id,
+    artist:
+      want.basic_information?.artists?.map(a => a.name).join(', ') ||
+      'Unknown Artist',
+    title: want.basic_information?.title || 'Unknown Title',
+    year: want.basic_information?.year,
+    coverImage: want.basic_information?.cover_image,
+    dateAdded: want.date_added ?? new Date().toISOString(),
+    notes: want.notes,
+    rating: want.rating,
+  };
+}
+
+/** An alert for a pressing of a tracked master */
+function newPressingAlert(
+  masterId: number,
+  version: ReleaseVersion,
+  from: {
+    source: WishlistNewRelease['source'];
+    sourceItemId: WishlistNewRelease['sourceItemId'];
+    artist: string;
+    coverImage?: string;
+    detectedAt: number;
+    firstVinyl: boolean;
+  }
+): WishlistNewRelease {
+  return {
+    id: `${masterId}-${version.releaseId}`,
+    masterId,
+    releaseId: version.releaseId,
+    title: version.title,
+    artist: from.artist,
+    year: version.year,
+    country: version.country,
+    format: version.format,
+    label: version.label,
+    catalogNumber: undefined,
+    source: from.source,
+    sourceItemId: from.sourceItemId,
+    detectedAt: from.detectedAt,
+    notified: false,
+    dismissed: false,
+    discogsUrl: `https://www.discogs.com/release/${version.releaseId}`,
+    coverImage: from.coverImage,
+    ...(from.firstVinyl ? { firstVinyl: true } : {}),
+  };
+}
+
+/**
+ * Flag `vinyl` as the first vinyl of a Monitoring album whose card said CD
+ * only, once per album: nothing if one was flagged already, and nothing for
+ * a pressing whose alert was dismissed. Says whether `store` changed.
+ */
+function flagFirstVinyl(
+  store: WishlistNewReleasesStore,
+  item: LocalWantItem,
+  vinyl: ReleaseVersion,
+  now: number
+): boolean {
+  const { masterId } = item;
+  if (!masterId) return false;
+  if (store.releases.some(r => r.masterId === masterId && r.firstVinyl)) {
+    return false;
+  }
+  const id = `${masterId}-${vinyl.releaseId}`;
+  const existing = store.releases.find(r => r.id === id);
+  if (existing) {
+    if (existing.dismissed) return false;
+    existing.firstVinyl = true;
+    return true;
+  }
+  store.releases.push(
+    newPressingAlert(masterId, vinyl, {
+      source: 'local_want',
+      sourceItemId: item.id,
+      artist: item.artist,
+      coverImage: item.coverImage,
+      detectedAt: now,
+      firstVinyl: true,
+    })
+  );
+  return true;
+}
 
 export class WishlistService {
   private fileStorage: FileStorage;
@@ -76,6 +183,11 @@ export class WishlistService {
 
   // Track sync state
   private syncInProgress = false;
+  /**
+   * Records added to the Discogs wantlist here, for a wishlist sync that
+   * fetched Discogs's list before they were added
+   */
+  private recentWants: { item: StoredWishlistItem; addedAt: number }[] = [];
 
   /** The Discogs pressings catalogue; shared with seller monitoring */
   readonly pressings: DiscogsPressingsService;
@@ -280,6 +392,7 @@ export class WishlistService {
     }
 
     this.syncInProgress = true;
+    const syncStartedAt = Date.now();
     this.logger.info(
       `Starting wishlist sync for ${username}${forceRefresh ? ' (force refresh)' : ''}`
     );
@@ -314,24 +427,8 @@ export class WishlistService {
         const { pagination, wants } = response.data;
         totalPages = pagination?.pages || 1;
 
-        for (const want of wants) {
-          const item: WishlistItem = {
-            id: want.id,
-            masterId: want.basic_information?.master_id || 0,
-            releaseId: want.basic_information?.id || want.id,
-            artist:
-              want.basic_information?.artists
-                ?.map((a: { name: string }) => a.name)
-                .join(', ') || 'Unknown Artist',
-            title: want.basic_information?.title || 'Unknown Title',
-            year: want.basic_information?.year,
-            coverImage: want.basic_information?.cover_image,
-            dateAdded: want.date_added,
-            notes: want.notes,
-            rating: want.rating,
-          };
-
-          items.push(item);
+        for (const want of wants as DiscogsWant[]) {
+          items.push(toWishlistItem(want));
         }
 
         await this.updateSyncStatus({
@@ -472,35 +569,53 @@ export class WishlistService {
         ),
       };
 
-      await this.fileStorage.writeJSON(this.WISHLIST_CACHE, store);
+      await this.pressings.exclusive(async () => {
+        // Keep records added to the wantlist here since Discogs's list was
+        // fetched (it doesn't have them yet)
+        const fetched = new Set(store.items.map(item => item.releaseId));
+        this.recentWants = this.recentWants.filter(
+          want => want.addedAt >= syncStartedAt
+        );
+        for (const { item } of this.recentWants) {
+          if (fetched.has(item.releaseId)) continue;
+          fetched.add(item.releaseId);
+          store.items.push(item);
+        }
+        await this.fileStorage.writeJSON(this.WISHLIST_CACHE, store);
+      });
 
       // Also check local want list for vinyl availability
       // This is a lightweight operation that reuses cached version data
-      const localWantItems = await this.getLocalWantList();
-      let localVinylChecks = 0;
-      for (const localItem of localWantItems) {
+      const localStatuses = new Map<string, 'has_vinyl' | 'cd_only'>();
+      for (const localItem of await this.getLocalWantList()) {
         if (localItem.masterId && localItem.vinylStatus === 'unknown') {
           try {
             const versions = await this.checkMasterVinyl(localItem.masterId);
-            const hasVinyl = versions.some(v => v.hasVinyl);
-            localItem.vinylStatus = hasVinyl ? 'has_vinyl' : 'cd_only';
-            localItem.lastChecked = Date.now();
-            localVinylChecks++;
+            localStatuses.set(
+              localItem.id,
+              versions.some(v => v.hasVinyl) ? 'has_vinyl' : 'cd_only'
+            );
           } catch {
             // Ignore errors for local items
           }
         }
       }
 
+      const localVinylChecks = localStatuses.size;
       if (localVinylChecks > 0) {
-        const localStore: LocalWantStore = {
-          schemaVersion: 1,
-          items: localWantItems,
-        };
-        await this.fileStorage.writeJSONWithBackup(
-          this.LOCAL_WANT_LIST_FILE,
-          localStore
-        );
+        const checkedAt = Date.now();
+        await this.updateLocalWantList(items => {
+          let changed = false;
+          for (const localItem of items) {
+            const status = localStatuses.get(localItem.id);
+            if (status && localItem.vinylStatus === 'unknown') {
+              localItem.vinylStatus = status;
+              localItem.lastChecked = checkedAt;
+              changed = true;
+            }
+          }
+          return changed;
+        });
         this.logger.info(
           `Also checked ${localVinylChecks} local want items for vinyl`
         );
@@ -1065,6 +1180,16 @@ export class WishlistService {
     notes?: string,
     rating?: number
   ): Promise<boolean> {
+    await this.putWant(releaseId, notes, rating);
+    return true;
+  }
+
+  /** Add a release to the Discogs wantlist; returns the new wantlist row */
+  private async putWant(
+    releaseId: number,
+    notes?: string,
+    rating?: number
+  ): Promise<DiscogsWant | undefined> {
     try {
       const userSettings = await this.authService.getUserSettings();
       const username = userSettings.discogs.username;
@@ -1079,12 +1204,14 @@ export class WishlistService {
       if (notes) body.notes = notes;
       if (rating !== undefined) body.rating = rating;
 
-      await this.axios.put(`/users/${username}/wants/${releaseId}`, body, {
-        headers,
-      });
+      const response = await this.axios.put(
+        `/users/${username}/wants/${releaseId}`,
+        body,
+        { headers }
+      );
 
       this.logger.info(`Added release ${releaseId} to Discogs wantlist`);
-      return true;
+      return response?.data?.id ? (response.data as DiscogsWant) : undefined;
     } catch (error) {
       this.logger.error(
         `Failed to add release ${releaseId} to wantlist`,
@@ -1165,6 +1292,134 @@ export class WishlistService {
   }
 
   /**
+   * The Monitoring list as shown. An album shows vinyl as soon as the
+   * pressings catalogue knows a vinyl pressing of it (seen by a new-release
+   * check, a seller scan or anything else), not only after "Check for Vinyl".
+   */
+  async getMonitoredAlbums(): Promise<LocalWantItem[]> {
+    const items = await this.getLocalWantList();
+    return Promise.all(
+      items.map(async item => {
+        if (!item.masterId || item.vinylStatus === 'has_vinyl') return item;
+        try {
+          const known = await this.pressings.knownVersions(item.masterId);
+          return known.some(v => v.hasVinyl)
+            ? { ...item, vinylStatus: 'has_vinyl' as const }
+            : item;
+        } catch (error) {
+          // An unreadable catalogue hides pressings, not the list
+          this.logger.warn(
+            `Could not read pressings of master ${item.masterId}`,
+            error
+          );
+          return item;
+        }
+      })
+    );
+  }
+
+  /**
+   * Move a Monitoring album that has vinyl to the Discogs wishlist: add its
+   * newest vinyl pressing there (unless the album is already on it), then
+   * stop monitoring it. The wishlist then tracks its prices and pressings.
+   * Monitoring continues if anything fails.
+   */
+  async moveMonitoredToDiscogs(id: string): Promise<MonitoredMoveResult> {
+    const item = (await this.getLocalWantList()).find(w => w.id === id);
+    if (!item) {
+      throw new MonitoredMoveError(
+        `Album ${id} is not monitored`,
+        'not_monitored'
+      );
+    }
+    const { masterId } = item;
+    if (!masterId) {
+      throw new MonitoredMoveError(
+        `${item.artist} - ${item.album} is not found on Discogs`,
+        'no_vinyl'
+      );
+    }
+
+    const onWishlist = (await this.getWishlistItems()).find(
+      w => w.masterId === masterId
+    );
+    let result: MonitoredMoveResult;
+    if (onWishlist) {
+      result = { releaseId: onWishlist.releaseId, alreadyOnWishlist: true };
+    } else {
+      const versions = await this.checkMasterVinyl(masterId);
+      const vinyl = versions.find(v => v.hasVinyl);
+      if (!vinyl) {
+        throw new MonitoredMoveError(
+          `No vinyl pressing of ${item.artist} - ${item.album} is known`,
+          'no_vinyl'
+        );
+      }
+      const want = await this.putWant(vinyl.releaseId);
+      // Discogs's row for it, with what is known here where it says nothing
+      const info = want?.basic_information;
+      await this.addToWishlistCache({
+        id: want?.id ?? vinyl.releaseId,
+        masterId,
+        releaseId: vinyl.releaseId,
+        artist: info?.artists?.length
+          ? info.artists.map(a => a.name).join(', ')
+          : item.artist,
+        title: info?.title || item.album,
+        year: info?.year || vinyl.year || undefined,
+        coverImage: info?.cover_image || item.coverImage,
+        dateAdded: want?.date_added ?? new Date().toISOString(),
+        vinylStatus: 'has_vinyl',
+        lastChecked: Date.now(),
+      });
+      result = { releaseId: vinyl.releaseId, alreadyOnWishlist: false };
+    }
+
+    await this.removeFromLocalWantList(id);
+    return result;
+  }
+
+  /**
+   * Show a record just added to the Discogs wantlist without waiting for the
+   * next wishlist sync (which replaces the saved list with Discogs's)
+   */
+  private async addToWishlistCache(item: StoredWishlistItem): Promise<void> {
+    this.recentWants.push({ item, addedAt: Date.now() });
+    await this.pressings.exclusive(async () => {
+      const store = (await this.fileStorage.readJSON<WishlistStore>(
+        this.WISHLIST_CACHE
+      )) ?? { schemaVersion: 1 as const, lastUpdated: 0, items: [] };
+      if (store.items.some(saved => saved.releaseId === item.releaseId)) {
+        return;
+      }
+      store.items.push(item);
+      await this.fileStorage.writeJSON(this.WISHLIST_CACHE, store);
+    });
+  }
+
+  private async saveLocalWantList(items: LocalWantItem[]): Promise<void> {
+    const store: LocalWantStore = { schemaVersion: 1, items };
+    await this.fileStorage.writeJSONWithBackup(
+      this.LOCAL_WANT_LIST_FILE,
+      store
+    );
+  }
+
+  /**
+   * Change the Monitoring list in the catalogue's queue, so changes made at
+   * once (a check, an add, a removal, the bell's catch-up) are all kept.
+   * `change` edits the items in place and says whether it changed any.
+   */
+  private updateLocalWantList(
+    change: (items: LocalWantItem[]) => boolean
+  ): Promise<void> {
+    return this.pressings.exclusive(async () => {
+      const items = await this.getLocalWantList();
+      if (change(items)) await this.saveLocalWantList(items);
+    });
+  }
+
+  /**
    * Add an album to the local want list (from Discovery page)
    */
   async addToLocalWantList(item: {
@@ -1219,49 +1474,37 @@ export class WishlistService {
       notified: false,
     };
 
-    wantList.push(wantItem);
-
-    const store: LocalWantStore = {
-      schemaVersion: 1,
-      items: wantList,
-    };
-
-    await this.fileStorage.writeJSONWithBackup(
-      this.LOCAL_WANT_LIST_FILE,
-      store
-    );
+    let added = wantItem;
+    await this.updateLocalWantList(items => {
+      const already = items.find(w => w.id === id);
+      if (already) {
+        added = already;
+        return false;
+      }
+      items.push(wantItem);
+      return true;
+    });
     this.logger.info(
       `Added to local want list: ${item.artist} - ${item.album}`
     );
 
-    return wantItem;
+    return added;
   }
 
   /**
    * Remove an album from the local want list
    */
   async removeFromLocalWantList(id: string): Promise<boolean> {
-    const wantList = await this.getLocalWantList();
-    const index = wantList.findIndex(w => w.id === id);
-
-    if (index === -1) {
-      return false;
-    }
-
-    wantList.splice(index, 1);
-
-    const store: LocalWantStore = {
-      schemaVersion: 1,
-      items: wantList,
-    };
-
-    await this.fileStorage.writeJSONWithBackup(
-      this.LOCAL_WANT_LIST_FILE,
-      store
-    );
-    this.logger.info(`Removed from local want list: ${id}`);
-
-    return true;
+    let removed = false;
+    await this.updateLocalWantList(items => {
+      const index = items.findIndex(w => w.id === id);
+      if (index === -1) return false;
+      items.splice(index, 1);
+      removed = true;
+      return true;
+    });
+    if (removed) this.logger.info(`Removed from local want list: ${id}`);
+    return removed;
   }
 
   /**
@@ -1269,47 +1512,46 @@ export class WishlistService {
    * Returns items that newly have vinyl available
    */
   async checkLocalWantListForVinyl(): Promise<LocalWantItem[]> {
-    const wantList = await this.getLocalWantList();
-    const newlyAvailable: LocalWantItem[] = [];
-
-    for (const item of wantList) {
-      // Skip if no masterId (couldn't find on Discogs)
-      if (!item.masterId) {
-        // Try to search again
+    // Look each album up first, then apply what was found to the list as it
+    // is by then (an album may have been added or removed meanwhile)
+    const found = new Map<
+      string,
+      {
+        masterId: number;
+        coverImage?: string;
+        checkedAt?: number;
+        vinyl?: ReleaseVersion;
+      }
+    >();
+    for (const item of await this.getLocalWantList()) {
+      let { masterId, coverImage } = item;
+      // Not found on Discogs before: try to search again
+      if (!masterId) {
         try {
           const searchResults = await this.searchForRelease(
             item.artist,
             item.album
           );
           if (searchResults.length > 0) {
-            item.masterId = searchResults[0].masterId;
-            item.coverImage = searchResults[0].coverImage;
+            masterId = searchResults[0].masterId;
+            coverImage = searchResults[0].coverImage;
           }
         } catch {
           continue;
         }
       }
-
-      if (!item.masterId) continue;
-
-      // Check vinyl availability
-      const previousStatus = item.vinylStatus;
+      if (!masterId) continue;
 
       try {
-        const versions = await this.checkMasterVinyl(item.masterId);
-        const hasVinyl = versions.some(v => v.hasVinyl);
-
-        item.vinylStatus = hasVinyl ? 'has_vinyl' : 'cd_only';
-        item.lastChecked = Date.now();
-
-        // If vinyl just became available, track it
-        if (hasVinyl && previousStatus !== 'has_vinyl') {
-          item.vinylAvailableSince = Date.now();
-          if (!item.notified) {
-            newlyAvailable.push(item);
-          }
-        }
+        const versions = await this.checkMasterVinyl(masterId);
+        found.set(item.id, {
+          masterId,
+          coverImage,
+          checkedAt: Date.now(),
+          vinyl: versions.find(v => v.hasVinyl),
+        });
       } catch (error) {
+        found.set(item.id, { masterId, coverImage });
         this.logger.warn(
           `Failed to check vinyl for local want item ${item.id}`,
           error
@@ -1317,15 +1559,45 @@ export class WishlistService {
       }
     }
 
-    // Save updated list
-    const store: LocalWantStore = {
-      schemaVersion: 1,
-      items: wantList,
-    };
-    await this.fileStorage.writeJSONWithBackup(
-      this.LOCAL_WANT_LIST_FILE,
-      store
-    );
+    const newlyAvailable: LocalWantItem[] = [];
+    await this.pressings.exclusive(async () => {
+      const items = await this.getLocalWantList();
+      const store = await this.getNewReleases();
+      const now = Date.now();
+      let alertsChanged = false;
+      for (const item of items) {
+        const result = found.get(item.id);
+        if (!result) continue;
+        item.masterId = result.masterId;
+        item.coverImage = result.coverImage;
+        if (result.checkedAt === undefined) continue;
+
+        const previousStatus = item.vinylStatus;
+        item.vinylStatus = result.vinyl ? 'has_vinyl' : 'cd_only';
+        item.lastChecked = result.checkedAt;
+
+        // If vinyl just became available, track it
+        if (result.vinyl && previousStatus !== 'has_vinyl') {
+          item.vinylAvailableSince = now;
+          if (!item.notified) newlyAvailable.push(item);
+          if (
+            previousStatus === 'cd_only' &&
+            flagFirstVinyl(store, item, result.vinyl, now)
+          ) {
+            alertsChanged = true;
+          }
+        }
+      }
+      // The alert before the card: a card showing vinyl is not caught up
+      // again
+      if (alertsChanged) {
+        await this.fileStorage.writeJSONWithBackup(
+          this.NEW_RELEASES_FILE,
+          store
+        );
+      }
+      await this.saveLocalWantList(items);
+    });
 
     return newlyAvailable;
   }
@@ -1334,21 +1606,12 @@ export class WishlistService {
    * Mark a local want item as notified
    */
   async markLocalWantAsNotified(id: string): Promise<void> {
-    const wantList = await this.getLocalWantList();
-    const item = wantList.find(w => w.id === id);
-
-    if (item) {
+    await this.updateLocalWantList(items => {
+      const item = items.find(w => w.id === id);
+      if (!item) return false;
       item.notified = true;
-
-      const store: LocalWantStore = {
-        schemaVersion: 1,
-        items: wantList,
-      };
-      await this.fileStorage.writeJSONWithBackup(
-        this.LOCAL_WANT_LIST_FILE,
-        store
-      );
-    }
+      return true;
+    });
   }
 
   // ============================================
@@ -1452,6 +1715,15 @@ export class WishlistService {
       (sourceInfo.source !== 'local_want' || !!tracking?.trackLocalWantList);
     if (!allowed) return [];
 
+    // The first vinyl of a Monitoring album: neither its card nor the
+    // catalogue (read before these pressings are added) knew of any vinyl
+    const monitored = (await this.getLocalWantList()).find(
+      item => item.masterId === masterId
+    );
+    const firstVinyl =
+      monitored?.vinylStatus === 'cd_only' &&
+      !(await this.pressings.knownVersions(masterId)).some(v => v.hasVinyl);
+
     const store = await this.getNewReleases();
     const alertIds = new Set(store.releases.map(r => r.id));
     const now = Date.now();
@@ -1460,25 +1732,16 @@ export class WishlistService {
       const id = `${masterId}-${version.releaseId}`;
       if (alertIds.has(id)) continue;
       alertIds.add(id);
-      created.push({
-        id,
-        masterId,
-        releaseId: version.releaseId,
-        title: version.title,
-        artist: sourceInfo.artistAlbum.split(' - ')[0],
-        year: version.year,
-        country: version.country,
-        format: version.format,
-        label: version.label,
-        catalogNumber: undefined,
-        source: sourceInfo.source,
-        sourceItemId: sourceInfo.itemId,
-        detectedAt: now,
-        notified: false,
-        dismissed: false,
-        discogsUrl: `https://www.discogs.com/release/${version.releaseId}`,
-        coverImage: sourceInfo.coverImage,
-      });
+      created.push(
+        newPressingAlert(masterId, version, {
+          source: sourceInfo.source,
+          sourceItemId: sourceInfo.itemId,
+          artist: sourceInfo.artistAlbum.split(' - ')[0],
+          coverImage: sourceInfo.coverImage,
+          detectedAt: now,
+          firstVinyl,
+        })
+      );
     }
 
     if (created.length > 0) {
@@ -1619,7 +1882,9 @@ export class WishlistService {
   }
 
   /**
-   * Dismiss all non-dismissed new releases
+   * Dismiss all non-dismissed new releases, except the first vinyl of a
+   * Monitoring album: that one is dismissed on its own, so it isn't lost in
+   * a long list
    */
   async dismissAllNewReleases(): Promise<number> {
     return this.pressings.exclusive(async () => {
@@ -1627,7 +1892,7 @@ export class WishlistService {
       let dismissedCount = 0;
 
       for (const release of store.releases) {
-        if (!release.dismissed) {
+        if (!release.dismissed && !release.firstVinyl) {
           release.dismissed = true;
           dismissedCount++;
         }
@@ -1875,6 +2140,64 @@ export class WishlistService {
         releases: totalReleases - tracked.releases,
       },
     };
+  }
+
+  /**
+   * First vinyl of Monitoring albums not yet shown in the notification bell
+   * (until `markNewReleasesAsNotified`, so an answer lost on the way is
+   * handed over again). Nothing while "notify when vinyl becomes available"
+   * is off. Catches up first on vinyl found some other way.
+   */
+  async checkVinylArrivals(): Promise<WishlistNewRelease[]> {
+    const settings = await this.getSettings();
+    return this.pressings.exclusive(async () => {
+      await this.catchUpMonitoredVinyl();
+      if (settings.notifyOnVinylAvailable === false) return [];
+      const store = await this.getNewReleases();
+      return store.releases.filter(
+        r => r.firstVinyl && !r.notified && !r.dismissed
+      );
+    });
+  }
+
+  /**
+   * A Monitoring album without vinyl on its card whose vinyl the catalogue
+   * knows, however it got there (a seller scan, a first look, a check while
+   * new-release tracking is off): show vinyl on the card, and flag the first
+   * vinyl of one whose card said CD only. Runs inside the catalogue's queue.
+   */
+  private async catchUpMonitoredVinyl(): Promise<void> {
+    const items = await this.getLocalWantList();
+    const store = await this.getNewReleases();
+    const now = Date.now();
+    let listChanged = false;
+    let alertsChanged = false;
+    for (const item of items) {
+      if (!item.masterId || item.vinylStatus === 'has_vinyl') continue;
+      let vinyl: ReleaseVersion | undefined;
+      try {
+        vinyl = (await this.pressings.knownVersions(item.masterId)).find(
+          v => v.hasVinyl
+        );
+      } catch {
+        continue;
+      }
+      if (!vinyl) continue;
+      if (
+        item.vinylStatus === 'cd_only' &&
+        flagFirstVinyl(store, item, vinyl, now)
+      ) {
+        alertsChanged = true;
+      }
+      item.vinylStatus = 'has_vinyl';
+      item.vinylAvailableSince ??= now;
+      listChanged = true;
+    }
+    // The alert before the card: a card showing vinyl is not caught up again
+    if (alertsChanged) {
+      await this.fileStorage.writeJSONWithBackup(this.NEW_RELEASES_FILE, store);
+    }
+    if (listChanged) await this.saveLocalWantList(items);
   }
 
   /**

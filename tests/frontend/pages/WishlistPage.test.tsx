@@ -35,6 +35,8 @@ const mockGetWishlistPriceRefreshStatus = jest.fn();
 const mockShowToast = jest.fn();
 const mockGetExportMeta = jest.fn();
 const mockGetWishlistPriorities = jest.fn();
+const mockMoveMonitoredToDiscogs = jest.fn();
+const mockCheckVinylArrivalsNow = jest.fn();
 
 // Return a stable instance, matching the real singleton ApiService
 jest.mock('../../../src/renderer/services/api', () => {
@@ -55,9 +57,18 @@ jest.mock('../../../src/renderer/services/api', () => {
       getWishlistPriceRefreshStatus: mockGetWishlistPriceRefreshStatus,
       getExportMeta: mockGetExportMeta,
       getWishlistPriorities: mockGetWishlistPriorities,
+      moveMonitoredToDiscogs: mockMoveMonitoredToDiscogs,
     });
   return { getApiService: getMockApi };
 });
+
+jest.mock('../../../src/renderer/hooks/useVinylArrivals', () => ({
+  checkVinylArrivalsNow: () => mockCheckVinylArrivalsNow(),
+}));
+
+jest.mock('../../../src/renderer/components/wishlist/NewReleasesTab', () => ({
+  NewReleasesTab: () => <div data-testid='new-releases-tab' />,
+}));
 
 jest.mock('../../../src/renderer/context/ToastContext', () => ({
   useToast: () => ({ showToast: mockShowToast }),
@@ -210,6 +221,8 @@ describe('WishlistPage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // Picking a list puts it in the address; start each test on none
+    window.history.replaceState(null, '', '#');
     mockGetWishlist.mockResolvedValue(mockWishlistItems);
     mockGetWishlistSyncStatus.mockResolvedValue(mockSyncStatus);
     mockGetWishlistSettings.mockResolvedValue(mockSettings);
@@ -476,6 +489,179 @@ describe('WishlistPage', () => {
     await user.click(checkButton);
 
     expect(mockCheckLocalWantListForVinyl).toHaveBeenCalled();
+  });
+
+  describe('a Monitoring album that has vinyl', () => {
+    const exhibitA: LocalWantItem = {
+      id: 'local-exhibit',
+      artist: 'the features',
+      album: 'exhibit a',
+      playCount: 96,
+      lastPlayed: 1,
+      addedAt: 1,
+      source: 'discovery',
+      masterId: 136542,
+      vinylStatus: 'has_vinyl',
+      notified: false,
+    };
+
+    const openMonitoring = async () => {
+      renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Radiohead')).toBeInTheDocument();
+      });
+      await user.click(screen.getByText(/Monitoring \(/));
+    };
+
+    beforeEach(() => {
+      mockGetLocalWantList.mockResolvedValue([exhibitA]);
+    });
+
+    it('moves to the Discogs wishlist', async () => {
+      mockMoveMonitoredToDiscogs.mockResolvedValue({
+        releaseId: 36962817,
+        alreadyOnWishlist: false,
+      });
+      await openMonitoring();
+      mockGetLocalWantList.mockResolvedValue([]);
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Add to Discogs wishlist' })
+      );
+
+      expect(mockMoveMonitoredToDiscogs).toHaveBeenCalledWith('local-exhibit');
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('button', { name: 'Add to Discogs wishlist' })
+        ).not.toBeInTheDocument();
+      });
+      expect(mockShowToast).toHaveBeenCalledWith(
+        'success',
+        'exhibit a is on your Discogs wishlist'
+      );
+      // The wishlist is reloaded, so the record shows there
+      expect(mockGetWishlist).toHaveBeenCalledTimes(2);
+    });
+
+    it('says so when the album was already on the Discogs wishlist', async () => {
+      mockMoveMonitoredToDiscogs.mockResolvedValue({
+        releaseId: 1,
+        alreadyOnWishlist: true,
+      });
+      await openMonitoring();
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Add to Discogs wishlist' })
+      );
+
+      await waitFor(() => {
+        expect(mockShowToast).toHaveBeenCalledWith(
+          'success',
+          'exhibit a was already on your Discogs wishlist, so it is no longer monitored'
+        );
+      });
+    });
+
+    it('keeps the card when the move fails', async () => {
+      mockMoveMonitoredToDiscogs.mockRejectedValue(
+        new Error('Discogs is down')
+      );
+      await openMonitoring();
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Add to Discogs wishlist' })
+      );
+
+      await waitFor(() => {
+        expect(mockShowToast).toHaveBeenCalledWith('error', 'Discogs is down');
+      });
+      expect(
+        screen.getByRole('button', { name: 'Add to Discogs wishlist' })
+      ).toBeInTheDocument();
+    });
+
+    it('is not offered while an album has no vinyl', async () => {
+      mockGetLocalWantList.mockResolvedValue([
+        { ...exhibitA, vinylStatus: 'cd_only' },
+      ]);
+      await openMonitoring();
+
+      await screen.findByText('Check for Vinyl');
+      expect(
+        screen.queryByRole('button', { name: 'Add to Discogs wishlist' })
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it('tells the bell to look for first vinyl after Check for Vinyl', async () => {
+    mockCheckLocalWantListForVinyl.mockResolvedValue([
+      { ...mockLocalWantItems[0], vinylStatus: 'has_vinyl' },
+    ]);
+    renderWishlistPage();
+    await waitFor(() => {
+      expect(screen.getByText('Radiohead')).toBeInTheDocument();
+    });
+    await user.click(screen.getByText(/Monitoring \(/));
+
+    await user.click(await screen.findByText('Check for Vinyl'));
+
+    await waitFor(() => expect(mockCheckVinylArrivalsNow).toHaveBeenCalled());
+    expect(mockShowToast).toHaveBeenCalledWith(
+      'success',
+      'Vinyl found for For Emma, Forever Ago'
+    );
+  });
+
+  it('follows a notification link while the page is open', async () => {
+    window.location.hash = '#marketplace?tab=wishlist';
+    try {
+      renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Radiohead')).toBeInTheDocument();
+      });
+
+      act(() => {
+        window.location.hash = '#marketplace?tab=wishlist&list=new_releases';
+        window.dispatchEvent(new Event('hashchange'));
+      });
+
+      expect(await screen.findByTestId('new-releases-tab')).toBeInTheDocument();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('follows the same notification link again after another tab was picked', async () => {
+    window.location.hash = '#marketplace?tab=wishlist&list=new_releases';
+    try {
+      renderWishlistPage();
+      await screen.findByTestId('new-releases-tab');
+      await user.click(screen.getByText(/Monitoring \(/));
+      expect(screen.queryByTestId('new-releases-tab')).not.toBeInTheDocument();
+      expect(window.location.hash).toBe(
+        '#marketplace?tab=wishlist&list=monitoring'
+      );
+
+      act(() => {
+        window.location.hash = '#marketplace?tab=wishlist&list=new_releases';
+        window.dispatchEvent(new Event('hashchange'));
+      });
+
+      expect(await screen.findByTestId('new-releases-tab')).toBeInTheDocument();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('opens on New Releases from a notification link', async () => {
+    window.location.hash = '#marketplace?tab=wishlist&list=new_releases';
+    try {
+      renderWishlistPage();
+
+      expect(await screen.findByTestId('new-releases-tab')).toBeInTheDocument();
+    } finally {
+      window.location.hash = '';
+    }
   });
 
   it('shows Versions button for wishlist items', async () => {

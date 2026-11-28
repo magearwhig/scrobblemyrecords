@@ -8,6 +8,7 @@ import {
   MIN_SHORTLIST_COUNT,
 } from '../services/buyingShortlistService';
 import { jobStatusService } from '../services/jobStatusService';
+import { MonitoredMoveError } from '../services/monitoredMoveError';
 import { SellerMonitoringService } from '../services/sellerMonitoringService';
 import {
   WishlistPriceAlertError,
@@ -553,7 +554,7 @@ export default function createWishlistRouter(
    */
   router.get('/local', async (_req: Request, res: Response) => {
     try {
-      const items = await wishlistService.getLocalWantList();
+      const items = await wishlistService.getMonitoredAlbums();
 
       res.json({
         success: true,
@@ -663,6 +664,81 @@ export default function createWishlistRouter(
   });
 
   /**
+   * POST /api/v1/wishlist/local/:id/move-to-discogs
+   * Add a Monitoring album's newest vinyl pressing to the Discogs wishlist
+   * (unless it's already there) and stop monitoring it
+   */
+  router.post(
+    '/local/:id/move-to-discogs',
+    async (req: Request, res: Response) => {
+      try {
+        const result = await wishlistService.moveMonitoredToDiscogs(
+          req.params.id
+        );
+        res.json({ success: true, data: result });
+      } catch (error) {
+        if (error instanceof MonitoredMoveError) {
+          return res.status(error.reason === 'not_monitored' ? 404 : 409).json({
+            success: false,
+            error: error.message,
+          });
+        }
+        logger.error('Error moving a monitored album to Discogs', error);
+        res.status(502).json({
+          success: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/wishlist/vinyl-arrivals/check
+   * The first vinyl of Monitoring albums not yet shown in the notification
+   * bell, after catching up on vinyl found some other way (so a POST)
+   */
+  router.post('/vinyl-arrivals/check', async (_req: Request, res: Response) => {
+    try {
+      const arrivals = await wishlistService.checkVinylArrivals();
+      res.json({ success: true, data: arrivals });
+    } catch (error) {
+      logger.error('Error checking vinyl arrivals', error);
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  });
+
+  /**
+   * POST /api/v1/wishlist/vinyl-arrivals/seen
+   * The bell shows these now; don't hand them over again
+   * Body: { ids: string[] }
+   */
+  router.post('/vinyl-arrivals/seen', async (req: Request, res: Response) => {
+    const { ids } = req.body ?? {};
+    if (
+      !Array.isArray(ids) ||
+      !ids.every((id: unknown) => typeof id === 'string')
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'ids must be a list of alert ids',
+      });
+    }
+    try {
+      await wishlistService.markNewReleasesAsNotified(ids);
+      res.json({ success: true });
+    } catch (error) {
+      logger.error('Error marking vinyl arrivals seen', error);
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  });
+
+  /**
    * DELETE /api/v1/wishlist/local/:id
    * Remove an album from the local want list
    */
@@ -727,8 +803,13 @@ export default function createWishlistRouter(
         releases = releases.filter(r => r.detectedAt >= cutoff);
       }
 
-      // Sort by detectedAt descending (newest first)
-      releases.sort((a, b) => b.detectedAt - a.detectedAt);
+      // The first vinyl of a Monitoring album first, then newest first
+      releases.sort(
+        (a, b) =>
+          Number(!!b.firstVinyl && !b.dismissed) -
+            Number(!!a.firstVinyl && !a.dismissed) ||
+          b.detectedAt - a.detectedAt
+      );
 
       res.json({
         success: true,

@@ -6,6 +6,10 @@ import {
   WishlistNewRelease,
 } from '../../../shared/types';
 import { useApp } from '../../context/AppContext';
+import {
+  VINYL_ARRIVALS_FOUND_EVENT,
+  checkVinylArrivalsNow,
+} from '../../hooks/useVinylArrivals';
 import { getApiService } from '../../services/api';
 import { Button } from '../ui/Button';
 import { ProgressBar } from '../ui/ProgressBar';
@@ -115,6 +119,15 @@ export const NewReleasesTab: React.FC<Props> = ({ onCountChange }) => {
     fetchPressingsSummary();
   }, [fetchPressingsSummary]);
 
+  // A first vinyl found some other way (it goes to the bell too)
+  useEffect(() => {
+    const reload = () => {
+      fetchNewReleases();
+    };
+    window.addEventListener(VINYL_ARRIVALS_FOUND_EVENT, reload);
+    return () => window.removeEventListener(VINYL_ARRIVALS_FOUND_EVENT, reload);
+  }, [fetchNewReleases]);
+
   // Poll sync status while syncing or auto-continuing
   useEffect(() => {
     // Keep polling if syncing OR if auto-continue is enabled (to catch completion and trigger next batch)
@@ -133,6 +146,8 @@ export const NewReleasesTab: React.FC<Props> = ({ onCountChange }) => {
         // Refresh releases after sync completes
         await fetchNewReleases();
         await fetchPressingsSummary();
+        // A first vinyl it found goes to the bell now, not at the next poll
+        checkVinylArrivalsNow();
 
         // Auto-continue: if there are more masters to check and auto-continue is enabled
         if (
@@ -234,12 +249,14 @@ export const NewReleasesTab: React.FC<Props> = ({ onCountChange }) => {
     }
   };
 
+  // Dismiss All leaves the first vinyl of a Monitoring album, which is
+  // dismissed on its own
+  const dismissibleCount = releases.filter(
+    r => !r.dismissed && !r.firstVinyl
+  ).length;
+
   const handleDismissAll = async () => {
-    if (
-      !confirm(
-        `Dismiss all ${releases.filter(r => !r.dismissed).length} new releases?`
-      )
-    ) {
+    if (!confirm(`Dismiss all ${dismissibleCount} new releases?`)) {
       return;
     }
     try {
@@ -413,15 +430,15 @@ export const NewReleasesTab: React.FC<Props> = ({ onCountChange }) => {
           Show dismissed
         </label>
 
-        {/* Dismiss All button - only show when there are non-dismissed releases */}
-        {releases.filter(r => !r.dismissed).length > 0 && (
+        {/* Dismiss All button - only show when there are releases it dismisses */}
+        {dismissibleCount > 0 && (
           <Button
             variant='secondary'
             size='small'
             onClick={handleDismissAll}
             disabled={isSyncing}
           >
-            Dismiss All ({releases.filter(r => !r.dismissed).length})
+            Dismiss All ({dismissibleCount})
           </Button>
         )}
       </div>

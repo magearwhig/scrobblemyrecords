@@ -89,6 +89,9 @@ const row = (id: number, released = `${THIS_YEAR}`, format = 'LP') => ({
   released,
 });
 
+/** A CD pressing released this year */
+const cd = (id: number) => row(id, `${THIS_YEAR}`, 'CD');
+
 const page = (rows: unknown[]) => ({
   data: { versions: rows, pagination: { pages: 1 } },
 });
@@ -656,6 +659,419 @@ describe('WishlistService new pressings', () => {
         Date.now() + 29 * DAY
       );
       expect(summary.sellerLookups).toEqual({ albums: 2, releases: 3 });
+    });
+  });
+  describe('the first vinyl of a monitored album', () => {
+    const MONITORING = 'wishlist/local-want-list.json';
+    const monitored = () =>
+      (files[MONITORING] as { items: LocalWantItem[] }).items;
+
+    beforeEach(() => {
+      monitored()[0].vinylStatus = 'cd_only';
+    });
+
+    it('marks the alert as the first vinyl', async () => {
+      await fetchWith(200, [cd(1)]);
+
+      await fetchWith(200, [cd(1), row(2)]);
+
+      expect(alerts().map(r => [r.id, r.firstVinyl])).toEqual([
+        ['200-2', true],
+      ]);
+    });
+
+    it('is not the first when a vinyl pressing was already known', async () => {
+      await fetchWith(200, [row(1)]);
+
+      await fetchWith(200, [row(1), row(2)]);
+
+      expect(alerts().map(r => [r.id, !!r.firstVinyl])).toEqual([
+        ['200-2', false],
+      ]);
+    });
+
+    it('is not the first when the card already showed vinyl', async () => {
+      monitored()[0].vinylStatus = 'has_vinyl';
+      await fetchWith(200, [cd(1)]);
+
+      await fetchWith(200, [cd(1), row(2)]);
+
+      expect(alerts().map(r => !!r.firstVinyl)).toEqual([false]);
+    });
+
+    it('is never set for a record only on the Discogs wishlist', async () => {
+      await fetchWith(100, [cd(1)]);
+
+      await fetchWith(100, [cd(1), row(2)]);
+
+      expect(alerts().map(r => [r.id, !!r.firstVinyl])).toEqual([
+        ['100-2', false],
+      ]);
+    });
+
+    it('shows on the Monitoring card as soon as the pressing is seen', async () => {
+      await fetchWith(200, [cd(1)]);
+      expect((await service.getMonitoredAlbums())[0].vinylStatus).toBe(
+        'cd_only'
+      );
+
+      await fetchWith(200, [cd(1), row(2)]);
+
+      expect((await service.getMonitoredAlbums())[0].vinylStatus).toBe(
+        'has_vinyl'
+      );
+    });
+
+    it('lists the Monitoring card when the catalogue cannot be read', async () => {
+      files[CATALOGUE] = null;
+
+      const items = await service.getMonitoredAlbums();
+
+      expect(items.map(i => [i.id, i.vinylStatus])).toEqual([
+        ['local-200', 'cd_only'],
+      ]);
+    });
+
+    it('is left by Dismiss all, until dismissed on its own', async () => {
+      await fetchWith(100, [cd(1)]);
+      await fetchWith(200, [cd(11)]);
+      await fetchWith(100, [cd(1), row(2)]);
+      await fetchWith(200, [cd(11), row(12)]);
+
+      expect(await service.dismissAllNewReleases()).toBe(1);
+      expect(alerts().map(r => [r.id, r.dismissed])).toEqual([
+        ['100-2', true],
+        ['200-12', false],
+      ]);
+
+      await service.dismissNewRelease('200-12');
+      expect(alerts().every(r => r.dismissed)).toBe(true);
+    });
+
+    describe('vinyl arrivals (the bell)', () => {
+      it('are handed over until seen', async () => {
+        await fetchWith(200, [cd(1)]);
+        await fetchWith(200, [cd(1), row(2), row(3)]);
+
+        const pending = await service.checkVinylArrivals();
+        expect(pending.map(r => r.id)).toEqual(['200-2', '200-3']);
+        // Not yet seen: a lost answer is handed over again
+        expect((await service.checkVinylArrivals()).map(r => r.id)).toEqual([
+          '200-2',
+          '200-3',
+        ]);
+
+        await service.markNewReleasesAsNotified(['200-2', '200-3']);
+        expect(await service.checkVinylArrivals()).toEqual([]);
+        expect(alerts().every(r => r.notified)).toBe(true);
+      });
+
+      it('are not handed over while vinyl notifications are off', async () => {
+        await fetchWith(200, [cd(1)]);
+        await fetchWith(200, [cd(1), row(2)]);
+        files['wishlist/settings.json'] = {
+          ...settings(),
+          notifyOnVinylAvailable: false,
+        };
+
+        expect(await service.checkVinylArrivals()).toEqual([]);
+      });
+
+      it('skip one already dismissed', async () => {
+        await fetchWith(200, [cd(1)]);
+        await fetchWith(200, [cd(1), row(2), row(3)]);
+        await service.dismissNewRelease('200-2');
+
+        expect((await service.checkVinylArrivals()).map(r => r.id)).toEqual([
+          '200-3',
+        ]);
+      });
+    });
+
+    describe('found some other way than a new pressing', () => {
+      const firstVinylAlerts = () =>
+        alerts()
+          .filter(r => r.firstVinyl)
+          .map(r => r.id);
+
+      it('raises it when a seller lookup saw the pressing first', async () => {
+        await fetchWith(200, [cd(1)]);
+        // Known by id only, so the next fetch doesn't count it as new
+        await service.pressings.noteReleaseMaster(2, 200);
+        await fetchWith(200, [cd(1), row(2)]);
+        expect(firstVinylAlerts()).toEqual([]);
+
+        const pending = await service.checkVinylArrivals();
+
+        expect(pending.map(r => [r.id, r.source, r.sourceItemId])).toEqual([
+          ['200-2', 'local_want', 'local-200'],
+        ]);
+        expect(monitored()[0].vinylStatus).toBe('has_vinyl');
+      });
+
+      it('raises it while new-release tracking is off', async () => {
+        files['wishlist/settings.json'] = settings({ enabled: false });
+        await fetchWith(200, [cd(1)]);
+        await fetchWith(200, [cd(1), row(2)]);
+        expect(alerts()).toEqual([]);
+
+        expect((await service.checkVinylArrivals()).map(r => r.id)).toEqual([
+          '200-2',
+        ]);
+      });
+
+      it('raises it on the first look at an album the card called CD only', async () => {
+        await fetchWith(200, [row(2, '2019'), cd(1)]);
+
+        expect((await service.checkVinylArrivals()).map(r => r.id)).toEqual([
+          '200-2',
+        ]);
+      });
+
+      it('raises it once, and not again after it is dismissed', async () => {
+        await fetchWith(200, [row(2)]);
+        await service.checkVinylArrivals();
+        await service.dismissNewRelease('200-2');
+        monitored()[0].vinylStatus = 'cd_only';
+
+        expect(await service.checkVinylArrivals()).toEqual([]);
+        expect(alerts()).toHaveLength(1);
+      });
+
+      it('raises it next time when saving the alert failed', async () => {
+        await fetchWith(200, [row(2)]);
+        const storage = (service as unknown as { fileStorage: FileStorage })
+          .fileStorage as unknown as { writeJSONWithBackup: jest.Mock };
+        const save = storage.writeJSONWithBackup.getMockImplementation()!;
+        storage.writeJSONWithBackup.mockImplementationOnce(
+          async (path: string, data: unknown) => {
+            if (path === NEW_RELEASES) throw new Error('disk full');
+            return save(path, data);
+          }
+        );
+
+        await expect(service.checkVinylArrivals()).rejects.toThrow('disk full');
+
+        expect((await service.checkVinylArrivals()).map(r => r.id)).toEqual([
+          '200-2',
+        ]);
+      });
+
+      it('only updates a card that never said CD only', async () => {
+        monitored()[0].vinylStatus = 'unknown';
+        await fetchWith(200, [row(2)]);
+
+        expect(await service.checkVinylArrivals()).toEqual([]);
+        expect(alerts()).toEqual([]);
+        expect(monitored()[0].vinylStatus).toBe('has_vinyl');
+      });
+    });
+
+    it('is not the first for a card that never said CD only', async () => {
+      monitored()[0].vinylStatus = 'unknown';
+      await fetchWith(200, [cd(1)]);
+
+      await fetchWith(200, [cd(1), row(2)]);
+
+      expect(alerts().map(r => !!r.firstVinyl)).toEqual([false]);
+    });
+
+    it('keeps an album removed while the list was being checked', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      mockAxios.get.mockReturnValueOnce(
+        new Promise(resolve => {
+          answer = resolve;
+        })
+      );
+      const checking = service.checkLocalWantListForVinyl();
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      await service.removeFromLocalWantList('local-200');
+      answer(page([row(2)]));
+      await checking;
+
+      expect(monitored()).toEqual([]);
+    });
+  });
+
+  describe('moveMonitoredToDiscogs', () => {
+    const MONITORING = 'wishlist/local-want-list.json';
+    const monitored = () =>
+      (files[MONITORING] as { items: LocalWantItem[] }).items;
+    const savedItems = () =>
+      (
+        files['wishlist/wishlist-items.json'] as {
+          items: EnrichedWishlistItem[];
+        }
+      ).items;
+    const want = {
+      data: {
+        id: 555,
+        date_added: '2026-11-28T10:00:00-08:00',
+        basic_information: {
+          id: 3,
+          master_id: 200,
+          title: 'Tennessee',
+          year: THIS_YEAR,
+          cover_image: 'https://example.com/lp.jpg',
+          artists: [{ name: 'Lucero' }],
+        },
+      },
+    };
+
+    it('adds the newest vinyl pressing to the Discogs wishlist and stops monitoring', async () => {
+      await fetchWith(200, [row(3), cd(2), row(1, '2019')]);
+      mockAxios.put.mockResolvedValueOnce(want);
+
+      const result = await service.moveMonitoredToDiscogs('local-200');
+
+      expect(result).toEqual({ releaseId: 3, alreadyOnWishlist: false });
+      expect(mockAxios.put).toHaveBeenCalledWith(
+        '/users/me/wants/3',
+        {},
+        expect.anything()
+      );
+      expect(monitored()).toEqual([]);
+      expect(savedItems().map(i => [i.id, i.masterId, i.releaseId])).toEqual([
+        [1000, 100, 1000],
+        [555, 200, 3],
+      ]);
+      const [, added] = await service.getWishlistItems();
+      expect(added).toEqual(
+        expect.objectContaining({
+          artist: 'Lucero',
+          title: 'Tennessee',
+          coverImage: 'https://example.com/lp.jpg',
+          vinylStatus: 'has_vinyl',
+        })
+      );
+    });
+
+    it('only stops monitoring an album already on the Discogs wishlist', async () => {
+      monitored()[0].masterId = 100;
+      await fetchWith(100, [row(1)]);
+
+      const result = await service.moveMonitoredToDiscogs('local-200');
+
+      expect(result).toEqual({ releaseId: 1000, alreadyOnWishlist: true });
+      expect(mockAxios.put).not.toHaveBeenCalled();
+      expect(monitored()).toEqual([]);
+      expect(savedItems()).toHaveLength(1);
+    });
+
+    it('keeps monitoring when no vinyl pressing is known', async () => {
+      await fetchWith(200, [cd(1)]);
+
+      await expect(service.moveMonitoredToDiscogs('local-200')).rejects.toThrow(
+        /no vinyl/i
+      );
+      expect(mockAxios.put).not.toHaveBeenCalled();
+      expect(monitored()).toHaveLength(1);
+    });
+
+    it('keeps monitoring when Discogs refuses', async () => {
+      await fetchWith(200, [row(3)]);
+      mockAxios.put.mockRejectedValueOnce(new Error('429'));
+
+      await expect(service.moveMonitoredToDiscogs('local-200')).rejects.toThrow(
+        '429'
+      );
+      expect(monitored()).toHaveLength(1);
+      expect(savedItems()).toHaveLength(1);
+    });
+
+    it('keeps a record moved while a wishlist sync is running', async () => {
+      await fetchWith(200, [row(3)]);
+      let answer: (value: unknown) => void = () => undefined;
+      const wantsPage = new Promise(resolve => {
+        answer = resolve;
+      });
+      mockAxios.get.mockImplementation((url: string) =>
+        url.includes('/wants') ? wantsPage : Promise.resolve(page([row(1)]))
+      );
+      const sync = service.syncWishlist('me');
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      mockAxios.put.mockResolvedValueOnce(want);
+      await service.moveMonitoredToDiscogs('local-200');
+      // Discogs's list as fetched before the record was added
+      answer({
+        data: {
+          pagination: { pages: 1, items: 1 },
+          wants: [
+            {
+              id: 1000,
+              date_added: '2026-01-01T00:00:00Z',
+              basic_information: {
+                id: 1000,
+                master_id: 100,
+                title: 'Return To Cookie Mountain',
+                artists: [{ name: 'TV On The Radio' }],
+              },
+            },
+          ],
+        },
+      });
+      await sync;
+
+      expect(savedItems().map(i => i.releaseId)).toEqual([1000, 3]);
+    });
+
+    it('saves a record once when it was moved twice during a sync', async () => {
+      const again: LocalWantItem = { ...monitored()[0], id: 'local-again' };
+      monitored().push(again);
+      await fetchWith(200, [row(3)]);
+      let answer: (value: unknown) => void = () => undefined;
+      const wantsPage = new Promise(resolve => {
+        answer = resolve;
+      });
+      mockAxios.get.mockImplementation((url: string) =>
+        url.includes('/wants') ? wantsPage : Promise.resolve(page([row(1)]))
+      );
+      const sync = service.syncWishlist('me');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      mockAxios.put.mockResolvedValue(want);
+
+      await Promise.all([
+        service.moveMonitoredToDiscogs('local-200'),
+        service.moveMonitoredToDiscogs('local-again'),
+      ]);
+      answer({ data: { pagination: { pages: 1, items: 0 }, wants: [] } });
+      await sync;
+
+      expect(savedItems().map(i => i.releaseId)).toEqual([3]);
+    });
+
+    it('keeps both records when two are moved at once', async () => {
+      const second: LocalWantItem = {
+        ...monitored()[0],
+        id: 'local-300',
+        masterId: 300,
+      };
+      monitored().push(second);
+      await fetchWith(200, [row(3)]);
+      await fetchWith(300, [row(4)]);
+      mockAxios.put.mockResolvedValueOnce(want).mockResolvedValueOnce({
+        data: { ...want.data, id: 556, basic_information: { id: 4 } },
+      });
+
+      await Promise.all([
+        service.moveMonitoredToDiscogs('local-200'),
+        service.moveMonitoredToDiscogs('local-300'),
+      ]);
+
+      expect(
+        savedItems()
+          .map(i => i.releaseId)
+          .sort()
+      ).toEqual([1000, 3, 4]);
+      expect(monitored()).toEqual([]);
+    });
+
+    it('is refused for an album not being monitored', async () => {
+      await expect(service.moveMonitoredToDiscogs('nope')).rejects.toThrow(
+        /not monitored/i
+      );
     });
   });
 });

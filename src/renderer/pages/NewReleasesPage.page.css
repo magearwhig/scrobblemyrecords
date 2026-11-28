@@ -738,6 +738,12 @@
   opacity: 0.6;
 }
 
+/* The first vinyl of a Monitoring album: pinned first, until dismissed */
+.new-release-card.first-vinyl {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-muted);
+}
+
 .new-release-card-cover {
   flex-shrink: 0;
   width: 80px;
@@ -763,7 +769,7 @@
 }
 
 .new-release-cover-placeholder .vinyl-icon {
-  font-size: var(--text-3xl);
+  color: var(--text-tertiary);
 }
 
 .new-release-card-info {
@@ -814,6 +820,11 @@
 
 .new-release-badge.new {
   background: var(--status-success);
+  color: var(--text-on-fill);
+}
+
+.new-release-badge.first-vinyl {
+  background: var(--accent-primary);
   color: var(--text-on-fill);
 }
 
