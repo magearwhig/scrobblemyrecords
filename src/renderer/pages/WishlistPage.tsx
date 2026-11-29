@@ -95,7 +95,8 @@ type SortOption =
   | 'price'
   | 'artist'
   | 'album'
-  | 'scrobbles';
+  | 'scrobbles'
+  | 'store';
 
 interface VersionsModalState {
   isOpen: boolean;
@@ -174,6 +175,12 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     Map<string, AlbumPlayCountResult>
   >(new Map());
   const [loadingPlayCounts, setLoadingPlayCounts] = useState(false);
+
+  // Record store order: each want's rowId → its place in the Pocket List
+  const [storeOrder, setStoreOrder] = useState<Map<string, number> | null>(
+    null
+  );
+  const [loadingStoreOrder, setLoadingStoreOrder] = useState(false);
 
   const api = getApiService(state.serverUrl);
 
@@ -409,6 +416,45 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     }
   }, [items, localWantItems, includeMonitored, fetchPlayCounts]);
 
+  // Ask for the record store order when it's chosen, and again when the
+  // wishlist changes. A reply for an older list, another sort or a page
+  // that's gone is dropped; a failure is told once until it works again or
+  // the sort is chosen again.
+  const storeOrderFailed = useRef(false);
+  useEffect(() => {
+    if (sortBy !== 'store') {
+      storeOrderFailed.current = false;
+      return;
+    }
+    let live = true;
+    const current = () => live;
+    setLoadingStoreOrder(true);
+    api
+      .getWishlistStoreOrder()
+      .then(order => {
+        if (!current()) return;
+        storeOrderFailed.current = false;
+        setStoreOrder(new Map(order.map((rowId, i) => [rowId, i])));
+      })
+      .catch(() => {
+        if (!current()) return;
+        setStoreOrder(new Map());
+        if (storeOrderFailed.current) return;
+        storeOrderFailed.current = true;
+        showToast(
+          'error',
+          "Couldn't load the record store order, so the list is sorted by artist"
+        );
+      })
+      .finally(() => {
+        if (current()) setLoadingStoreOrder(false);
+      });
+    return () => {
+      live = false;
+      setLoadingStoreOrder(false);
+    };
+  }, [sortBy, items, localWantItems, api, showToast]);
+
   // Poll for sync status when syncing
   useEffect(() => {
     if (!isPolling) return;
@@ -494,6 +540,10 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
   const filteredItems = useMemo(() => {
     // Start with Discogs wishlist items
     let filtered = [...items];
+    // Pocket List rowId of each item, for the record store order
+    const rowIdOf = new Map<EnrichedWishlistItem, string>(
+      items.map(item => [item, `discogs-want:${item.id}`])
+    );
 
     // If includeMonitored is ON, merge in local want items that aren't already in Discogs
     if (includeMonitored && activeTab !== 'monitoring') {
@@ -529,6 +579,7 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
           rating: 0,
         };
         filtered.push(converted);
+        rowIdOf.set(converted, `local-want:${localItem.id}`);
       }
     }
 
@@ -588,6 +639,19 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
       case 'album':
         filtered.sort((a, b) => a.title.localeCompare(b.title));
         break;
+      case 'store': {
+        // The Pocket List's filing order; records it doesn't know yet (just
+        // added, or the order is still loading) last, by artist
+        const placeOf = (item: EnrichedWishlistItem) =>
+          storeOrder?.get(rowIdOf.get(item) ?? '') ?? Infinity;
+        filtered.sort(
+          (a, b) =>
+            placeOf(a) - placeOf(b) ||
+            a.artist.localeCompare(b.artist) ||
+            a.title.localeCompare(b.title)
+        );
+        break;
+      }
       case 'scrobbles':
         // Sort by play count (descending), with secondary sort by date added
         filtered.sort((a, b) => {
@@ -625,6 +689,7 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     sortBy,
     settings,
     playCounts,
+    storeOrder,
     getPlayCountKey,
     rankOf,
     includeMonitored,
@@ -1088,7 +1153,13 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
               <option value='price'>Price (Low to High)</option>
               <option value='artist'>Artist</option>
               <option value='album'>Album</option>
+              <option value='store'>Record Store Order</option>
             </select>
+            {sortBy === 'store' && loadingStoreOrder && (
+              <span className='wishlist-sort-loading'>
+                Loading record store order...
+              </span>
+            )}
             {sortBy === 'scrobbles' && loadingPlayCounts && (
               <span className='wishlist-sort-loading'>
                 Loading play counts...

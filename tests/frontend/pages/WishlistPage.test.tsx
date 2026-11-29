@@ -37,6 +37,7 @@ const mockGetExportMeta = jest.fn();
 const mockGetWishlistPriorities = jest.fn();
 const mockMoveMonitoredToDiscogs = jest.fn();
 const mockCheckVinylArrivalsNow = jest.fn();
+const mockGetWishlistStoreOrder = jest.fn();
 
 // Return a stable instance, matching the real singleton ApiService
 jest.mock('../../../src/renderer/services/api', () => {
@@ -58,6 +59,7 @@ jest.mock('../../../src/renderer/services/api', () => {
       getExportMeta: mockGetExportMeta,
       getWishlistPriorities: mockGetWishlistPriorities,
       moveMonitoredToDiscogs: mockMoveMonitoredToDiscogs,
+      getWishlistStoreOrder: mockGetWishlistStoreOrder,
     });
   return { getApiService: getMockApi };
 });
@@ -454,6 +456,208 @@ describe('WishlistPage', () => {
     await user.selectOptions(sortSelect, 'artist');
 
     expect(screen.getByDisplayValue('Artist')).toBeInTheDocument();
+  });
+
+  describe('record store order', () => {
+    const storeItems: EnrichedWishlistItem[] = [
+      {
+        id: 31,
+        masterId: 310,
+        releaseId: 3100,
+        artist: 'The Beatles',
+        title: 'Abbey Road',
+        dateAdded: '2024-01-01T00:00:00Z',
+        vinylStatus: 'has_vinyl',
+        vinylVersions: [],
+      },
+      {
+        id: 32,
+        masterId: 320,
+        releaseId: 3200,
+        artist: 'Elliott Smith',
+        title: 'XO',
+        dateAdded: '2024-03-01T00:00:00Z',
+        vinylStatus: 'has_vinyl',
+        vinylVersions: [],
+      },
+      {
+        id: 33,
+        masterId: 330,
+        releaseId: 3300,
+        artist: 'Radiohead',
+        title: 'Kid A',
+        dateAdded: '2024-02-01T00:00:00Z',
+        vinylStatus: 'has_vinyl',
+        vinylVersions: [],
+      },
+    ];
+    const shownArtists = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('.wishlist-card-artist')).map(
+        el => el.textContent
+      );
+
+    beforeEach(() => {
+      mockGetWishlist.mockResolvedValue(storeItems);
+      mockGetLocalWantList.mockResolvedValue([]);
+    });
+
+    it('sorts the wishlist the way the Pocket List files it', async () => {
+      mockGetWishlistStoreOrder.mockResolvedValue([
+        'discogs-want:31',
+        'discogs-want:33',
+        'discogs-want:32',
+      ]);
+      const { container } = renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+
+      await waitFor(() => {
+        expect(shownArtists(container)).toEqual([
+          'The Beatles',
+          'Radiohead',
+          'Elliott Smith',
+        ]);
+      });
+      expect(mockGetWishlistStoreOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask for the order until it is chosen', async () => {
+      renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+      expect(mockGetWishlistStoreOrder).not.toHaveBeenCalled();
+    });
+
+    it('files a monitored album by its own id', async () => {
+      mockGetLocalWantList.mockResolvedValue([
+        { ...mockLocalWantItems[0], id: 'local-9', artist: 'Bon Iver' },
+      ]);
+      mockGetWishlistStoreOrder.mockResolvedValue([
+        'discogs-want:31',
+        'local-want:local-9',
+        'discogs-want:33',
+        'discogs-want:32',
+      ]);
+      const { container } = renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+      await user.click(screen.getByLabelText(/Include monitored/));
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+
+      await waitFor(() => {
+        expect(shownArtists(container)).toEqual([
+          'The Beatles',
+          'Bon Iver',
+          'Radiohead',
+          'Elliott Smith',
+        ]);
+      });
+    });
+
+    it('puts records the order does not know yet last, by artist', async () => {
+      mockGetWishlistStoreOrder.mockResolvedValue(['discogs-want:32']);
+      const { container } = renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+
+      await waitFor(() => {
+        expect(shownArtists(container)).toEqual([
+          'Elliott Smith',
+          'Radiohead',
+          'The Beatles',
+        ]);
+      });
+    });
+
+    it('says it once while the list refreshes in the background', async () => {
+      const setIntervalSpy = jest.spyOn(window, 'setInterval');
+      try {
+        mockGetWishlistStoreOrder.mockRejectedValue(new Error('down'));
+        mockGetWishlist
+          .mockResolvedValueOnce(storeItems)
+          .mockResolvedValue([...storeItems]);
+        renderWishlistPage();
+        await waitFor(() => {
+          expect(screen.getByText('Kid A')).toBeInTheDocument();
+        });
+        await user.selectOptions(
+          screen.getByDisplayValue('Date Added'),
+          'store'
+        );
+        await waitFor(() => expect(mockShowToast).toHaveBeenCalledTimes(1));
+
+        // The quiet price poll replaces the items, so the order is asked again
+        const poll = setIntervalSpy.mock.calls.find(
+          call => typeof call[1] === 'number' && call[1] >= PRICE_POLL_MS
+        );
+        await act(async () => {
+          (poll![0] as () => void)();
+        });
+        await waitFor(() =>
+          expect(mockGetWishlistStoreOrder).toHaveBeenCalledTimes(2)
+        );
+        expect(mockShowToast).toHaveBeenCalledTimes(1);
+      } finally {
+        setIntervalSpy.mockRestore();
+      }
+    });
+
+    it('says nothing when the order fails after another sort was chosen', async () => {
+      let fail: (error: Error) => void = () => undefined;
+      mockGetWishlistStoreOrder.mockReturnValue(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        })
+      );
+      renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+      await user.selectOptions(
+        screen.getByDisplayValue('Record Store Order'),
+        'artist'
+      );
+
+      await act(async () => {
+        fail(new Error('down'));
+      });
+
+      expect(mockShowToast).not.toHaveBeenCalled();
+      expect(
+        screen.queryByText('Loading record store order...')
+      ).not.toBeInTheDocument();
+    });
+
+    it('says so and sorts by artist when the order cannot be read', async () => {
+      mockGetWishlistStoreOrder.mockRejectedValue(new Error('down'));
+      const { container } = renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+
+      await waitFor(() => {
+        expect(mockShowToast).toHaveBeenCalledWith(
+          'error',
+          expect.stringMatching(/record store order/)
+        );
+      });
+      expect(shownArtists(container)).toEqual([
+        'Elliott Smith',
+        'Radiohead',
+        'The Beatles',
+      ]);
+    });
   });
 
   it('shows Check for Vinyl button in Monitoring tab', async () => {

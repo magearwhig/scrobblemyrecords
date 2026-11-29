@@ -1387,6 +1387,17 @@ const specs: EndpointSpec[] = [
     expected: DATA,
   },
   {
+    name: 'getWishlistStoreOrder',
+    verb: 'get',
+    url: '/export/pocket-list/wishlist-order',
+    reply: {
+      success: true,
+      data: { order: ['discogs-want:1', 'local-want:a'] },
+    },
+    call: api => api.getWishlistStoreOrder(),
+    expected: ['discogs-want:1', 'local-want:a'],
+  },
+  {
     name: 'getFilingStatus',
     verb: 'get',
     url: '/filing/status',

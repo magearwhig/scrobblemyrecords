@@ -2461,6 +2461,15 @@ class ApiService {
   }
 
   /**
+   * Every want's rowId ("discogs-want:<WishlistItem.id>",
+   * "local-want:<LocalWantItem.id>") in the Pocket List's record store order
+   */
+  async getWishlistStoreOrder(): Promise<string[]> {
+    const response = await this.api.get('/export/pocket-list/wishlist-order');
+    return response.data.data.order;
+  }
+
+  /**
    * Check a Record: whether a record is owned, wanted or was traded away,
    * from an artist/title search or a Discogs release URL or id
    */

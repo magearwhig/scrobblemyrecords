@@ -107,8 +107,25 @@ export function parsePocketListQuery(
  */
 export function registerPocketListRoute(
   router: express.Router,
-  pocketListService: Pick<PocketListService, 'exportPdf'>
+  pocketListService: Pick<PocketListService, 'exportPdf' | 'wishlistOrder'>
 ): void {
+  /**
+   * GET /api/v1/export/pocket-list/wishlist-order
+   * Every want's rowId ("discogs-want:<id>", "local-want:<id>") in Pocket
+   * List filing order, for the Wishlist page's record store sort
+   */
+  router.get('/pocket-list/wishlist-order', async (_req, res) => {
+    try {
+      const order = await pocketListService.wishlistOrder();
+      res.json({ success: true, data: { order } });
+    } catch (error) {
+      log.error('Wishlist filing order failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      sendError(res, 500, 'Failed to read the record store order');
+    }
+  });
+
   router.get('/pocket-list', async (req, res) => {
     let options: PocketListOptions;
     try {

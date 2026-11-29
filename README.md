@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7656%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7671%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -493,7 +493,8 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 **Filtering & Sorting:**
 - **Search**: Filter by artist or album (partial, case-insensitive); works with every tab except New Releases
 - **Tabs**: All Items, Has Vinyl, CD Only, Affordable, Price Alerts, Monitoring, Priority, New Releases
-- **Sort Options**: Date Added, Price, Artist, Album, Scrobbles (Most Played), Priority
+- **Sort Options**: Date Added, Price, Artist, Album, Scrobbles (Most Played), Priority, Record Store Order
+- **Record Store Order**: the same filing as the Pocket List PDF (people by surname, "The" ignored, numbers spelled out, albums oldest first, Various Artists and Soundtracks at the end), so the page reads like the bins when you open it in a shop. Artists whose filing data hasn't been fetched yet file by their own name
 - **Include Monitored Toggle**: Merge locally monitored albums into main wishlist view
 - **Affordable Filter**: Show items under your price threshold
 

@@ -6,6 +6,7 @@ import {
   buildPocketListModel,
   ownedFlagFor,
   truncateNotes,
+  wishlistFilingOrder,
 } from '../../../src/backend/services/pocketList/pocketListModel';
 import {
   PocketListAlbumGroup,
@@ -1225,5 +1226,65 @@ describe('buildPocketListModel record-store filing', () => {
     // "Various Artists" is not a different credit from "Various"
     const pebbles = various[0].albums.find(a => a.title === 'Pebbles');
     expect(pebbles?.versions[0].credited).toBeNull();
+  });
+
+  describe('wishlistFilingOrder', () => {
+    it('lists wants in the Pocket List order: sort names, sections, oldest album first', () => {
+      const smith = want('Elliott Smith', 'XO', { year: 1998 });
+      const beatles = want('The Beatles', 'Abbey Road', { year: 1969 });
+      const radiohead = want('Radiohead', 'Kid A', { year: 2000 });
+      const bends = want('Radiohead', 'The Bends', { year: 1995 });
+      const abba = local('ABBA', 'Arrival');
+      const nuggets = want('Various', 'Nuggets', { year: 1972 });
+      const order = wishlistFilingOrder(
+        [smith, nuggets, beatles, radiohead, abba, bends],
+        filing({ found: { 'Elliott Smith': 'Smith, Elliott' } })
+      );
+      expect(order).toEqual([
+        abba.rowId,
+        beatles.rowId,
+        bends.rowId,
+        radiohead.rowId,
+        smith.rowId,
+        nuggets.rowId,
+      ]);
+    });
+
+    it('files an artist by an override', () => {
+      const cooper = want('Alice Cooper', 'Killer');
+      const dylan = want('Bob Dylan', 'Desire');
+      const order = wishlistFilingOrder(
+        [dylan, cooper],
+        filing({
+          found: { 'Bob Dylan': 'Dylan, Bob' },
+          overrides: { 'alice cooper': 'Cooper, Alice' },
+        })
+      );
+      expect(order).toEqual([cooper.rowId, dylan.rowId]);
+    });
+
+    it('puts a monitored album the export folds into a Discogs want right after it', () => {
+      const discogs = want('Band', 'Album', { masterId: 1 });
+      const mon = local('Band', 'Album', {
+        masterId: 1,
+        relatedWishlistLinks: [link(discogs.rowId, 'confident')],
+      });
+      discogs.relatedWishlistLinks = [link(mon.rowId, 'confident')];
+      const later = want('Zebra', 'Stripes');
+      expect(wishlistFilingOrder([later, mon, discogs], filing({}))).toEqual([
+        discogs.rowId,
+        mon.rowId,
+        later.rowId,
+      ]);
+    });
+
+    it('keeps every want, including ones the export would hide by its options', () => {
+      const owned = want('Band', 'Owned Already', {
+        ownedMatch: 'owned-same-release',
+      });
+      const notes = want('Band', 'Noted', { notes: 'cheap copy' });
+      const order = wishlistFilingOrder([owned, notes], filing({}));
+      expect([...order].sort()).toEqual([owned.rowId, notes.rowId].sort());
+    });
   });
 });
