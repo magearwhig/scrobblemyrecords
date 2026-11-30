@@ -44,6 +44,7 @@ import { useHistorySynced } from '../hooks/useHistorySynced';
 import { navigate, ROUTES } from '../routes';
 import { getApiService } from '../services/api';
 import { formatLocalTimeClean, formatRelativeTime } from '../utils/dateUtils';
+import { backLink, openAlbum, recordPage } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
 import { playAlbumOnSpotify, playTrackOnSpotify } from '../utils/spotifyUtils';
 import { getHashParam } from '../utils/tabUtils';
@@ -114,15 +115,23 @@ function writeSplitTracks(releaseId: number, split: Set<number>): void {
 const ReleaseDetailsPage: React.FC = () => {
   const { authStatus } = useAuth();
   const { state } = useApp();
-  // Back to the album page when opened from one, else to the collection
-  const [cameFromAlbum] = useState(() => {
-    const hash = window.location.hash;
-    const query = hash.includes('?') ? hash.split('?')[1] : '';
-    return new URLSearchParams(query).get('from') === ROUTES.ALBUM_DETAIL;
-  });
-  const backLabel = cameFromAlbum ? 'Back to Album' : 'Back to Collection';
-  const handleBackClick = () =>
-    navigate(cameFromAlbum ? ROUTES.ALBUM_DETAIL : ROUTES.COLLECTION);
+  // Back to the page this record was opened from (e.g. the exact album),
+  // else to the collection
+  const [back, setBack] = useState(() => backLink(ROUTES.COLLECTION));
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!window.location.hash.startsWith(`#${ROUTES.RELEASE_DETAILS}`))
+        return;
+      setBack(current => {
+        const next = backLink(ROUTES.COLLECTION);
+        return current.target === next.target ? current : next;
+      });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  const backLabel = back.label;
+  const handleBackClick = () => navigate(back.target);
   const [release, setRelease] = useState<DiscogsRelease | null>(null);
   const [loading, setLoading] = useState(true);
   const [scrobbling, setScrobbling] = useState(false);
@@ -188,6 +197,8 @@ const ReleaseDetailsPage: React.FC = () => {
 
   // Id of the release on screen, to tell a new ?id= from the current one
   const loadedIdRef = useRef<number | null>(null);
+  // The release last asked for, so a late ownership answer for another is ignored
+  const requestedIdRef = useRef<number | null>(null);
 
   // Load release details on mount - the key prop from MainContent ensures
   // this component remounts when navigating to a different release
@@ -374,6 +385,18 @@ const ReleaseDetailsPage: React.FC = () => {
           ? parsedCollectionItemId
           : null
       );
+      // The stored id is only a hint (a record opened from its URL has
+      // none): the server knows whether this exact release is owned
+      const askedFor: number = releaseInfo.id;
+      requestedIdRef.current = askedFor;
+      Promise.resolve()
+        .then(() => api.isReleaseOwned(askedFor))
+        .then(owned => {
+          if (typeof owned !== 'boolean') return;
+          if (requestedIdRef.current !== askedFor) return;
+          setCollectionItemId(owned ? askedFor : null);
+        })
+        .catch(err => logger.warn('Failed to check ownership', err));
 
       // Fetch full release details from API
       const fullRelease = await api.getReleaseDetails(releaseInfo.id);
@@ -406,11 +429,16 @@ const ReleaseDetailsPage: React.FC = () => {
       setSelectedTracks(new Set(actualTrackIndices));
       setSplitTracks(readSplitTracks(fullRelease.id));
 
-      // Check if this release is in the discard pile
+      // Check if this release is in the discard pile (it holds owned records
+      // only, by release id, so no ownership hint is needed)
+      setIsInDiscardPile(false);
       try {
         const discardPileIds = await api.getDiscardPileCollectionIds();
-        if (parsedCollectionItemId === releaseInfo.id) {
-          setIsInDiscardPile(discardPileIds.includes(parsedCollectionItemId));
+        if (requestedIdRef.current === releaseInfo.id) {
+          setIsInDiscardPile(
+            Array.isArray(discardPileIds) &&
+              discardPileIds.includes(releaseInfo.id)
+          );
         }
       } catch (err) {
         logger.warn('Failed to check discard pile status', err);
@@ -692,11 +720,8 @@ const ReleaseDetailsPage: React.FC = () => {
   /** The album's listening page: plays, arc, merged versions */
   const handleViewListening = () => {
     if (!release) return;
-    localStorage.setItem(
-      'selectedAlbum',
-      JSON.stringify({ artist: release.artist, album: release.title })
-    );
-    navigate(`${ROUTES.ALBUM_DETAIL}?from=${ROUTES.RELEASE_DETAILS}`);
+    // Back from the album comes to this record (its id in the URL)
+    openAlbum(release.artist, release.title, recordPage(release.id));
   };
 
   const navigateToMappingWithArtist = (artist: string) => {

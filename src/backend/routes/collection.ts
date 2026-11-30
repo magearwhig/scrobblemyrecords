@@ -4,7 +4,10 @@ import { CachedCollectionData, CollectionItem } from '../../shared/types';
 import { AuthService } from '../services/authService';
 import { DiscogsService } from '../services/discogsService';
 import { jobStatusService } from '../services/jobStatusService';
-import { pagesWritten } from '../utils/collectionCache';
+import {
+  getAllCachedCollectionItems,
+  pagesWritten,
+} from '../utils/collectionCache';
 import { FileStorage } from '../utils/fileStorage';
 import { createLogger } from '../utils/logger';
 import { validateUsername } from '../utils/validation';
@@ -415,6 +418,39 @@ export default function createCollectionRouter(
       });
     }
   });
+
+  // Whether a release is in the collection, for a record page opened
+  // straight from its URL (the exact release, not another pressing)
+  router.get(
+    '/release/:releaseId/owned',
+    async (req: Request, res: Response) => {
+      try {
+        const releaseId = parseInt(req.params.releaseId);
+        if (isNaN(releaseId)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Invalid release ID',
+          });
+        }
+        const settings = await authService.getUserSettings();
+        const username = settings.discogs?.username;
+        const collection = username
+          ? await getAllCachedCollectionItems(username, fileStorage)
+          : [];
+        res.json({
+          success: true,
+          data: {
+            owned: collection.some(item => item.release.id === releaseId),
+          },
+        });
+      } catch (error) {
+        res.status(500).json({
+          success: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+  );
 
   // Clear collection cache
   router.delete('/cache', async (req: Request, res: Response) => {

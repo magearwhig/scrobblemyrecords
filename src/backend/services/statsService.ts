@@ -96,7 +96,7 @@ const AVG_TRACK_DURATION_SECONDS = 210;
  * Bump when a change alters what warm-cached stats contain (e.g. how albums
  * are grouped), so caches built by older code are recomputed.
  */
-const WARM_CACHE_VERSION = 8;
+const WARM_CACHE_VERSION = 9;
 
 // Album shown for unresolved plays; re-exported for existing importers
 export { UNKNOWN_ALBUM_LABEL };
@@ -3355,7 +3355,8 @@ export class StatsService {
       string,
       {
         album: string | null;
-        artist: string;
+        // Spellings of one artist share a row, named by the most-played
+        artists: TrackSpellings;
         playCount: number;
         lastPlayed: number;
         collectionItem?: CollectionItem;
@@ -3443,14 +3444,17 @@ export class StatsService {
         const existing = albumAppearances.get(appearanceKey);
         if (existing) {
           existing.playCount++;
+          existing.artists.add(target.artist);
           if (play.timestamp > existing.lastPlayed) {
             existing.lastPlayed = play.timestamp;
           }
           existing.collectionItem ??= target.collectionItem;
         } else {
+          const artists = new TrackSpellings();
+          artists.add(target.artist);
           albumAppearances.set(appearanceKey, {
             album: target.album,
-            artist: target.artist,
+            artists,
             playCount: 1,
             lastPlayed: play.timestamp,
             collectionItem: target.collectionItem,
@@ -3484,7 +3488,7 @@ export class StatsService {
         const { collectionItem } = a;
         return {
           album: this.displayAlbum(a.album),
-          artist: this.capitalizeArtist(a.artist),
+          artist: this.capitalizeArtist(a.artists.best),
           playCount: a.playCount,
           lastPlayed: a.lastPlayed,
           coverUrl: collectionItem?.release.cover_image,
@@ -4081,13 +4085,18 @@ export class StatsService {
     // The owned record, by play identity: a link on any merged version, then
     // the album's names (the same answer Top Albums and History give)
     let collectionItem: CollectionItem | undefined;
+    let ownedCopies: CollectionItem[] = [];
     if (collection && collection.length > 0) {
       const identity = await this.createPlayIdentity(collection);
       collectionItem = identity.album(
         resolvedArtist,
         resolvedAlbum
       ).collectionItem;
+      ownedCopies = identity.ownedCopies(resolvedArtist, resolvedAlbum);
     }
+    const currentById = new Map(
+      (collection ?? []).map(item => [item.id, item])
+    );
 
     // A record you own opens even before its first play
     if (totalPlayCount === 0 && !collectionItem) {
@@ -4243,6 +4252,21 @@ export class StatsService {
       trackMappingAlbum: { artist: resolvedArtist, album: resolvedAlbum },
       arc,
       inCollection: !!collectionItem,
+      // From the collection as passed in: the cached resolver's items only
+      // track names and covers, so a refresh's year or label shows here
+      records: ownedCopies.map(owned => {
+        const { release } = currentById.get(owned.id) ?? owned;
+        return {
+          releaseId: release.id,
+          artist: release.artist,
+          title: release.title,
+          year: release.year,
+          format: release.format ?? [],
+          label: release.label ?? [],
+          catalogNumber: release.catalog_number,
+          coverUrl: release.cover_image,
+        };
+      }),
       mappings: {
         albumMapping: albumMapping
           ? {

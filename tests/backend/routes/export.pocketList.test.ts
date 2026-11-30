@@ -19,6 +19,7 @@ import { PocketListModel } from '../../../src/backend/services/pocketList/pocket
 import {
   ExportCollectionCacheInfo,
   ExportSnapshotMeta,
+  ExportWishlistRow,
 } from '../../../src/shared/types';
 import { buildPocketListFixture } from '../../integration/fixtures/pocketListFixture';
 
@@ -468,5 +469,134 @@ describe('GET /api/v1/export/pocket-list', () => {
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toBe('application/pdf');
     });
+  });
+});
+
+describe('GET /api/v1/export/pocket-list/wishlist-order', () => {
+  const wantRow = (
+    rowId: string,
+    artist: string,
+    title: string,
+    year: number | null = null
+  ): ExportWishlistRow => ({
+    rowId,
+    source: rowId.startsWith('local-want:') ? 'local-want' : 'discogs-want',
+    releaseId: null,
+    masterId: null,
+    masterIdSource: null,
+    artistRaw: artist,
+    artistDisplay: artist,
+    artistIdentityKey: artist.toLowerCase(),
+    albumNameKey: `${artist}|${title}`.toLowerCase(),
+    title,
+    year,
+    formats: ['Vinyl'],
+    labels: [],
+    catalogNumbers: [],
+    notes: null,
+    priority: null,
+    dateAdded: null,
+    dateAddedUnix: null,
+    dateAddedRaw: '',
+    vinylStatus: 'has_vinyl',
+    lowestVinylPrice: null,
+    priceCurrency: null,
+    playCount: null,
+    ownedMatch: 'not-owned',
+    ownedMatchConfidence: null,
+    ownedCollectionRowIds: [],
+    ownedCollectionLinks: [],
+    relatedWishlistLinks: [],
+    searchMasterIdCandidate: null,
+    coverImageUrl: null,
+  });
+
+  let dataSource: jest.Mocked<PocketListDataSource>;
+  let filing: { getSnapshot: jest.Mock };
+
+  const makeApp = () => {
+    const service = new PocketListService(dataSource, new FakeRenderer(), {
+      filing,
+    });
+    const router = express.Router();
+    registerPocketListRoute(router, service);
+    const app = express();
+    app.use('/api/v1/export', router);
+    return app;
+  };
+
+  beforeEach(() => {
+    dataSource = {
+      getCollectionRows: jest.fn().mockResolvedValue([]),
+      getWishlistRows: jest
+        .fn()
+        .mockResolvedValue([
+          wantRow('discogs-want:1', 'Elliott Smith', 'XO'),
+          wantRow('local-want:abc', 'The Beatles', 'Abbey Road'),
+          wantRow('discogs-want:2', 'Radiohead', 'Kid A'),
+        ]),
+      getSnapshotMeta: jest.fn().mockResolvedValue(snapshotMeta()),
+    };
+    filing = {
+      getSnapshot: jest.fn().mockResolvedValue({
+        ...EMPTY_FILING_SNAPSHOT,
+        artists: {
+          'elliott smith': {
+            name: 'Elliott Smith',
+            status: 'found',
+            sortName: 'Smith, Elliott',
+            type: 'Person',
+            mbid: null,
+            via: 'search',
+            fetchedAt: 0,
+          },
+        },
+      }),
+    };
+  });
+
+  it('lists every want, Discogs and monitored, in record store order', async () => {
+    const res = await request(makeApp()).get(
+      '/api/v1/export/pocket-list/wishlist-order'
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      success: true,
+      data: {
+        order: ['local-want:abc', 'discogs-want:2', 'discogs-want:1'],
+      },
+    });
+    expect(dataSource.getWishlistRows).toHaveBeenCalledWith({
+      sources: ['discogs-want', 'local-want'],
+    });
+    // Ownership doesn't change the order, so the collection isn't read
+    expect(dataSource.getCollectionRows).not.toHaveBeenCalled();
+  });
+
+  it('files artists by name when the filing data is unreadable', async () => {
+    filing.getSnapshot.mockRejectedValue(new Error('corrupt'));
+
+    const res = await request(makeApp()).get(
+      '/api/v1/export/pocket-list/wishlist-order'
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.order).toEqual([
+      'local-want:abc',
+      'discogs-want:1',
+      'discogs-want:2',
+    ]);
+  });
+
+  it('answers 500 when the wishlist cannot be read', async () => {
+    dataSource.getWishlistRows.mockRejectedValue(new Error('disk'));
+
+    const res = await request(makeApp()).get(
+      '/api/v1/export/pocket-list/wishlist-order'
+    );
+
+    expect(res.status).toBe(500);
+    expect(res.body.success).toBe(false);
   });
 });

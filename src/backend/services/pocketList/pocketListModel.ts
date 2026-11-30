@@ -780,20 +780,20 @@ function warningsFor(
   return warnings;
 }
 
-/** Wishlist rows after source filtering and certain/confident collapsing */
-function prepareWants(
-  wishlistRows: ExportWishlistRow[],
-  options: PocketListOptions,
-  counts: PocketListCounts
-): Map<string, WantInfo> {
-  const rows = options.lists.includes('wishlist')
-    ? wishlistRows.filter(r => options.wishlistSources.includes(r.source))
-    : [];
-  const byId = new Map(rows.map(r => [r.rowId, r]));
-  counts.discogsWants = rows.filter(r => r.source === 'discogs-want').length;
-  counts.localWants = rows.filter(r => r.source === 'local-want').length;
+/**
+ * How the wanted rows' local/Discogs links play out. Links may be recorded on
+ * either side, so they are gathered per local want; a certain or confident
+ * link folds the local want into that Discogs want, a likely one keeps both.
+ */
+interface WantOverlaps {
+  /** Local want rowId → the Discogs want rowId it folds into */
+  collapsed: Map<string, string>;
+  /** Local want rowId → Discogs want rowIds it may be */
+  likely: Map<string, string[]>;
+}
 
-  // Links may be recorded on either side; gather them per local want
+function wantOverlaps(rows: ExportWishlistRow[]): WantOverlaps {
+  const byId = new Map(rows.map(r => [r.rowId, r]));
   const linksOfLocal = new Map<string, ExportRowLink[]>();
   const addLink = (localId: string, link: ExportRowLink) => {
     const list = linksOfLocal.get(localId) ?? [];
@@ -809,6 +809,35 @@ function prepareWants(
     }
   }
 
+  const collapsed = new Map<string, string>();
+  const likely = new Map<string, string[]>();
+  const localIds = [...linksOfLocal.keys()].sort(compareCodePoints);
+  for (const localId of localIds) {
+    const links = strongestLinks(linksOfLocal.get(localId) as ExportRowLink[]);
+    const strong = links.find(l => l.confidence !== 'likely');
+    if (strong) collapsed.set(localId, strong.rowId);
+    else if (links.length > 0) {
+      likely.set(
+        localId,
+        links.map(l => l.rowId)
+      );
+    }
+  }
+  return { collapsed, likely };
+}
+
+/** Wishlist rows after source filtering and certain/confident collapsing */
+function prepareWants(
+  wishlistRows: ExportWishlistRow[],
+  options: PocketListOptions,
+  counts: PocketListCounts
+): Map<string, WantInfo> {
+  const rows = options.lists.includes('wishlist')
+    ? wishlistRows.filter(r => options.wishlistSources.includes(r.source))
+    : [];
+  counts.discogsWants = rows.filter(r => r.source === 'discogs-want').length;
+  counts.localWants = rows.filter(r => r.source === 'local-want').length;
+
   const wants = new Map<string, WantInfo>();
   for (const row of rows) {
     const flag = ownedFlagFor(row);
@@ -823,20 +852,15 @@ function prepareWants(
     });
   }
 
-  const localIds = [...linksOfLocal.keys()].sort(compareCodePoints);
-  for (const localId of localIds) {
-    const links = strongestLinks(linksOfLocal.get(localId) as ExportRowLink[]);
-    const strong = links.find(l => l.confidence !== 'likely');
-    if (strong) {
-      wants.delete(localId);
-      (wants.get(strong.rowId) as WantInfo).alsoMonitored = true;
-      counts.overlapsCollapsed++;
-    } else if (links.length > 0) {
-      (wants.get(localId) as WantInfo).likelyOverlapIds = links.map(
-        l => l.rowId
-      );
-      counts.overlapsShown++;
-    }
+  const { collapsed, likely } = wantOverlaps(rows);
+  for (const [localId, discogsId] of collapsed) {
+    wants.delete(localId);
+    (wants.get(discogsId) as WantInfo).alsoMonitored = true;
+    counts.overlapsCollapsed++;
+  }
+  for (const [localId, ids] of likely) {
+    (wants.get(localId) as WantInfo).likelyOverlapIds = ids;
+    counts.overlapsShown++;
   }
   counts.wanted = wants.size;
   return wants;
@@ -1030,4 +1054,66 @@ export function buildPocketListModel(
       (s): s is PocketListSection => s !== undefined
     ),
   };
+}
+
+/** Stands in for export meta: the order never reads it */
+const ORDER_META: ExportSnapshotMeta = {
+  schemaVersion: 1,
+  generatedAt: new Date(0).toISOString(),
+  collectionCachedAt: null,
+  collectionCache: {
+    status: 'complete',
+    pagesExpected: null,
+    pagesRead: 0,
+    itemsExpected: null,
+    itemsRead: 0,
+    oldestPageAt: null,
+    newestPageAt: null,
+  },
+  wishlistUpdatedAt: null,
+  historySyncedAt: null,
+  discogsUsername: null,
+};
+
+/**
+ * Every wanted row (Discogs and monitored) in the order the Pocket List
+ * files it: section, sort name, artist block, album by original year, then
+ * pressing. A monitored album the export folds into a Discogs want comes
+ * right after that want. For the Wishlist page's record store sort.
+ */
+export function wishlistFilingOrder(
+  wishlistRows: ExportWishlistRow[],
+  filing: FilingSnapshot = EMPTY_FILING_SNAPSHOT
+): string[] {
+  const model = buildPocketListModel(
+    [],
+    wishlistRows,
+    {
+      lists: ['wishlist'],
+      wishlistSources: ['discogs-want', 'local-want'],
+      // Version lines on, so every want has one
+      details: { format: true, pressing: true, notes: false },
+      flagOwnedVersions: false,
+    },
+    ORDER_META,
+    new Date(0),
+    filing
+  );
+  const foldedInto = new Map<string, string[]>();
+  for (const [localId, discogsId] of wantOverlaps(wishlistRows).collapsed) {
+    const list = foldedInto.get(discogsId) ?? [];
+    list.push(localId);
+    foldedInto.set(discogsId, list);
+  }
+  const order: string[] = [];
+  for (const section of model.sections) {
+    for (const artist of section.artists) {
+      for (const album of artist.albums) {
+        for (const line of album.versions) {
+          order.push(line.rowId, ...(foldedInto.get(line.rowId) ?? []));
+        }
+      }
+    }
+  }
+  return order;
 }

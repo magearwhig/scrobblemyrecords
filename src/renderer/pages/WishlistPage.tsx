@@ -40,13 +40,11 @@ import WishlistItemCard from '../components/WishlistItemCard';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import {
-  useNotifications,
-  createSuccessNotification,
-} from '../hooks/useNotifications';
+import { checkVinylArrivalsNow } from '../hooks/useVinylArrivals';
 import { useWishlistPriorities } from '../hooks/useWishlistPriorities';
 import { getApiService } from '../services/api';
 import { createLogger } from '../utils/logger';
+import { getHashParam } from '../utils/tabUtils';
 
 const logger = createLogger('WishlistPage');
 
@@ -74,13 +72,31 @@ type TabType =
   | 'price_alerts'
   | 'monitoring'
   | 'new_releases';
+const TAB_TYPES: readonly TabType[] = [
+  'all',
+  'priority',
+  'vinyl',
+  'cd_only',
+  'affordable',
+  'price_alerts',
+  'monitoring',
+  'new_releases',
+];
+
+/** The list a link opens on (`list=`), e.g. New Releases from the bell */
+const tabFromUrl = (): TabType => {
+  const list = getHashParam('list');
+  return TAB_TYPES.find(tab => tab === list) ?? 'all';
+};
+
 type SortOption =
   | 'date'
   | 'priority'
   | 'price'
   | 'artist'
   | 'album'
-  | 'scrobbles';
+  | 'scrobbles'
+  | 'store';
 
 interface VersionsModalState {
   isOpen: boolean;
@@ -96,7 +112,6 @@ interface WishlistPageProps {
 const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
   const { state } = useApp();
   const { authStatus } = useAuth();
-  const { addNotification } = useNotifications();
   const { showToast } = useToast();
   const [items, setItems] = useState<EnrichedWishlistItem[]>([]);
   const [localWantItems, setLocalWantItems] = useState<LocalWantItem[]>([]);
@@ -109,7 +124,27 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     useState<WishlistPriceRefreshStatus | null>(null);
 
   // Tab and sorting state
-  const [activeTab, setActiveTab] = useState<TabType>('all');
+  const [activeTab, setActiveTab] = useState<TabType>(tabFromUrl);
+  // The list picked goes in the address (without a navigation), so a link
+  // to another list, e.g. from the bell, always changes it
+  const selectTab = (tab: TabType) => {
+    setActiveTab(tab);
+    const [route, query = ''] = window.location.hash
+      .replace(/^#/, '')
+      .split('?');
+    const params = new URLSearchParams(query);
+    params.set('list', tab);
+    window.history.replaceState(null, '', `#${route}?${params}`);
+  };
+
+  // A link to a list while the page is open (e.g. from the bell)
+  useEffect(() => {
+    const onHashChange = () => {
+      if (getHashParam('list')) setActiveTab(tabFromUrl());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [sortBy, setSortBy] = useState<SortOption>('date');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -118,6 +153,8 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
 
   // Local want list vinyl check state
   const [checkingLocalVinyl, setCheckingLocalVinyl] = useState(false);
+  // The Monitoring album being moved to the Discogs wishlist
+  const [movingLocalId, setMovingLocalId] = useState<string | null>(null);
 
   // New releases count (Feature 5.5)
   const [newReleasesCount, setNewReleasesCount] = useState(0);
@@ -138,6 +175,12 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     Map<string, AlbumPlayCountResult>
   >(new Map());
   const [loadingPlayCounts, setLoadingPlayCounts] = useState(false);
+
+  // Record store order: each want's rowId → its place in the Pocket List
+  const [storeOrder, setStoreOrder] = useState<Map<string, number> | null>(
+    null
+  );
+  const [loadingStoreOrder, setLoadingStoreOrder] = useState(false);
 
   const api = getApiService(state.serverUrl);
 
@@ -373,6 +416,45 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     }
   }, [items, localWantItems, includeMonitored, fetchPlayCounts]);
 
+  // Ask for the record store order when it's chosen, and again when the
+  // wishlist changes. A reply for an older list, another sort or a page
+  // that's gone is dropped; a failure is told once until it works again or
+  // the sort is chosen again.
+  const storeOrderFailed = useRef(false);
+  useEffect(() => {
+    if (sortBy !== 'store') {
+      storeOrderFailed.current = false;
+      return;
+    }
+    let live = true;
+    const current = () => live;
+    setLoadingStoreOrder(true);
+    api
+      .getWishlistStoreOrder()
+      .then(order => {
+        if (!current()) return;
+        storeOrderFailed.current = false;
+        setStoreOrder(new Map(order.map((rowId, i) => [rowId, i])));
+      })
+      .catch(() => {
+        if (!current()) return;
+        setStoreOrder(new Map());
+        if (storeOrderFailed.current) return;
+        storeOrderFailed.current = true;
+        showToast(
+          'error',
+          "Couldn't load the record store order, so the list is sorted by artist"
+        );
+      })
+      .finally(() => {
+        if (current()) setLoadingStoreOrder(false);
+      });
+    return () => {
+      live = false;
+      setLoadingStoreOrder(false);
+    };
+  }, [sortBy, items, localWantItems, api, showToast]);
+
   // Poll for sync status when syncing
   useEffect(() => {
     if (!isPolling) return;
@@ -458,6 +540,10 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
   const filteredItems = useMemo(() => {
     // Start with Discogs wishlist items
     let filtered = [...items];
+    // Pocket List rowId of each item, for the record store order
+    const rowIdOf = new Map<EnrichedWishlistItem, string>(
+      items.map(item => [item, `discogs-want:${item.id}`])
+    );
 
     // If includeMonitored is ON, merge in local want items that aren't already in Discogs
     if (includeMonitored && activeTab !== 'monitoring') {
@@ -493,6 +579,7 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
           rating: 0,
         };
         filtered.push(converted);
+        rowIdOf.set(converted, `local-want:${localItem.id}`);
       }
     }
 
@@ -552,6 +639,19 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
       case 'album':
         filtered.sort((a, b) => a.title.localeCompare(b.title));
         break;
+      case 'store': {
+        // The Pocket List's filing order; records it doesn't know yet (just
+        // added, or the order is still loading) last, by artist
+        const placeOf = (item: EnrichedWishlistItem) =>
+          storeOrder?.get(rowIdOf.get(item) ?? '') ?? Infinity;
+        filtered.sort(
+          (a, b) =>
+            placeOf(a) - placeOf(b) ||
+            a.artist.localeCompare(b.artist) ||
+            a.title.localeCompare(b.title)
+        );
+        break;
+      }
       case 'scrobbles':
         // Sort by play count (descending), with secondary sort by date added
         filtered.sort((a, b) => {
@@ -589,6 +689,7 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     sortBy,
     settings,
     playCounts,
+    storeOrder,
     getPlayCountKey,
     rankOf,
     includeMonitored,
@@ -670,19 +771,12 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
       const updatedItems = await api.getLocalWantList();
       setLocalWantItems(updatedItems);
 
-      // Create notifications for newly available vinyl
+      // The cards show it; a first vinyl also goes to the bell, as a found
+      // pressing (so it isn't announced twice)
       for (const item of newlyAvailable) {
-        addNotification(
-          createSuccessNotification(
-            'Vinyl Now Available!',
-            `${item.artist} - ${item.album} now has vinyl pressings available`,
-            {
-              label: 'View',
-              route: '/marketplace?tab=wishlist',
-            }
-          )
-        );
+        showToast('success', `Vinyl found for ${item.album}`);
       }
+      checkVinylArrivalsNow();
 
       if (newlyAvailable.length > 0) {
         setError(null);
@@ -695,6 +789,29 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
       );
     } finally {
       setCheckingLocalVinyl(false);
+    }
+  };
+
+  // Monitoring album with vinyl -> Discogs wishlist, which then tracks it
+  const handleMoveToDiscogs = async (item: LocalWantItem) => {
+    setMovingLocalId(item.id);
+    try {
+      const { alreadyOnWishlist } = await api.moveMonitoredToDiscogs(item.id);
+      setLocalWantItems(prev => prev.filter(local => local.id !== item.id));
+      showToast(
+        'success',
+        alreadyOnWishlist
+          ? `${item.album} was already on your Discogs wishlist, so it is no longer monitored`
+          : `${item.album} is on your Discogs wishlist`
+      );
+      setItems(await api.getWishlist());
+    } catch (err) {
+      showToast(
+        'error',
+        getErrorMessage(err, 'Could not add it to your Discogs wishlist')
+      );
+    } finally {
+      setMovingLocalId(null);
     }
   };
 
@@ -963,7 +1080,7 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
           <button
             key={tab}
             className={`tab ${activeTab === tab ? 'active' : ''}`}
-            onClick={() => setActiveTab(tab)}
+            onClick={() => selectTab(tab)}
           >
             {tab === 'all' && `All (${tabCounts.all})`}
             {tab === 'priority' &&
@@ -1036,7 +1153,13 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
               <option value='price'>Price (Low to High)</option>
               <option value='artist'>Artist</option>
               <option value='album'>Album</option>
+              <option value='store'>Record Store Order</option>
             </select>
+            {sortBy === 'store' && loadingStoreOrder && (
+              <span className='wishlist-sort-loading'>
+                Loading record store order...
+              </span>
+            )}
             {sortBy === 'scrobbles' && loadingPlayCounts && (
               <span className='wishlist-sort-loading'>
                 Loading play counts...
@@ -1159,6 +1282,16 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
                         title='Browse vinyl on Discogs Marketplace'
                       >
                         Shop
+                      </Button>
+                    )}
+                    {item.vinylStatus === 'has_vinyl' && item.masterId && (
+                      <Button
+                        size='small'
+                        onClick={() => handleMoveToDiscogs(item)}
+                        disabled={movingLocalId === item.id}
+                        title='Add the newest vinyl pressing to your Discogs wishlist and stop monitoring'
+                      >
+                        Add to Discogs wishlist
                       </Button>
                     )}
                     <Button

@@ -793,11 +793,19 @@ describe('CollectionPage', () => {
       await waitFor(() => {
         expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
           'selectedRelease',
-          JSON.stringify(mockCollectionItems[0].release)
+          JSON.stringify({
+            id: mockCollectionItems[0].release.id,
+            artist: mockCollectionItems[0].release.artist,
+            title: mockCollectionItems[0].release.title,
+          })
         );
       });
 
-      expect(window.location.hash).toBe('#release-details');
+      expect(window.location.hash).toMatch(
+        new RegExp(
+          `^#release-details\\?id=${mockCollectionItems[0].release.id}&from=`
+        )
+      );
     });
   });
 

@@ -16,6 +16,8 @@ import {
 
 import { CollectionAnalyticsOverview } from '../../../shared/types';
 
+import LabelChartTick, { openLabelFromBar } from './LabelChartTick';
+
 interface AnalyticsOverviewSectionProps {
   overview: CollectionAnalyticsOverview;
 }
@@ -177,7 +179,7 @@ const AnalyticsOverviewSection: React.FC<AnalyticsOverviewSectionProps> = ({
                 fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                tick={{ width: 110 }}
+                tick={<LabelChartTick width={110} />}
               />
               <Tooltip
                 contentStyle={TOOLTIP_STYLE}
@@ -186,7 +188,12 @@ const AnalyticsOverviewSection: React.FC<AnalyticsOverviewSectionProps> = ({
                   'Count',
                 ]}
               />
-              <Bar dataKey='count' radius={[0, 4, 4, 0]}>
+              <Bar
+                dataKey='count'
+                radius={[0, 4, 4, 0]}
+                className='analytics-chart-label-bar'
+                onClick={openLabelFromBar}
+              >
                 {topLabels.map((_entry, index) => (
                   <Cell
                     key={`label-cell-${index}`}

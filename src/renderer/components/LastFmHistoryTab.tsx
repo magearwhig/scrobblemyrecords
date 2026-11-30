@@ -7,6 +7,7 @@ import { useApp } from '../context/AppContext';
 import { navigate, ROUTES } from '../routes';
 import { getApiService } from '../services/api';
 import { imagesApi } from '../services/statsApi';
+import { openRecord } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
 import {
   playAlbumOnSpotify,
@@ -157,12 +158,14 @@ const LastFmHistoryTab: React.FC = () => {
     };
   }, [api]);
 
-  // Navigate to a collection item's release details page
-  const navigateToAlbum = (item: CollectionItem) => {
-    localStorage.setItem('selectedRelease', JSON.stringify(item.release));
-    localStorage.setItem('selectedCollectionItemId', item.id.toString());
-    navigate('release-details');
-  };
+  // Open the record you own (Release Details), to scrobble or manage it
+  const navigateToAlbum = (item: CollectionItem) =>
+    openRecord({
+      id: item.release.id,
+      artist: item.release.artist,
+      title: item.release.title,
+      owned: true,
+    });
 
   // View mode toggle (supports deep-linking via ?view= param)
   const [viewMode, setViewMode] = useState<ViewMode>(
@@ -421,8 +424,8 @@ const LastFmHistoryTab: React.FC = () => {
       type='button'
       className='enrichment-collection-link'
       onClick={() => navigateToAlbum(collectionItem)}
-      title='View in Collection'
-      aria-label={`View ${name} in your collection`}
+      title='Open your record'
+      aria-label={`Open your record of ${name}`}
     >
       <Badge variant='success' size='small'>
         Owned

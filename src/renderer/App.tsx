@@ -16,11 +16,18 @@ import { ToastProvider } from './context/ToastContext';
 import { useJobPoller } from './hooks/useJobPoller';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { PHONE_MEDIA_QUERY, useMediaQuery } from './hooks/useMediaQuery';
+import { useVinylArrivals } from './hooks/useVinylArrivals';
 import { DEFAULT_ROUTE, ROUTE_REDIRECTS, ROUTES, navigate } from './routes';
 import { recordRouteVisit } from './utils/collectionViewSnapshot';
 
 const JobPollerSetup: React.FC = () => {
   useJobPoller();
+  return null;
+};
+
+/** Puts the first vinyl of a Monitoring album in the notification bell */
+const VinylArrivalsSetup: React.FC = () => {
+  useVinylArrivals();
   return null;
 };
 
@@ -156,6 +163,7 @@ const App: React.FC = () => {
         <AuthProvider value={{ authStatus, setAuthStatus }}>
           <ToastProvider>
             <JobPollerSetup />
+            <VinylArrivalsSetup />
             <div className='app'>
               <SyncStatusBar globalBar />
               <Header

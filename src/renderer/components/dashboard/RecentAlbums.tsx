@@ -2,10 +2,11 @@ import { Disc3 } from 'lucide-react';
 import React from 'react';
 
 import { DashboardRecentAlbum } from '../../../shared/types';
-import { navigate, ROUTES } from '../../routes';
 import { formatLocalTimeClean } from '../../utils/dateUtils';
+import { openAlbum, openRecord } from '../../utils/detailLinks';
 import AlbumLink from '../AlbumLink';
 import ArtistLink from '../ArtistLink';
+import { IconButton } from '../ui/Button';
 
 interface RecentAlbumsProps {
   albums: DashboardRecentAlbum[];
@@ -14,8 +15,9 @@ interface RecentAlbumsProps {
 
 /**
  * Compact list of recently played albums.
- * Shows album cover, artist, title, and when it was last played.
- * Clicking opens the owned release, or shows details if not.
+ * Shows album cover, artist, title, and when it was last played. A row opens
+ * the album overview; an album you own also has a button that opens your
+ * record, to scrobble or manage it.
  */
 export const RecentAlbums: React.FC<RecentAlbumsProps> = ({
   albums,
@@ -24,19 +26,6 @@ export const RecentAlbums: React.FC<RecentAlbumsProps> = ({
   if (albums.length === 0) {
     return null;
   }
-
-  const handleAlbumClick = (album: DashboardRecentAlbum) => {
-    if (album.inCollection && album.releaseId) {
-      // CollectionItem.id is the release id; the release page needs it for
-      // the crate and discard controls of an owned record
-      localStorage.setItem('selectedCollectionItemId', String(album.releaseId));
-      navigate(ROUTES.RELEASE_DETAILS, {
-        id: album.releaseId.toString(),
-        from: ROUTES.HOME,
-      });
-    }
-    // For non-collection albums, we could show a modal or do nothing
-  };
 
   const formatTimestamp = (timestamp: number): string => {
     const date = new Date(timestamp * 1000);
@@ -74,27 +63,12 @@ export const RecentAlbums: React.FC<RecentAlbumsProps> = ({
       </div>
       <div className='dashboard-recent-albums'>
         {albums.map((album, index) => (
+          // Keyboard users open the album with its title link
+
           <div
             key={`${album.artist}-${album.album}-${index}`}
-            className={`dashboard-album-item ${album.inCollection ? 'dashboard-album-item-clickable' : ''}`}
-            onClick={() => handleAlbumClick(album)}
-            role={album.inCollection ? 'button' : undefined}
-            tabIndex={album.inCollection ? 0 : undefined}
-            aria-label={
-              album.inCollection
-                ? `Open ${album.album} by ${album.artist}`
-                : undefined
-            }
-            onKeyDown={
-              album.inCollection
-                ? e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      handleAlbumClick(album);
-                    }
-                  }
-                : undefined
-            }
+            className='dashboard-album-item dashboard-album-item-clickable'
+            onClick={() => openAlbum(album.artist, album.album)}
           >
             <div className='dashboard-album-cover'>
               {album.coverUrl ? (
@@ -116,6 +90,29 @@ export const RecentAlbums: React.FC<RecentAlbumsProps> = ({
             <div className='dashboard-album-time'>
               {formatTimestamp(album.lastPlayed)}
             </div>
+            {album.inCollection && album.releaseId ? (
+              <IconButton
+                icon={<Disc3 size={16} aria-hidden='true' />}
+                size='small'
+                variant='ghost'
+                className='dashboard-album-record'
+                onClick={e => {
+                  e.stopPropagation();
+                  // CollectionItem.id is the release id
+                  openRecord({
+                    id: album.releaseId as number,
+                    artist: album.artist,
+                    title: album.album,
+                    owned: true,
+                  });
+                }}
+                aria-label={`Open your record of ${album.album}`}
+                title='Open your record'
+              />
+            ) : (
+              // Keeps the times lined up with rows that have the button
+              <span className='dashboard-album-record' aria-hidden='true' />
+            )}
           </div>
         ))}
       </div>

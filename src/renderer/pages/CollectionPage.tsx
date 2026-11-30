@@ -55,6 +55,7 @@ import {
   readCollectionViewSnapshotForReturn,
   saveCollectionViewSnapshot,
 } from '../utils/collectionViewSnapshot';
+import { openRecord } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('CollectionPage');
@@ -1016,7 +1017,7 @@ const CollectionPage: React.FC = () => {
   };
 
   const handleViewDetails = useCallback(
-    (release: DiscogsRelease, item: CollectionItem) => {
+    (release: DiscogsRelease, _item: CollectionItem) => {
       const { current: view } = latestViewRef;
       saveCollectionViewSnapshot({
         ...view,
@@ -1025,13 +1026,17 @@ const CollectionPage: React.FC = () => {
           pageRootRef.current?.querySelector('.virtualized-collection-grid')
             ?.scrollTop ?? 0,
       });
-      localStorage.setItem('selectedRelease', JSON.stringify(release));
-      localStorage.setItem('selectedCollectionItemId', item.id.toString());
-      // Use pushState + manual hashchange to avoid browser hash-anchor
-      // scroll behavior which can scroll the page to top when no element
-      // with id="release-details" exists in the DOM.
-      window.history.pushState(null, '', '#release-details');
-      window.dispatchEvent(new Event('hashchange'));
+      // keepScroll: pushState + one manual hashchange, avoiding the browser's
+      // hash-anchor scroll, which can scroll the page to the top
+      openRecord(
+        {
+          id: release.id,
+          artist: release.artist,
+          title: release.title,
+          owned: true,
+        },
+        { keepScroll: true }
+      );
     },
     []
   );

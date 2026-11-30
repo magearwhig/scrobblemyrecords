@@ -201,15 +201,17 @@ describe('CratesContainer', () => {
       'selectedRelease',
       JSON.stringify({
         id: 202,
-        title: "Somethin' Else (Tone Poet)",
         artist: 'Cannonball Adderley',
+        title: "Somethin' Else (Tone Poet)",
       })
     );
     expect(localStorage.setItem).toHaveBeenCalledWith(
       'selectedCollectionItemId',
       '202'
     );
-    expect(window.location.hash).toBe('#release-details?from=what-to-play');
+    expect(window.location.hash).toBe(
+      '#release-details?id=202&from=what-to-play&returnTo=what-to-play%3Ftab%3Dcrates'
+    );
   });
 
   it('shows an error with retry when the crate fails to load', async () => {

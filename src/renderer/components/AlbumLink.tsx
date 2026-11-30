@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
 
-import { ROUTES, navigate } from '../routes';
+import { albumHref, openAlbum } from '../utils/detailLinks';
 
 interface AlbumLinkProps {
   artist: string;
@@ -10,11 +10,16 @@ interface AlbumLinkProps {
   label?: string;
 }
 
+/** A click the browser should handle itself: new tab or window, download */
+const isModifiedClick = (e: React.MouseEvent) =>
+  e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+
 /**
- * Clickable album name that navigates to AlbumDetailPage.
- * Stores a JSON object { artist, album } under 'selectedAlbum' in localStorage
- * and passes the current page as a `?from=` query param so the detail page can
- * render a correct back link. Mirrors {@link ArtistLink} and {@link TrackLink}.
+ * Clickable album name that opens the album overview (AlbumDetailPage). A
+ * real link to the album's address (#album?artist=&album=&from=), so it also
+ * opens in a new tab; a plain click navigates in place and stores
+ * `selectedAlbum` for older links. Never opens a card it sits on.
+ * Mirrors {@link ArtistLink} and {@link TrackLink}.
  */
 const AlbumLink: React.FC<AlbumLinkProps> = ({
   artist,
@@ -25,41 +30,35 @@ const AlbumLink: React.FC<AlbumLinkProps> = ({
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
+      if (isModifiedClick(e)) return;
       e.preventDefault();
-      const currentPage = window.location.hash.replace('#', '').split('?')[0];
-      localStorage.setItem('selectedAlbum', JSON.stringify({ artist, album }));
-      navigate(ROUTES.ALBUM_DETAIL, { from: currentPage });
+      openAlbum(artist, album);
     },
     [artist, album]
   );
 
+  // Links open on Enter natively; Space opens them too, like a button
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
+      if (e.key === ' ') {
         e.preventDefault();
         e.stopPropagation();
-        const currentPage = window.location.hash.replace('#', '').split('?')[0];
-        localStorage.setItem(
-          'selectedAlbum',
-          JSON.stringify({ artist, album })
-        );
-        navigate(ROUTES.ALBUM_DETAIL, { from: currentPage });
+        openAlbum(artist, album);
       }
     },
     [artist, album]
   );
 
   return (
-    <span
+    <a
+      href={albumHref(artist, album)}
       className={`album-link ${className}`.trim()}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      role='link'
-      tabIndex={0}
       aria-label={`View album details for ${label ?? album}`}
     >
       {label ?? album}
-    </span>
+    </a>
   );
 };
 

@@ -3,6 +3,7 @@
  * plays. If this fails, a page is grouping plays its own way instead of by
  * play identity (services/playIdentity). See .plan/play-identity-plan.md.
  */
+import { ArtistNameResolver } from '../../src/backend/services/artistNameResolver';
 import { MappingService } from '../../src/backend/services/mappingService';
 import { RankingsService } from '../../src/backend/services/rankingsService';
 import { ScrobbleHistoryStorage } from '../../src/backend/services/scrobbleHistoryStorage';
@@ -325,5 +326,93 @@ describe('play identity contract', () => {
       latest.find(r => r.name.toLowerCase() === 'dog problems')?.count
     ).toBe(6);
     expect(latest.some(r => r.name.toLowerCase() === 'b-sides')).toBe(false);
+  });
+});
+
+// "Mehan", scrobbled under three spellings of one artist: 16 plays long ago,
+// 5 a little later, and 1 yesterday. Every page counts them as one track.
+describe('play identity contract: spellings of one artist', () => {
+  const album = "young criminals' starvation league";
+  const spellingsIndex = {
+    albums: {
+      // Yesterday's spelling read first
+      [`bobby bare jr.|${album}`]: {
+        lastPlayed: now - DAY,
+        playCount: 1,
+        plays: plays([now - DAY], 'Mehan'),
+      },
+      [`bobby bare, jr.|${album}`]: {
+        lastPlayed: longAgo,
+        playCount: 16,
+        plays: plays(
+          Array.from({ length: 16 }, (_, i) => longAgo - i),
+          'Mehan'
+        ),
+      },
+      [`bobby bare jr|${album}`]: {
+        lastPlayed: longAgo + DAY,
+        playCount: 5,
+        plays: plays(
+          Array.from({ length: 5 }, (_, i) => longAgo + DAY - i),
+          'Mehan'
+        ),
+      },
+    },
+    unresolved: {},
+    totalScrobbles: 22,
+    lastSyncTimestamp: now,
+    oldestScrobbleDate: longAgo - 15,
+  } as unknown as ScrobbleHistoryIndex;
+
+  let stats: StatsService;
+
+  beforeEach(async () => {
+    const storage = {
+      ...historyStorage,
+      getIndex: jest.fn().mockResolvedValue(spellingsIndex),
+    } as unknown as ScrobbleHistoryStorage;
+    const noMappings = {
+      getAllAlbumMappings: jest.fn().mockResolvedValue([]),
+      getAllArtistMappings: jest.fn().mockResolvedValue([]),
+      getAlbumMapping: jest.fn().mockResolvedValue(null),
+    } as unknown as MappingService;
+    stats = new StatsService(fileStorage, storage);
+    stats.setMappingService(noMappings);
+    const artists = new ArtistNameResolver(
+      { getAllMappings: () => [], hasMapping: () => false },
+      noMappings
+    );
+    await artists.rebuild(await stats.buildArtistPlayCountMap());
+    stats.setArtistNameResolver(artists);
+  });
+
+  it('Forgotten Favorites agrees: played yesterday, so not forgotten', async () => {
+    const { tracks } = await stats.getForgottenFavorites(90, 1, 100);
+
+    expect(tracks.filter(t => t.track === 'Mehan')).toEqual([]);
+  });
+
+  it('the track page counts all 22 plays, whichever spelling it opens with', async () => {
+    for (const artist of [
+      'Bobby Bare Jr.',
+      'Bobby Bare, Jr.',
+      'Bobby Bare Jr',
+    ]) {
+      const detail = await stats.getTrackDetail(artist, 'Mehan');
+      expect(detail.totalPlayCount).toBe(22);
+      expect(detail.lastPlayed).toBe(now - DAY);
+      // Named by the spelling with the most plays
+      expect(detail.appearsOn.map(a => [a.artist, a.playCount])).toEqual([
+        ['Bobby Bare, Jr.', 22],
+      ]);
+    }
+  });
+
+  it('Top Tracks has one row', async () => {
+    const top = await stats.getTopTracks('all', 50);
+
+    expect(top.filter(t => t.track === 'Mehan').map(t => t.playCount)).toEqual([
+      22,
+    ]);
   });
 });

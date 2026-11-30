@@ -512,6 +512,58 @@ describe('Collection Routes', () => {
     });
   });
 
+  describe('GET /release/:releaseId/owned', () => {
+    const page = (ids: number[]) => ({
+      data: ids.map(id => ({
+        id,
+        date_added: '2024-01-01T00:00:00Z',
+        release: { id, title: 'T', artist: 'A', format: [], label: [] },
+      })),
+      pagination: { page: 1, pages: 1, per_page: 50, items: ids.length },
+      timestamp: Date.now(),
+    });
+
+    beforeEach(() => {
+      mockAuthService.getUserSettings = jest
+        .fn()
+        .mockResolvedValue({ discogs: { username: 'someone' } });
+    });
+
+    it('is true for a release in the cached collection', async () => {
+      mockFileStorage.readJSON = jest
+        .fn()
+        .mockImplementation(async (path: string) =>
+          path === 'collections/someone-page-1.json' ? page([5, 7]) : null
+        );
+
+      const response = await request(app)
+        .get('/api/v1/collection/release/7/owned')
+        .expect(200);
+
+      expect(response.body).toEqual({ success: true, data: { owned: true } });
+    });
+
+    it('is false for one that is not', async () => {
+      mockFileStorage.readJSON = jest
+        .fn()
+        .mockImplementation(async (path: string) =>
+          path === 'collections/someone-page-1.json' ? page([5]) : null
+        );
+
+      const response = await request(app)
+        .get('/api/v1/collection/release/7/owned')
+        .expect(200);
+
+      expect(response.body.data).toEqual({ owned: false });
+    });
+
+    it('rejects an invalid id', async () => {
+      await request(app)
+        .get('/api/v1/collection/release/nope/owned')
+        .expect(400);
+    });
+  });
+
   describe('DELETE /cache', () => {
     it('should clear collection cache', async () => {
       mockDiscogsService.clearCache.mockResolvedValue();

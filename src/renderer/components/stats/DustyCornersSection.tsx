@@ -4,7 +4,9 @@ import React from 'react';
 import { DustyCornerAlbum } from '../../../shared/types';
 import { Button, IconButton } from '../../components/ui/Button';
 import { navigate } from '../../routes';
+import { openRecord } from '../../utils/detailLinks';
 import { playAlbumOnSpotify } from '../../utils/spotifyUtils';
+import AlbumLink from '../AlbumLink';
 import ArtistLink from '../ArtistLink';
 import './DustyCornersSection.css';
 
@@ -130,19 +132,15 @@ export const DustyCornersSection: React.FC<DustyCornersSectionProps> = ({
           <div
             key={`${album.artist}-${album.album}`}
             className='dusty-corners-card'
-            onClick={() => {
-              // Store release info for ReleaseDetailsPage and navigate
-              const releaseInfo = {
+            onClick={() =>
+              // The record you own (CollectionItem.id is the release id)
+              openRecord({
                 id: album.collectionId,
                 title: album.album,
                 artist: album.artist,
-              };
-              localStorage.setItem(
-                'selectedRelease',
-                JSON.stringify(releaseInfo)
-              );
-              navigate('release-details');
-            }}
+                owned: true,
+              })
+            }
           >
             <div className='dusty-corners-cover'>
               {album.coverUrl ? (
@@ -157,7 +155,7 @@ export const DustyCornersSection: React.FC<DustyCornersSectionProps> = ({
             </div>
             <div className='dusty-corners-info'>
               <div className='dusty-corners-album' title={album.album}>
-                {album.album}
+                <AlbumLink artist={album.artist} album={album.album} />
               </div>
               <div className='dusty-corners-artist' title={album.artist}>
                 <ArtistLink artist={album.artist} />

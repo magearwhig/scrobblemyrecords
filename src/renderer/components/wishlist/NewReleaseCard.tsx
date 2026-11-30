@@ -1,3 +1,4 @@
+import { Disc3 } from 'lucide-react';
 import React from 'react';
 
 import { WishlistNewRelease } from '../../../shared/types';
@@ -61,7 +62,9 @@ export const NewReleaseCard: React.FC<Props> = ({ release, onDismiss }) => {
   };
 
   return (
-    <div className={`new-release-card ${release.dismissed ? 'dismissed' : ''}`}>
+    <div
+      className={`new-release-card ${release.dismissed ? 'dismissed' : ''} ${release.firstVinyl && !release.dismissed ? 'first-vinyl' : ''}`.trim()}
+    >
       <div className='new-release-card-cover'>
         {release.coverImage ? (
           <img
@@ -71,7 +74,7 @@ export const NewReleaseCard: React.FC<Props> = ({ release, onDismiss }) => {
           />
         ) : (
           <div className='new-release-cover-placeholder'>
-            <span className='vinyl-icon'>&#x1F4BF;</span>
+            <Disc3 size={20} aria-hidden='true' className='vinyl-icon' />
           </div>
         )}
       </div>
@@ -86,6 +89,9 @@ export const NewReleaseCard: React.FC<Props> = ({ release, onDismiss }) => {
         </div>
 
         <div className='new-release-details'>
+          {release.firstVinyl && (
+            <span className='new-release-badge first-vinyl'>First vinyl</span>
+          )}
           {isRecent && <span className='new-release-badge new'>NEW</span>}
           <span className='new-release-format'>
             {release.format.join(' \u00B7 ')}

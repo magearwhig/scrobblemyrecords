@@ -121,6 +121,77 @@
 }
 
 /* ==========================================================================
+   Your records: each owned pressing, opening its Release Details
+   ========================================================================== */
+
+/* Focused by "Choose a record" */
+.album-detail-records:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.album-detail-record-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.album-detail-record {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.album-detail-record + .album-detail-record {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-color);
+}
+
+.album-detail-record-cover {
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+}
+
+.album-detail-record-cover--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.album-detail-record-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.album-detail-record-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.album-detail-record-details {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.album-detail-record-info .button {
+  margin-top: var(--space-1);
+}
+
+/* ==========================================================================
    Responsive — single column on narrow viewports
    ========================================================================== */
 

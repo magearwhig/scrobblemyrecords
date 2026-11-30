@@ -2,7 +2,7 @@ import { Bot, Music, RefreshCw } from 'lucide-react';
 import React, { useState } from 'react';
 
 import { AISuggestion } from '../../shared/types';
-import { navigate } from '../routes';
+import { openRecord } from '../utils/detailLinks';
 
 import AlbumLink from './AlbumLink';
 import ArtistLink from './ArtistLink';
@@ -24,14 +24,15 @@ const AISuggestionCard: React.FC<AISuggestionCardProps> = ({
   const { album, reasoning, confidence, mood } = suggestion;
   const release = album?.release;
 
+  // Suggestions come from the collection: open the record you own
   const handleViewDetails = () => {
     if (release) {
-      // Same keys as AlbumCard in the collection
-      localStorage.setItem('selectedRelease', JSON.stringify(release));
-      if (album) {
-        localStorage.setItem('selectedCollectionItemId', album.id.toString());
-      }
-      navigate('release-details');
+      openRecord({
+        id: release.id,
+        artist: release.artist,
+        title: release.title,
+        owned: Boolean(album),
+      });
     }
   };
 
@@ -95,7 +96,7 @@ const AISuggestionCard: React.FC<AISuggestionCardProps> = ({
             ? `url(${release.cover_image})`
             : 'none',
         }}
-        title='View album details'
+        title='Open your record'
       >
         {!release.cover_image && <Music size={32} aria-hidden='true' />}
       </div>

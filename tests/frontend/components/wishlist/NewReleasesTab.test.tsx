@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 
@@ -31,6 +31,12 @@ jest.mock('../../../../src/renderer/services/api', () => {
     },
   };
 });
+
+const mockCheckVinylArrivalsNow = jest.fn();
+jest.mock('../../../../src/renderer/hooks/useVinylArrivals', () => ({
+  checkVinylArrivalsNow: () => mockCheckVinylArrivalsNow(),
+  VINYL_ARRIVALS_FOUND_EVENT: 'vinyl-arrivals:found',
+}));
 
 jest.mock('../../../../src/renderer/context/AppContext', () => ({
   useApp: () => ({
@@ -344,6 +350,87 @@ describe('NewReleasesTab', () => {
         screen.getByRole('button', { name: /Dismiss All/i })
       ).toBeInTheDocument();
     });
+  });
+
+  it('asks for first vinyl for the bell once a check finishes', async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetNewReleaseSyncStatus
+        .mockResolvedValueOnce({
+          status: 'syncing',
+          totalMasters: 10,
+          lastCheckedIndex: 0,
+          mastersProcessed: 0,
+        })
+        .mockResolvedValue({
+          status: 'completed',
+          totalMasters: 10,
+          lastCheckedIndex: 0,
+          mastersProcessed: 10,
+        });
+
+      render(<NewReleasesTab onCountChange={mockOnCountChange} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockCheckVinylArrivalsNow).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(2000);
+      });
+
+      await waitFor(() => expect(mockCheckVinylArrivalsNow).toHaveBeenCalled());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reloads when the bell finds a first vinyl', async () => {
+    render(<NewReleasesTab onCountChange={mockOnCountChange} />);
+    await waitFor(() =>
+      expect(mockGetWishlistNewReleases).toHaveBeenCalledTimes(1)
+    );
+
+    act(() => {
+      window.dispatchEvent(new Event('vinyl-arrivals:found'));
+    });
+
+    await waitFor(() =>
+      expect(mockGetWishlistNewReleases).toHaveBeenCalledTimes(2)
+    );
+  });
+
+  it('leaves a first vinyl out of Dismiss All', async () => {
+    mockGetWishlistNewReleases.mockResolvedValue({
+      releases: [
+        makeRelease({ id: 'first', firstVinyl: true }),
+        makeRelease({ id: 'r2' }),
+        makeRelease({ id: 'r3' }),
+      ],
+      lastCheck: Date.now(),
+      count: 3,
+    });
+
+    render(<NewReleasesTab onCountChange={mockOnCountChange} />);
+
+    expect(
+      await screen.findByRole('button', { name: 'Dismiss All (2)' })
+    ).toBeInTheDocument();
+  });
+
+  it('has no Dismiss All when only a first vinyl is left', async () => {
+    mockGetWishlistNewReleases.mockResolvedValue({
+      releases: [makeRelease({ id: 'first', firstVinyl: true })],
+      lastCheck: Date.now(),
+      count: 1,
+    });
+
+    render(<NewReleasesTab onCountChange={mockOnCountChange} />);
+
+    await screen.findByTestId('release-card-first');
+    expect(
+      screen.queryByRole('button', { name: /Dismiss All/i })
+    ).not.toBeInTheDocument();
   });
 
   it('shows relative time for last check', async () => {

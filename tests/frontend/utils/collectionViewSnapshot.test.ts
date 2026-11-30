@@ -42,6 +42,25 @@ describe('collectionViewSnapshot', () => {
     expect(readCollectionViewSnapshotForReturn()).toEqual(snapshot);
   });
 
+  it("keeps the snapshot through the record's album page and back", () => {
+    recordRouteVisit(ROUTES.COLLECTION);
+    saveCollectionViewSnapshot(snapshot);
+    recordRouteVisit(ROUTES.RELEASE_DETAILS);
+    recordRouteVisit(ROUTES.ALBUM_DETAIL);
+    recordRouteVisit(ROUTES.RELEASE_DETAILS);
+
+    expect(readCollectionViewSnapshotForReturn()).toEqual(snapshot);
+  });
+
+  it('starts fresh when the collection is opened from the album page', () => {
+    recordRouteVisit(ROUTES.COLLECTION);
+    saveCollectionViewSnapshot(snapshot);
+    recordRouteVisit(ROUTES.RELEASE_DETAILS);
+    recordRouteVisit(ROUTES.ALBUM_DETAIL);
+
+    expect(readCollectionViewSnapshotForReturn()).toBeNull();
+  });
+
   it('returns null when arriving from another page', () => {
     recordRouteVisit(ROUTES.RELEASE_DETAILS);
     saveCollectionViewSnapshot(snapshot);

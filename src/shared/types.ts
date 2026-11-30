@@ -1062,6 +1062,20 @@ export interface AlbumDetailMappings {
   mergedVersions?: AlbumDetailAlbumMapping[];
 }
 
+/** One record (pressing) you own of an album; see AlbumDetailResponse.records */
+export interface AlbumDetailRecord {
+  /** Discogs release id: opens Release Details for this record */
+  releaseId: number;
+  /** As credited on Discogs */
+  artist: string;
+  title: string;
+  year?: number;
+  format: string[];
+  label: string[];
+  catalogNumber?: string;
+  coverUrl?: string;
+}
+
 /**
  * Response shape for the album deep-dive page (e.g. /api/album/:artist/:album).
  * Mirrors {@link ArtistDetailResponse} and {@link TrackDetailResponse} for
@@ -1084,6 +1098,11 @@ export interface AlbumDetailResponse {
   collectionArtist?: string; // Discogs name (may differ from display name)
   collectionAlbum?: string;
   coverUrl?: string;
+  /**
+   * Every record you own of this album, each pressing once, the one above
+   * first. Plays belong to the album: there are no per-record counts.
+   */
+  records: AlbumDetailRecord[];
 
   mappings: AlbumDetailMappings;
 }
@@ -1099,6 +1118,8 @@ export interface AppNotification {
   message: string;
   timestamp: number;
   read: boolean;
+  /** Names what it's about, so the same notification is only added once */
+  key?: string;
   action?: {
     label: string;
     route: string;
@@ -1513,6 +1534,14 @@ export interface LocalWantItem {
   notified: boolean; // Whether user was notified of vinyl availability
 }
 
+/** What moving a Monitoring album to the Discogs wishlist did */
+export interface MonitoredMoveResult {
+  /** The release now on the Discogs wishlist */
+  releaseId: number;
+  /** The album was already there, so only monitoring stopped */
+  alreadyOnWishlist: boolean;
+}
+
 /**
  * Stored local want list
  */
@@ -1618,6 +1647,12 @@ export interface WishlistNewRelease {
   detectedAt: number; // When we first saw this release
   notified: boolean; // Have we notified the user?
   dismissed: boolean; // User dismissed this alert
+  /**
+   * The first vinyl of an album on the Monitoring list (no vinyl known
+   * before). Shown first, sent to the notification bell, and left by
+   * Dismiss all.
+   */
+  firstVinyl?: boolean;
 
   // Links
   discogsUrl: string; // Direct link to release page

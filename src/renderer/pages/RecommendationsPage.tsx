@@ -16,7 +16,7 @@ import {
   useNotifications,
 } from '../hooks/useNotifications';
 import useRecommendations from '../hooks/useRecommendations';
-import { ROUTES, navigate } from '../routes';
+import { openRecord } from '../utils/detailLinks';
 
 interface WindowOption {
   label: string;
@@ -53,7 +53,7 @@ const RecommendationsPage: React.FC = () => {
   } = useEmbeddingStatus();
 
   const handleNavigate = useCallback((releaseId: number) => {
-    navigate(ROUTES.RELEASE_DETAILS, { id: releaseId.toString() });
+    openRecord({ id: releaseId });
   }, []);
 
   const handleWindowChange = useCallback(

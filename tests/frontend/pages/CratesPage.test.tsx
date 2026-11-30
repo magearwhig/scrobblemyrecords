@@ -554,12 +554,14 @@ describe('CratesPage', () => {
         'selectedRelease',
         JSON.stringify({
           id: 101,
-          title: 'Kind of Blue',
           artist: 'Miles Davis',
+          title: 'Kind of Blue',
         })
       );
       await waitFor(() =>
-        expect(window.location.hash).toBe('#release-details?from=crates')
+        expect(window.location.hash).toBe(
+          '#release-details?id=101&from=crates&returnTo=crates%3Fid%3Dcrate-1'
+        )
       );
     });
 

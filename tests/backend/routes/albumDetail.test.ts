@@ -48,6 +48,7 @@ describe('GET /api/v1/stats/album-detail', () => {
     ],
     arc: mockArc,
     inCollection: false,
+    records: [],
     mappings: {},
   };
 

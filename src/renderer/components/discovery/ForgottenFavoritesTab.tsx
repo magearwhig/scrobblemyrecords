@@ -9,8 +9,8 @@ import {
   ForgottenTrack,
   TrackMapping,
 } from '../../../shared/types';
-import { navigate } from '../../routes';
 import ApiService from '../../services/api';
+import { openRecord } from '../../utils/detailLinks';
 import { createLogger } from '../../utils/logger';
 import { playTrackOnSpotify } from '../../utils/spotifyUtils';
 import AlbumLink from '../AlbumLink';
@@ -76,12 +76,14 @@ const ForgottenFavoritesTab: React.FC<ForgottenFavoritesTabProps> = ({
   const [mappingError, setMappingError] = useState<string | null>(null);
   const [existingMappings, setExistingMappings] = useState<TrackMapping[]>([]);
 
-  // Navigate to a collection item's release details page
-  const navigateToAlbum = (item: CollectionItem) => {
-    localStorage.setItem('selectedRelease', JSON.stringify(item.release));
-    localStorage.setItem('selectedCollectionItemId', item.id.toString());
-    navigate('release-details');
-  };
+  // Open the record you own (Release Details), to scrobble or manage it
+  const navigateToAlbum = (item: CollectionItem) =>
+    openRecord({
+      id: item.release.id,
+      artist: item.release.artist,
+      title: item.release.title,
+      owned: true,
+    });
 
   // Load existing track mappings on mount
   useEffect(() => {
@@ -482,9 +484,9 @@ const ForgottenFavoritesTab: React.FC<ForgottenFavoritesTabProps> = ({
                         variant='success'
                         size='small'
                         onClick={() => navigateToAlbum(collectionItem)}
-                        aria-label={`Go to ${track.album} in your collection`}
+                        aria-label={`Open your record of ${track.album}`}
                       >
-                        Go to Album
+                        Open record
                       </Button>
                     )}
                   </div>

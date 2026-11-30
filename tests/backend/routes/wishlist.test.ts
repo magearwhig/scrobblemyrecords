@@ -5,12 +5,14 @@ import request from 'supertest';
 
 import createWishlistRouter from '../../../src/backend/routes/wishlist';
 import { AuthService } from '../../../src/backend/services/authService';
+import { MonitoredMoveError } from '../../../src/backend/services/monitoredMoveError';
 import {
   WishlistPriceAlertError,
   WishlistPriceService,
 } from '../../../src/backend/services/wishlistPriceService';
 import { WishlistService } from '../../../src/backend/services/wishlistService';
 import { FileStorage } from '../../../src/backend/utils/fileStorage';
+import { WishlistNewRelease } from '../../../src/shared/types';
 
 // Mock dependencies
 jest.mock('../../../src/backend/services/authService');
@@ -139,7 +141,7 @@ describe('Wishlist Routes', () => {
       }));
 
     // Local want list mocks
-    mockWishlistService.getLocalWantList = jest.fn().mockResolvedValue([
+    mockWishlistService.getMonitoredAlbums = jest.fn().mockResolvedValue([
       {
         id: 'test-id-1',
         artist: 'Local Artist',
@@ -569,7 +571,7 @@ describe('Wishlist Routes', () => {
 
     it('should handle errors gracefully', async () => {
       // Arrange
-      mockWishlistService.getLocalWantList.mockRejectedValue(
+      mockWishlistService.getMonitoredAlbums.mockRejectedValue(
         new Error('Local want list error')
       );
 
@@ -847,6 +849,145 @@ describe('Wishlist Routes', () => {
 
       // Assert
       expect(response.status).toBe(500);
+      expect(response.body.success).toBe(false);
+    });
+  });
+
+  describe('the first vinyl of a Monitoring album', () => {
+    const alert = (
+      id: string,
+      detectedAt: number,
+      firstVinyl = false
+    ): WishlistNewRelease => ({
+      id,
+      masterId: 1,
+      releaseId: Number(id.split('-')[1]),
+      title: 'Exhibit A',
+      artist: 'The Features',
+      year: 2026,
+      country: 'US',
+      format: ['LP'],
+      label: 'YK Records',
+      source: 'local_want' as const,
+      sourceItemId: 'x',
+      detectedAt,
+      notified: false,
+      dismissed: false,
+      discogsUrl: 'https://www.discogs.com/release/2',
+      ...(firstVinyl ? { firstVinyl } : {}),
+    });
+
+    it('GET /new-releases lists it first, ahead of newer alerts', async () => {
+      mockWishlistService.getNewReleases.mockResolvedValue({
+        schemaVersion: 1,
+        lastCheck: 1,
+        releases: [
+          alert('1-1', 100, true),
+          alert('1-2', 300),
+          alert('1-3', 200),
+        ],
+      });
+
+      const response = await request(app).get('/api/v1/wishlist/new-releases');
+
+      expect(
+        response.body.data.releases.map((r: { id: string }) => r.id)
+      ).toEqual(['1-1', '1-2', '1-3']);
+    });
+
+    it('POST /vinyl-arrivals/check hands over the ones not yet seen', async () => {
+      mockWishlistService.checkVinylArrivals = jest
+        .fn()
+        .mockResolvedValue([alert('1-1', 100, true)]);
+
+      const response = await request(app).post(
+        '/api/v1/wishlist/vinyl-arrivals/check'
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.map((r: { id: string }) => r.id)).toEqual([
+        '1-1',
+      ]);
+    });
+
+    it('POST /vinyl-arrivals/seen marks them seen', async () => {
+      mockWishlistService.markNewReleasesAsNotified = jest
+        .fn()
+        .mockResolvedValue(undefined);
+
+      const response = await request(app)
+        .post('/api/v1/wishlist/vinyl-arrivals/seen')
+        .send({ ids: ['1-1', '1-2'] });
+
+      expect(response.status).toBe(200);
+      expect(
+        mockWishlistService.markNewReleasesAsNotified
+      ).toHaveBeenCalledWith(['1-1', '1-2']);
+    });
+
+    it('POST /vinyl-arrivals/seen needs a list of ids', async () => {
+      mockWishlistService.markNewReleasesAsNotified = jest.fn();
+
+      const response = await request(app)
+        .post('/api/v1/wishlist/vinyl-arrivals/seen')
+        .send({ ids: [1] });
+
+      expect(response.status).toBe(400);
+      expect(
+        mockWishlistService.markNewReleasesAsNotified
+      ).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /api/v1/wishlist/local/:id/move-to-discogs', () => {
+    it('moves the album to the Discogs wishlist', async () => {
+      mockWishlistService.moveMonitoredToDiscogs = jest
+        .fn()
+        .mockResolvedValue({ releaseId: 3, alreadyOnWishlist: false });
+
+      const response = await request(app).post(
+        '/api/v1/wishlist/local/abc/move-to-discogs'
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toEqual({
+        releaseId: 3,
+        alreadyOnWishlist: false,
+      });
+      expect(mockWishlistService.moveMonitoredToDiscogs).toHaveBeenCalledWith(
+        'abc'
+      );
+    });
+
+    it.each([
+      [404, 'not_monitored'],
+      [409, 'no_vinyl'],
+    ] as const)(
+      'answers %i when the album cannot be moved (%s)',
+      async (status, reason) => {
+        mockWishlistService.moveMonitoredToDiscogs = jest
+          .fn()
+          .mockRejectedValue(new MonitoredMoveError('cannot move', reason));
+
+        const response = await request(app).post(
+          '/api/v1/wishlist/local/abc/move-to-discogs'
+        );
+
+        expect(response.status).toBe(status);
+        expect(response.body).toEqual({ success: false, error: 'cannot move' });
+      }
+    );
+
+    it('answers 502 when Discogs fails', async () => {
+      mockWishlistService.moveMonitoredToDiscogs = jest
+        .fn()
+        .mockRejectedValue(new Error('429'));
+
+      const response = await request(app).post(
+        '/api/v1/wishlist/local/abc/move-to-discogs'
+      );
+
+      expect(response.status).toBe(502);
       expect(response.body.success).toBe(false);
     });
   });

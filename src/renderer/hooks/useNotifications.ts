@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 import { AppNotification, NotificationStore } from '../../shared/types';
 import { createLogger } from '../utils/logger';
@@ -8,57 +8,86 @@ const logger = createLogger('useNotifications');
 const STORAGE_KEY = 'recordscrobbles.notifications';
 const MAX_NOTIFICATIONS = 50;
 
+// One list for the whole app: the bell and every page that adds to it share
+// it, so a notification shows the moment it's added, and marking one read in
+// the bell can't drop one a page added since
+let current: AppNotification[] | null = null;
+const listeners = new Set<() => void>();
+
+function load(): AppNotification[] {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return [];
+    const data = JSON.parse(stored);
+
+    // Handle missing schemaVersion (legacy data) - stamp without modifying data
+    if (typeof data.schemaVersion !== 'number') {
+      data.schemaVersion = 1;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    // Future: Add client-side migrations here
+    if (data.schemaVersion === 1 && Array.isArray(data.notifications)) {
+      return data.notifications;
+    }
+  } catch (error) {
+    logger.error('Failed to load notifications', error);
+  }
+  return [];
+}
+
+function getSnapshot(): AppNotification[] {
+  if (current === null) current = load();
+  return current;
+}
+
+function emit(): void {
+  for (const listener of listeners) listener();
+}
+
+function update(change: (list: AppNotification[]) => AppNotification[]): void {
+  current = change(getSnapshot());
+  try {
+    const data: NotificationStore = {
+      schemaVersion: 1,
+      notifications: current,
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (error) {
+    logger.error('Failed to save notifications', error);
+  }
+  emit();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Forget the loaded list, so the next read loads it again (tests) */
+export function resetNotificationStore(): void {
+  current = null;
+  emit();
+}
+
 /**
  * Hook for managing application notifications.
- * Notifications are stored in localStorage for persistence.
+ * Notifications are stored in localStorage for persistence, and shared by
+ * every component (and followed across browser tabs).
  */
 export function useNotifications() {
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const notifications = useSyncExternalStore(subscribe, getSnapshot);
 
-  // Load notifications from localStorage
+  // Another browser tab changed the list
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const data = JSON.parse(stored);
-
-        // Handle missing schemaVersion (legacy data) - stamp without modifying data
-        if (typeof data.schemaVersion !== 'number') {
-          data.schemaVersion = 1;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-        }
-
-        // Future: Add client-side migrations here
-        // if (data.schemaVersion < CURRENT_VERSION) {
-        //   data = migrateNotifications(data);
-        //   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-        // }
-
-        if (data.schemaVersion === 1 && Array.isArray(data.notifications)) {
-          setNotifications(data.notifications);
-        }
-      }
-    } catch (error) {
-      logger.error('Failed to load notifications', error);
-    }
-    setIsLoaded(true);
+    const onStorage = (event: { key: string | null }) => {
+      if (event.key !== STORAGE_KEY && event.key !== null) return;
+      current = load();
+      emit();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
-
-  // Save notifications to localStorage whenever they change
-  useEffect(() => {
-    if (!isLoaded) return;
-
-    try {
-      const data: NotificationStore = {
-        schemaVersion: 1,
-        notifications,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch (error) {
-      logger.error('Failed to save notifications', error);
-    }
-  }, [notifications, isLoaded]);
 
   /**
    * Add a new notification
@@ -67,6 +96,12 @@ export function useNotifications() {
     (
       notification: Omit<AppNotification, 'id' | 'timestamp' | 'read'>
     ): string => {
+      const already =
+        notification.key !== undefined
+          ? getSnapshot().find(n => n.key === notification.key)
+          : undefined;
+      if (already) return already.id;
+
       const id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       const newNotification: AppNotification = {
         ...notification,
@@ -74,14 +109,8 @@ export function useNotifications() {
         timestamp: Date.now(),
         read: false,
       };
-
-      setNotifications(prev => {
-        // Add new notification at the beginning
-        const updated = [newNotification, ...prev];
-        // Keep only the most recent MAX_NOTIFICATIONS
-        return updated.slice(0, MAX_NOTIFICATIONS);
-      });
-
+      // Newest first, keeping only the most recent MAX_NOTIFICATIONS
+      update(list => [newNotification, ...list].slice(0, MAX_NOTIFICATIONS));
       return id;
     },
     []
@@ -91,30 +120,28 @@ export function useNotifications() {
    * Mark a notification as read
    */
   const markAsRead = useCallback((id: string) => {
-    setNotifications(prev =>
-      prev.map(n => (n.id === id ? { ...n, read: true } : n))
-    );
+    update(list => list.map(n => (n.id === id ? { ...n, read: true } : n)));
   }, []);
 
   /**
    * Mark all notifications as read
    */
   const markAllAsRead = useCallback(() => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    update(list => list.map(n => ({ ...n, read: true })));
   }, []);
 
   /**
    * Remove a notification
    */
   const removeNotification = useCallback((id: string) => {
-    setNotifications(prev => prev.filter(n => n.id !== id));
+    update(list => list.filter(n => n.id !== id));
   }, []);
 
   /**
    * Clear all notifications
    */
   const clearAll = useCallback(() => {
-    setNotifications([]);
+    update(() => []);
   }, []);
 
   /**
@@ -130,7 +157,7 @@ export function useNotifications() {
     markAllAsRead,
     removeNotification,
     clearAll,
-    isLoaded,
+    isLoaded: true,
   };
 }
 

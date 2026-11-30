@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7511%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7680%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -262,7 +262,7 @@ Your personalized dashboard showing key metrics and insights at a glance:
 - One-click navigation to relevant pages
 
 **Recent Activity:**
-- Last 5 albums you played (album-focused view)
+- Albums you played lately: a row opens the album page, and the record button on ones you own opens your record
 - Monthly top 5 artists and albums
 - On This Day: what you were listening to on this date in previous years
 - Calendar heatmap of listening activity
@@ -292,7 +292,7 @@ Insights into your vinyl collection powered by Discogs data -- no Last.fm sync r
 
 - **Collection Summary**: Total records, artists, labels, average release year, and rating stats
 - **Format Breakdown**: Donut chart and detailed list showing LP, 7", 12", CD, cassette, and other format distribution with example releases
-- **Label Distribution**: Horizontal bar chart and ranked list of your most-collected labels with variant name grouping
+- **Label Distribution**: Horizontal bar chart and ranked list of your most-collected labels with variant name grouping. A label's bar or name, on this chart or the Overview's Top Labels, opens its label page
 - **Decade Histogram**: Bar chart showing which musical eras dominate your shelves, with year-level drill-down
 - **Growth Timeline**: Area chart tracking collection size over time with monthly or yearly granularity
 - **Collection Value Estimation**: Progressive marketplace scan fetches median (VG+), low, and high prices for every release. Includes most/least valuable items, value by decade, and value by format
@@ -311,6 +311,18 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 - First/last played dates
 - External links to Last.fm and Spotify
 
+**Album Page:**
+- Plays across every version of the album, listening arc, most played tracks (merge tracks by hand) and the mappings that shape it
+- The album's label under the artist, linked to the label page: your records' labels for an album you own, the looked-up label otherwise
+- **Your records**: every pressing you own of the album (year, format, label), each with **Scrobble this record** to open its Release Details; plays belong to the album, never to one copy. The header button scrobbles your only record, or with several, **Choose a record** takes you to the list
+- Opens for a record you own but never played
+
+**Album and record links:**
+- An album's name opens the album page everywhere; scrobble and manage actions (Owned badges, record buttons, collection cards, crates, suggestions, Dusty Corners) open your record
+- The album and the record are in the URL (`#album?artist=…&album=…`, `#release-details?id=…`), so reloads, new tabs (Cmd/Ctrl-click an album name) and bookmarks open the same page
+- Back buttons name the page you came from and return to it exactly (e.g. the album or the crate you opened a record from)
+- A record opened from its URL still gets its crate and discard controls: the server says whether that exact release is in your collection
+
 **Track Detail Page:**
 - Play trend chart with period selector
 - Total play count with first/last played dates
@@ -319,7 +331,7 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 - External links to Last.fm and Spotify
 
 **Label Detail Page:**
-- Click a label name on Release Details, album cards, Collection Analytics' label list or the Stats page's Top Labels
+- Click a label name on Release Details, the album page, album cards, Collection Analytics (its label charts and list) or the Stats page's Top Labels
 - Listening on that label: plays this week, month, year and all-time, play trend, top artists, top albums and top tracks
 - "On the shelf, never played" lists owned records on the label with no plays
 - Discogs' disambiguation numbers ("Dirty Looks (4)") are dropped, so they group with the plain name
@@ -482,7 +494,8 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 **Filtering & Sorting:**
 - **Search**: Filter by artist or album (partial, case-insensitive); works with every tab except New Releases
 - **Tabs**: All Items, Has Vinyl, CD Only, Affordable, Price Alerts, Monitoring, Priority, New Releases
-- **Sort Options**: Date Added, Price, Artist, Album, Scrobbles (Most Played), Priority
+- **Sort Options**: Date Added, Price, Artist, Album, Scrobbles (Most Played), Priority, Record Store Order
+- **Record Store Order**: the same filing as the Pocket List PDF (people by surname, "The" ignored, numbers spelled out, albums oldest first, Various Artists and Soundtracks at the end), so the page reads like the bins when you open it in a shop. Artists whose filing data hasn't been fetched yet file by their own name
 - **Include Monitored Toggle**: Merge locally monitored albums into main wishlist view
 - **Affordable Filter**: Show items under your price threshold
 
@@ -506,8 +519,9 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 
 **Local Monitored List:**
 - Add albums from Discovery page to monitor for vinyl availability
-- Check for vinyl availability on demand
-- Notifications when vinyl becomes available
+- Check for vinyl availability on demand; a card also shows vinyl as soon as the app sees a vinyl pressing of the album any other way (a new-release check, a seller scan)
+- **First vinyl**: when an album whose card said CD only gets a vinyl pressing, it goes to the notification bell ("Exhibit A is out on vinyl", linking to New Releases), however the pressing was found and even with new-release tracking off. The app asks the server when it opens, every 15 minutes and after a check; each album is announced once (Settings → Wishlist → Vinyl Notifications turns it off)
+- **Add to Discogs wishlist** on a card with vinyl adds the album's newest vinyl pressing to your Discogs wantlist (or notes it's already there) and stops monitoring it; the wishlist then tracks its prices and pressings
 - Independent from Discogs wantlist (monitor anything)
 
 **Settings (Settings → Wishlist):**
@@ -530,7 +544,7 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 - **Check All Now** fetches the newest pressings of every wishlist and want-list record in one pass, even ones checked this week; the same Discogs pressings card shows what is stored
 - Filter by source: Discogs Wishlist, Local Want List, or Vinyl Watch List
 - Filter by detection timeframe: 7 days, 30 days, or 90 days
-- Dismiss individual releases or bulk dismiss all
+- Dismiss individual releases or bulk dismiss all. The first vinyl of a monitored album is marked **First vinyl**, listed first, and left by Dismiss All until you dismiss it on its own
 - Quick links to Discogs marketplace listings
 
 #### 🏪 Local Sellers
@@ -858,6 +872,9 @@ View detailed listening history for any album:
 - The album page shows totals across all versions, with a **Merged Versions** card to unmerge
 - Mappings stay one hop deep: chains are flattened, and merging back reverses an earlier merge
 - **Suggested Album Merges** (Settings → Mappings) lists albums that look like versions of each other (spelling, punctuation, "Deluxe"/"Remastered" tags, artist aliases) with their play counts; merge or dismiss each one
+
+**Artist Spellings:**
+- Artist names that differ only by punctuation, accents or spacing ("Bobby Bare, Jr." / "Bobby Bare Jr", "St. Vincent" / "St Vincent", "P.J. Harvey" / "PJ Harvey", "Rodríguez" / "Rodriguez", "Songs: Ohia" / "Songs:Ohia"), or by "&" and "and" ("Peter Bjorn & John" / "Peter Bjorn and John"), count as one artist everywhere, with no mapping needed; a new spelling joins its artist as soon as it's scrobbled. Names that differ by more stay apart: a missing space ("Xiu Xiu" / "XiuXiu"), "/" ("Pas/Cal"), "&" versus "," between artists, and names with no letters ("+/-")
 
 **Track Spellings and Merging:**
 - Within one album, track names that differ only by featured-artist credits ("feat. T-Pain" / "(with T-Pain)"), punctuation and spacing ("vs" / "vs.", "Woman(Intro)" / "Woman (Intro)"), "&" / "and", accents or "[Explicit]"-style tags count as one track, named by the most-played spelling

@@ -67,6 +67,7 @@ import {
   LastFmTopTrack,
   LocalWantItem,
   MarketplaceStats,
+  MonitoredMoveResult,
   MissingAlbum,
   MissingArtist,
   MonitoredLabel,
@@ -348,6 +349,14 @@ class ApiService {
   async getReleaseDetails(releaseId: number): Promise<DiscogsRelease> {
     const response = await this.api.get(`/collection/release/${releaseId}`);
     return response.data.data;
+  }
+
+  /** Whether this exact release is in the collection */
+  async isReleaseOwned(releaseId: number): Promise<boolean> {
+    const response = await this.api.get(
+      `/collection/release/${releaseId}/owned`
+    );
+    return response.data.data.owned === true;
   }
 
   async getCacheProgress(username: string): Promise<DiscogsCollectionProgress> {
@@ -1680,6 +1689,28 @@ class ApiService {
     return response.data.data;
   }
 
+  /**
+   * Add a Monitoring album's newest vinyl pressing to the Discogs wishlist
+   * (unless it's already there) and stop monitoring it
+   */
+  async moveMonitoredToDiscogs(id: string): Promise<MonitoredMoveResult> {
+    const response = await this.api.post(
+      `/wishlist/local/${encodeURIComponent(id)}/move-to-discogs`
+    );
+    return response.data.data;
+  }
+
+  /** First vinyl of Monitoring albums not yet shown in the bell */
+  async checkVinylArrivals(): Promise<WishlistNewRelease[]> {
+    const response = await this.api.post('/wishlist/vinyl-arrivals/check');
+    return response.data.data;
+  }
+
+  /** The bell shows these now */
+  async markVinylArrivalsSeen(ids: string[]): Promise<void> {
+    await this.api.post('/wishlist/vinyl-arrivals/seen', { ids });
+  }
+
   // ============================================
   // Feature 5.5: New Release Tracking methods
   // ============================================
@@ -2427,6 +2458,15 @@ class ApiService {
   async getExportMeta(): Promise<ExportSnapshotMeta> {
     const response = await this.api.get('/export/meta');
     return response.data.data;
+  }
+
+  /**
+   * Every want's rowId ("discogs-want:<WishlistItem.id>",
+   * "local-want:<LocalWantItem.id>") in the Pocket List's record store order
+   */
+  async getWishlistStoreOrder(): Promise<string[]> {
+    const response = await this.api.get('/export/pocket-list/wishlist-order');
+    return response.data.data.order;
   }
 
   /**

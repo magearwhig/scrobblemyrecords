@@ -27,7 +27,7 @@ import {
   localIsoDate,
   renderPocketListHtml,
 } from './pocketListHtml';
-import { buildPocketListModel } from './pocketListModel';
+import { buildPocketListModel, wishlistFilingOrder } from './pocketListModel';
 import {
   PdfRenderError,
   PocketListPdfRenderer,
@@ -232,6 +232,21 @@ export class PocketListService {
       throw new PocketListError(POCKET_LIST_MESSAGES.empty, 422);
     }
     return renderPocketListHtml(model, this.loadFonts());
+  }
+
+  /**
+   * rowIds of every want, Discogs and monitored, in the order the Pocket
+   * List files them (the Wishlist page's record store sort). Reads only the
+   * wishlist and the filing caches; no PDF, so it never takes the export lock.
+   */
+  async wishlistOrder(): Promise<string[]> {
+    const [rows, filing] = await Promise.all([
+      this.dataSource.getWishlistRows({
+        sources: ['discogs-want', 'local-want'],
+      }),
+      this.readFiling(),
+    ]);
+    return wishlistFilingOrder(rows, filing);
   }
 
   /** A filing read failure only costs the record-store order, never the export */
