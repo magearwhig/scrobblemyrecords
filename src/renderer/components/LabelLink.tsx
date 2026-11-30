@@ -6,6 +6,17 @@ import {
 } from '../../shared/utils/labels';
 import { ROUTES, navigate } from '../routes';
 
+/**
+ * Open a label's page, with the current page as `?from=` for the back link.
+ * Placeholder labels ("Not On Label") have no page, so nothing happens.
+ */
+export function openLabel(label: string): void {
+  if (isPlaceholderLabel(label)) return;
+  const currentPage = window.location.hash.replace('#', '').split('?')[0];
+  localStorage.setItem('selectedLabel', label);
+  navigate(ROUTES.LABEL_DETAIL, { from: currentPage });
+}
+
 interface LabelLinkProps {
   label: string;
   className?: string;
@@ -18,11 +29,7 @@ interface LabelLinkProps {
  * Label") have no page and render as plain text.
  */
 const LabelLink: React.FC<LabelLinkProps> = ({ label, className = '' }) => {
-  const open = useCallback(() => {
-    const currentPage = window.location.hash.replace('#', '').split('?')[0];
-    localStorage.setItem('selectedLabel', label);
-    navigate(ROUTES.LABEL_DETAIL, { from: currentPage });
-  }, [label]);
+  const open = useCallback(() => openLabel(label), [label]);
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {

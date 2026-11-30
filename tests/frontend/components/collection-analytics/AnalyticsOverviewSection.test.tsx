@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import '@testing-library/jest-dom';
 
@@ -18,13 +19,42 @@ jest.mock('recharts', () => ({
   BarChart: ({ children }: { children: React.ReactNode }) => (
     <div data-testid='bar-chart'>{children}</div>
   ),
-  Bar: () => null,
+  // Only the Top Labels bars take a click; they're drawn for 'Blue Note'
+  Bar: ({
+    onClick,
+  }: {
+    onClick?: (entry: { name: string; payload: { name: string } }) => void;
+  }) =>
+    onClick ? (
+      <button
+        onClick={() =>
+          onClick({ name: 'Blue Note', payload: { name: 'Blue Note' } })
+        }
+      >
+        bar Blue Note
+      </button>
+    ) : null,
   AreaChart: ({ children }: { children: React.ReactNode }) => (
     <div data-testid='area-chart'>{children}</div>
   ),
   Area: () => null,
   XAxis: () => null,
-  YAxis: () => null,
+  YAxis: ({ tick }: { tick?: unknown }) =>
+    React.isValidElement(tick) ? (
+      <svg data-testid='label-axis'>
+        {React.cloneElement(
+          tick as React.ReactElement<Record<string, unknown>>,
+          {
+            x: 0,
+            y: 0,
+            payload: { value: 'Blue Note' },
+          }
+        )}
+      </svg>
+    ) : null,
+  Text: ({ children }: { children?: React.ReactNode }) => (
+    <text>{children}</text>
+  ),
   CartesianGrid: () => null,
   Tooltip: () => null,
 }));
@@ -173,6 +203,61 @@ describe('AnalyticsOverviewSection', () => {
     expect(screen.getByText('Top Labels')).toBeInTheDocument();
     // Mocked BarChart should render
     expect(screen.getAllByTestId('bar-chart').length).toBeGreaterThanOrEqual(1);
+  });
+
+  describe('Top Labels opens the label page', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      window.location.hash = '#collection-analytics';
+    });
+
+    afterEach(() => {
+      window.location.hash = '';
+    });
+
+    it("from a label's bar", async () => {
+      render(<AnalyticsOverviewSection overview={createMockOverview()} />);
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'bar Blue Note' })
+      );
+
+      expect(localStorage.setItem).toHaveBeenCalledWith(
+        'selectedLabel',
+        'Blue Note'
+      );
+      expect(window.location.hash).toBe('#label?from=collection-analytics');
+    });
+
+    it("from a label's name with the keyboard", async () => {
+      render(<AnalyticsOverviewSection overview={createMockOverview()} />);
+
+      const name = screen.getByRole('link', {
+        name: 'View label details for Blue Note',
+      });
+      name.focus();
+      await userEvent.keyboard('{Enter}');
+
+      expect(localStorage.setItem).toHaveBeenCalledWith(
+        'selectedLabel',
+        'Blue Note'
+      );
+      expect(window.location.hash).toBe('#label?from=collection-analytics');
+    });
+
+    it("from a label's name", async () => {
+      render(<AnalyticsOverviewSection overview={createMockOverview()} />);
+
+      await userEvent.click(
+        within(screen.getByTestId('label-axis')).getByText('Blue Note')
+      );
+
+      expect(localStorage.setItem).toHaveBeenCalledWith(
+        'selectedLabel',
+        'Blue Note'
+      );
+      expect(window.location.hash).toBe('#label?from=collection-analytics');
+    });
   });
 
   it('renders the Decade Distribution chart section', () => {

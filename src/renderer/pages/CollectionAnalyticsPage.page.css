@@ -409,3 +409,20 @@
 .analytics-roi {
   margin-top: var(--space-6);
 }
+
+/* Label charts: a label's bar and name open its page */
+.analytics-chart-label-link,
+.analytics-chart-label-bar .recharts-bar-rectangle {
+  cursor: pointer;
+}
+
+.analytics-chart-label-link:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.analytics-chart-label-link:hover text,
+.analytics-chart-label-link:focus-visible text {
+  fill: var(--accent-hover);
+  text-decoration: underline;
+}

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7671%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7680%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -292,7 +292,7 @@ Insights into your vinyl collection powered by Discogs data -- no Last.fm sync r
 
 - **Collection Summary**: Total records, artists, labels, average release year, and rating stats
 - **Format Breakdown**: Donut chart and detailed list showing LP, 7", 12", CD, cassette, and other format distribution with example releases
-- **Label Distribution**: Horizontal bar chart and ranked list of your most-collected labels with variant name grouping
+- **Label Distribution**: Horizontal bar chart and ranked list of your most-collected labels with variant name grouping. A label's bar or name, on this chart or the Overview's Top Labels, opens its label page
 - **Decade Histogram**: Bar chart showing which musical eras dominate your shelves, with year-level drill-down
 - **Growth Timeline**: Area chart tracking collection size over time with monthly or yearly granularity
 - **Collection Value Estimation**: Progressive marketplace scan fetches median (VG+), low, and high prices for every release. Includes most/least valuable items, value by decade, and value by format
@@ -313,6 +313,7 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 
 **Album Page:**
 - Plays across every version of the album, listening arc, most played tracks (merge tracks by hand) and the mappings that shape it
+- The album's label under the artist, linked to the label page: your records' labels for an album you own, the looked-up label otherwise
 - **Your records**: every pressing you own of the album (year, format, label), each with **Scrobble this record** to open its Release Details; plays belong to the album, never to one copy. The header button scrobbles your only record, or with several, **Choose a record** takes you to the list
 - Opens for a record you own but never played
 
@@ -330,7 +331,7 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 - External links to Last.fm and Spotify
 
 **Label Detail Page:**
-- Click a label name on Release Details, album cards, Collection Analytics' label list or the Stats page's Top Labels
+- Click a label name on Release Details, the album page, album cards, Collection Analytics (its label charts and list) or the Stats page's Top Labels
 - Listening on that label: plays this week, month, year and all-time, play trend, top artists, top albums and top tracks
 - "On the shelf, never played" lists owned records on the label with no plays
 - Discogs' disambiguation numbers ("Dirty Looks (4)") are dropped, so they group with the plain name

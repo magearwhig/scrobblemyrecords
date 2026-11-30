@@ -12,6 +12,8 @@ import {
 import { LabelDistribution } from '../../../shared/types';
 import LabelLink from '../LabelLink';
 
+import LabelChartTick, { openLabelFromBar } from './LabelChartTick';
+
 interface LabelDetailSectionProps {
   labels: LabelDistribution;
 }
@@ -49,6 +51,8 @@ const LabelDetailSection: React.FC<LabelDetailSectionProps> = ({ labels }) => {
       <h3>Label Distribution</h3>
       <p className='analytics-sr-only'>{srText}</p>
 
+      {/* The chart's bars and names open a label's page by mouse or touch;
+          keyboard and screen reader users have the same links in the list */}
       <div
         className='analytics-chart-card'
         role='img'
@@ -78,7 +82,7 @@ const LabelDetailSection: React.FC<LabelDetailSectionProps> = ({ labels }) => {
               fontSize={11}
               tickLine={false}
               axisLine={false}
-              tick={{ width: 130 }}
+              tick={<LabelChartTick width={130} focusable={false} />}
             />
             <Tooltip
               contentStyle={TOOLTIP_STYLE}
@@ -98,7 +102,12 @@ const LabelDetailSection: React.FC<LabelDetailSectionProps> = ({ labels }) => {
                 return [lines.join('\n'), 'Count'];
               }}
             />
-            <Bar dataKey='count' radius={[0, 4, 4, 0]}>
+            <Bar
+              dataKey='count'
+              radius={[0, 4, 4, 0]}
+              className='analytics-chart-label-bar'
+              onClick={openLabelFromBar}
+            >
               {topLabels.map((_entry, index) => (
                 <Cell
                   key={`label-cell-${index}`}

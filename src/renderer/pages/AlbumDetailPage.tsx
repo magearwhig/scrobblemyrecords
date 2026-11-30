@@ -13,6 +13,7 @@ import { AlbumDetailRecord, AlbumDetailResponse } from '../../shared/types';
 import AlbumLabelLine from '../components/AlbumLabelLine';
 import ArtistLink from '../components/ArtistLink';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
+import OwnedAlbumLabelLine from '../components/OwnedAlbumLabelLine';
 import { AlbumListeningArc } from '../components/stats/AlbumListeningArc';
 import AlbumTracksSection from '../components/stats/AlbumTracksSection';
 import { Button, IconButton } from '../components/ui/Button';
@@ -440,6 +441,11 @@ const AlbumDetailPage: React.FC = () => {
               them to the album key the label pages use */}
           {!data.inCollection && albumInfo && (
             <AlbumLabelLine artist={albumInfo.artist} album={albumInfo.album} />
+          )}
+          {data.inCollection && (
+            <OwnedAlbumLabelLine
+              recordLabels={data.records.map(record => record.label)}
+            />
           )}
           <p className='detail-page-meta'>
             {data.playCount.toLocaleString()}{' '}

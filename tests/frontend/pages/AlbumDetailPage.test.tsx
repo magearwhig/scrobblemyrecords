@@ -446,6 +446,64 @@ describe('AlbumDetailPage', () => {
     );
   });
 
+  it("an owned album shows its records' labels, each once, as links", async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        inCollection: true,
+        collectionReleaseId: 1,
+        collectionArtist: 'Radiohead',
+        collectionAlbum: 'Kid A',
+        records: [
+          record(1, { label: ['XL Recordings', 'Capitol'] }),
+          record(2, { label: ['XL Recordings (2)', 'Not On Label'] }),
+        ],
+      },
+    });
+    window.location.hash = '#album';
+    render(<AlbumDetailPage />);
+
+    const xl = await screen.findByRole('link', {
+      name: 'View label details for XL Recordings',
+    });
+    expect(
+      screen.getAllByRole('link', { name: /^View label details for/ })
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole('link', { name: 'View label details for Capitol' })
+    ).toBeInTheDocument();
+    // The looked-up label line is for albums you don't own
+    expect(screen.queryByTestId('album-label-line')).not.toBeInTheDocument();
+
+    await userEvent.click(xl);
+    expect(localStorage.setItem).toHaveBeenCalledWith(
+      'selectedLabel',
+      'XL Recordings'
+    );
+    expect(window.location.hash).toBe('#label?from=album');
+  });
+
+  it('an owned album with no real label shows no label line', async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        inCollection: true,
+        collectionReleaseId: 1,
+        collectionArtist: 'Radiohead',
+        collectionAlbum: 'Kid A',
+        records: [record(1, { label: ['Not On Label'] })],
+      },
+    });
+    render(<AlbumDetailPage />);
+
+    await screen.findByRole('region', { name: 'Your record' });
+    expect(
+      screen.queryByRole('link', { name: /^View label details for/ })
+    ).not.toBeInTheDocument();
+  });
+
   it('lists every record you own, each opening its own Release Details', async () => {
     mockStatsApi.getAlbumDetail.mockResolvedValue({
       success: true,
