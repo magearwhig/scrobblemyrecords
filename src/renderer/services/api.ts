@@ -53,6 +53,7 @@ import {
   RecordStoreFilingJobStatus,
   RecordStoreFilingStatus,
   ExclusionSuggestion,
+  ForgottenArtist,
   ForgottenTrack,
   HiddenAlbum,
   HiddenArtist,
@@ -1227,6 +1228,28 @@ class ApiService {
       params: { dormantDays, minPlays, limit },
     });
     return { tracks: response.data.data, meta: response.data.meta };
+  }
+
+  /**
+   * Artists played a lot with no scrobbles in the dormant period (Forgotten
+   * Favorites, Artists). Artists hidden in Discovery are left out.
+   */
+  async getForgottenArtists(
+    dormantDays: number = 365,
+    minPlays: number = 50
+  ): Promise<{
+    artists: ForgottenArtist[];
+    meta: {
+      dormantDays: number;
+      minPlays: number;
+      totalMatching: number;
+      hiddenCount: number;
+    };
+  }> {
+    const response = await this.api.get('/stats/forgotten-artists', {
+      params: { dormantDays, minPlays },
+    });
+    return { artists: response.data.data, meta: response.data.meta };
   }
 
   /**

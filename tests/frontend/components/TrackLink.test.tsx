@@ -75,6 +75,22 @@ describe('TrackLink', () => {
     );
   });
 
+  it("remembers the page's own address, so back returns to the same tab", async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#what-to-play?tab=forgotten&view=artists';
+    render(<TrackLink artist='Radiohead' track='Idioteque' />);
+
+    await user.click(screen.getByText('Idioteque'));
+
+    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect(window.location.hash.startsWith('#track?')).toBe(true);
+    expect(params.get('from')).toBe('what-to-play');
+    expect(params.get('returnTo')).toBe(
+      'what-to-play?tab=forgotten&view=artists'
+    );
+    window.location.hash = '';
+  });
+
   it('should embed current page as ?from= param in the URL on click', async () => {
     // Arrange
     const user = userEvent.setup();

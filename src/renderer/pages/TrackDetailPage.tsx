@@ -12,24 +12,11 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { ROUTES, navigate } from '../routes';
 import { statsApi } from '../services/statsApi';
 import { formatLocalDateOnly, formatRelativeTime } from '../utils/dateUtils';
+import { backLink } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
 import { playTrackOnSpotify } from '../utils/spotifyUtils';
 
 const logger = createLogger('TrackDetailPage');
-
-/** Page name mapping for back navigation label */
-const PAGE_NAMES: Record<string, string> = {
-  [ROUTES.ALBUM_DETAIL]: 'Album',
-  [ROUTES.HOME]: 'Dashboard',
-  [ROUTES.STATS]: 'Stats',
-  [ROUTES.HISTORY]: 'History',
-  [ROUTES.COLLECTION]: 'Collection',
-  [ROUTES.DISCOVERY]: 'Discovery',
-  [ROUTES.DISCARD_PILE]: 'Discard Pile',
-  [ROUTES.WHAT_TO_PLAY]: 'What to Play',
-  [ROUTES.WRAPPED]: 'Wrapped',
-  [ROUTES.ARTIST_DETAIL]: 'Artist',
-};
 
 /**
  * Strip Discogs disambiguation suffix like " (2)" from artist names
@@ -112,21 +99,13 @@ const TrackDetailPage: React.FC = () => {
     return () => controller.abort();
   }, [fetchTrackDetail]);
 
-  /** The page to navigate back to — derived from `?from=` URL param. */
-  const previousPage = useMemo(() => {
-    const hash = window.location.hash.replace('#', '');
-    const query = hash.includes('?') ? hash.split('?')[1] : '';
-    return new URLSearchParams(query).get('from') || ROUTES.STATS;
-  }, []);
-
-  const backLabel = useMemo(() => {
-    const pageName = PAGE_NAMES[previousPage] || 'Stats';
-    return `Back to ${pageName}`;
-  }, [previousPage]);
+  /** Where Back goes: the page (and its tab) the track was opened from */
+  const back = useMemo(() => backLink(ROUTES.STATS), []);
+  const backLabel = back.label;
 
   const handleBack = useCallback(() => {
-    navigate(previousPage);
-  }, [previousPage]);
+    navigate(back.target);
+  }, [back]);
 
   const handleSpotifyPlay = useCallback(() => {
     if (trackInfo) {

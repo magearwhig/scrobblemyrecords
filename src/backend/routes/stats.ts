@@ -16,6 +16,7 @@ import { getAlbumPlayCounts } from '../services/albumPlayCountService';
 import { AnalyticsService } from '../services/analyticsService';
 import { AuthService } from '../services/authService';
 import { GenreAnalysisService } from '../services/genreAnalysisService';
+import { HiddenItemService } from '../services/hiddenItemService';
 import { HistoryIndexMergeService } from '../services/historyIndexMergeService';
 import { ImageService } from '../services/imageService';
 import { MappingService } from '../services/mappingService';
@@ -43,7 +44,8 @@ export default function createStatsRouter(
   mappingService?: MappingService,
   historyIndexMergeService?: HistoryIndexMergeService,
   imageService?: ImageService,
-  genreAnalysisService?: GenreAnalysisService
+  genreAnalysisService?: GenreAnalysisService,
+  hiddenItemService?: Pick<HiddenItemService, 'getAllHiddenArtists'>
 ) {
   const router = express.Router();
   const logger = createLogger('StatsRoutes');
@@ -794,6 +796,56 @@ export default function createStatsRouter(
       });
     } catch (error) {
       logger.error('Error getting heavy rotation', error);
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  });
+
+  /**
+   * GET /api/v1/stats/forgotten-artists
+   * Artists played a lot with no scrobbles in the dormant period, most played
+   * first. Artists hidden in Discovery (podcasts and the like) are left out.
+   * Query params:
+   *   dormantDays: number (default: 365)
+   *   minPlays: number (default: 50) - Minimum all-time scrobbles
+   */
+  router.get('/forgotten-artists', async (req: Request, res: Response) => {
+    try {
+      const dormantDays = Math.max(
+        1,
+        parseInt(req.query.dormantDays as string) || 365
+      );
+      const minPlays = Math.max(
+        1,
+        parseInt(req.query.minPlays as string) || 50
+      );
+
+      const settings = await authService.getUserSettings();
+      const username = settings.discogs.username;
+      const hidden = hiddenItemService
+        ? (await hiddenItemService.getAllHiddenArtists()).map(a => a.artist)
+        : [];
+      const result = await statsService.getForgottenArtists(
+        dormantDays,
+        minPlays,
+        username ? await loadCollection(username) : [],
+        hidden
+      );
+
+      res.json({
+        success: true,
+        data: result.artists,
+        meta: {
+          dormantDays,
+          minPlays,
+          totalMatching: result.totalMatching,
+          hiddenCount: result.hiddenCount,
+        },
+      });
+    } catch (error) {
+      logger.error('Error getting forgotten artists', error);
       res.status(500).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

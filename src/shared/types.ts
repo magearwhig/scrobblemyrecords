@@ -367,6 +367,53 @@ export interface ForgottenTrack {
 }
 
 /**
+ * An artist played a lot who has no scrobbles in the dormant period
+ * (Forgotten Favorites, Artists view). Counted by play identity.
+ * Timestamps are Unix seconds; years are local calendar years.
+ */
+export interface ForgottenArtist {
+  artist: string;
+  allTimePlayCount: number;
+  /** Last scrobble: the history can't say when a record was last played */
+  lastPlayed: number;
+  firstPlayed: number;
+  daysSincePlay: number;
+  /** Days with at least one scrobble: a lasting favorite vs a brief binge */
+  listeningDays: number;
+  /** Calendar years with at least one scrobble */
+  yearsPlayed: number;
+  /**
+   * The year with the most scrobbles, the run of years around it with at
+   * least half as many, and the artist's rank among all artists that year
+   */
+  peak: { year: number; from: number; to: number; plays: number; rank: number };
+  /** The most-played album; carries the owned record when you own it */
+  topAlbum?: {
+    artist: string;
+    album: string;
+    plays: number;
+    collectionItem?: CollectionItem;
+  };
+  /** The most-played track; album null for plays with no album */
+  topTrack?: {
+    artist: string;
+    album: string | null;
+    track: string;
+    plays: number;
+  };
+  /** The record to pull: the most-played one you own, or any you own */
+  ownedAlbum?: {
+    artist: string;
+    album: string;
+    plays: number;
+    collectionItem: CollectionItem;
+  };
+  /** Records you own by the artist (play identity) */
+  ownedCount: number;
+  ownedCoverUrl?: string;
+}
+
+/**
  * Manual mapping from Last.fm album/artist names to Discogs collection items.
  * Used when automatic matching fails (e.g., different naming conventions).
  */

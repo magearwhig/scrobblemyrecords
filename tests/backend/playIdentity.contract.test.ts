@@ -217,6 +217,29 @@ describe('play identity contract', () => {
     expect(rows).toHaveLength(2);
   });
 
+  it('Forgotten Artists agrees: played this week, so not forgotten', async () => {
+    const { artists } = await stats.getForgottenArtists(90, 1, collection);
+
+    expect(artists.some(a => a.artist.toLowerCase() === 'the format')).toBe(
+      false
+    );
+  });
+
+  it('Forgotten Artists counts The Format like History, with its record', async () => {
+    const { artists } = await stats.getForgottenArtists(0, 1, collection);
+    const format = artists.find(a => a.artist.toLowerCase() === 'the format');
+
+    expect(format?.allTimePlayCount).toBe(8);
+    expect(format?.ownedCount).toBe(1);
+    expect(format?.topAlbum?.album.toLowerCase()).toBe('dog problems');
+    expect(format?.topAlbum?.plays).toBe(6);
+    expect(format?.ownedAlbum?.collectionItem.id).toBe(5403896);
+    // The misspelled artist's only play moved to The Format
+    expect(artists.some(a => a.artist.toLowerCase() === 'teh format')).toBe(
+      false
+    );
+  });
+
   it('Rankings agree', async () => {
     const result = await rankings.getRankingsOverTime('tracks', 10);
     const latest = result.snapshots[result.snapshots.length - 1].rankings;
@@ -390,6 +413,28 @@ describe('play identity contract: spellings of one artist', () => {
     const { tracks } = await stats.getForgottenFavorites(90, 1, 100);
 
     expect(tracks.filter(t => t.track === 'Mehan')).toEqual([]);
+  });
+
+  it('Forgotten Artists agrees: one artist, played yesterday', async () => {
+    expect((await stats.getForgottenArtists(90, 1)).artists).toEqual([]);
+
+    const { artists } = await stats.getForgottenArtists(0, 1);
+    expect(artists.map(a => [a.artist, a.allTimePlayCount])).toEqual([
+      ['Bobby Bare, Jr.', 22],
+    ]);
+  });
+
+  it('Forgotten Artists hides the artist under any spelling of it', async () => {
+    // Not a spelling in the history, but the same artist to play identity
+    const { artists, hiddenCount } = await stats.getForgottenArtists(
+      0,
+      1,
+      [],
+      ['Bobby Bare, Jr']
+    );
+
+    expect(artists).toEqual([]);
+    expect(hiddenCount).toBe(1);
   });
 
   it('the track page counts all 22 plays, whichever spelling it opens with', async () => {

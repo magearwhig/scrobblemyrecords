@@ -39,6 +39,8 @@ interface ForgottenFavoritesTabProps {
   formatDate: (timestamp: number) => string;
   openLink: (url: string) => void;
   api: ApiService;
+  /** The Tracks / Artists switch, shown beside the heading */
+  viewSwitch?: React.ReactNode;
 }
 
 const ForgottenFavoritesTab: React.FC<ForgottenFavoritesTabProps> = ({
@@ -56,6 +58,7 @@ const ForgottenFavoritesTab: React.FC<ForgottenFavoritesTabProps> = ({
   formatDate,
   openLink,
   api,
+  viewSwitch,
 }) => {
   const [copySuccess, setCopySuccess] = useState<string | null>(null);
   const [mappingModalOpen, setMappingModalOpen] = useState(false);
@@ -288,7 +291,10 @@ const ForgottenFavoritesTab: React.FC<ForgottenFavoritesTabProps> = ({
   return (
     <div className='discovery-section'>
       <div className='discovery-section-header'>
-        <h2>Forgotten Favorites</h2>
+        <div className='forgotten-header-title'>
+          <h2>Forgotten Favorites</h2>
+          {viewSwitch}
+        </div>
         <div className='discovery-controls'>
           <div className='discovery-filter'>
             <label htmlFor='dormant-days'>Dormant for:</label>

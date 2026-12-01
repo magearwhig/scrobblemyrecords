@@ -369,6 +369,14 @@ const specs: EndpointSpec[] = [
     expected: { tracks: ['track'], meta: { returned: 1 } },
   },
   {
+    name: 'getForgottenArtists',
+    verb: 'get',
+    url: '/stats/forgotten-artists',
+    reply: { success: true, data: ['artist'], meta: { hiddenCount: 2 } },
+    call: api => api.getForgottenArtists(365, 50),
+    expected: { artists: ['artist'], meta: { hiddenCount: 2 } },
+  },
+  {
     name: 'getDashboard',
     verb: 'get',
     url: '/stats/dashboard',

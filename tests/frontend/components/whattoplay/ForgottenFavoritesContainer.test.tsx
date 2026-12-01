@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 
 import '@testing-library/jest-dom';
@@ -30,9 +31,11 @@ jest.mock(
       forgottenTotalMatching: number;
       dormantDays: number;
       minPlays: number;
+      viewSwitch?: React.ReactNode;
     }) {
       return (
         <div data-testid='forgotten-favorites-tab'>
+          {props.viewSwitch}
           {props.forgottenLoading && <span>Loading...</span>}
           {props.forgottenError && <span>Error: {props.forgottenError}</span>}
           {!props.forgottenLoading && !props.forgottenError && (
@@ -47,6 +50,16 @@ jest.mock(
       );
     };
   }
+);
+
+jest.mock(
+  '../../../../src/renderer/components/whattoplay/ForgottenArtistsView',
+  () => ({
+    __esModule: true,
+    default: ({ viewSwitch }: { viewSwitch: React.ReactNode }) => (
+      <div data-testid='forgotten-artists-view'>{viewSwitch}</div>
+    ),
+  })
 );
 
 const mockTracks: ForgottenTrack[] = [
@@ -143,6 +156,56 @@ describe('ForgottenFavoritesContainer', () => {
 
     await waitFor(() => {
       expect(mockGetForgottenFavorites).toHaveBeenCalledWith(90, 10, 100);
+    });
+  });
+
+  describe('Tracks and Artists', () => {
+    beforeEach(() => {
+      mockGetForgottenFavorites.mockResolvedValue({
+        tracks: mockTracks,
+        meta: { totalMatching: 2 },
+      });
+      window.location.hash = '#what-to-play?tab=forgotten';
+    });
+
+    afterEach(() => {
+      window.location.hash = '';
+    });
+
+    it('opens on Tracks; Artists switches the view and puts it in the address', async () => {
+      render(<ForgottenFavoritesContainer />);
+      await screen.findByText('2 tracks');
+      expect(screen.getByRole('button', { name: 'Tracks' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Artists' }));
+
+      expect(screen.getByTestId('forgotten-artists-view')).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('forgotten-favorites-tab')
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Artists' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(window.location.hash).toBe(
+        '#what-to-play?tab=forgotten&view=artists'
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Tracks' }));
+      expect(window.location.hash).toBe('#what-to-play?tab=forgotten');
+      expect(screen.getByTestId('forgotten-favorites-tab')).toBeInTheDocument();
+    });
+
+    it('opens on Artists when the address says so, without loading tracks', async () => {
+      window.location.hash = '#what-to-play?tab=forgotten&view=artists';
+
+      render(<ForgottenFavoritesContainer />);
+
+      expect(screen.getByTestId('forgotten-artists-view')).toBeInTheDocument();
+      expect(mockGetForgottenFavorites).not.toHaveBeenCalled();
     });
   });
 });

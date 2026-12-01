@@ -689,4 +689,21 @@ describe('ArtistDetailPage', () => {
     // Assert
     expect(window.location.hash).toBe('#stats');
   });
+
+  it('goes back to the exact page it came from, tab and view included', async () => {
+    const user = userEvent.setup();
+    window.location.hash = `#artist?from=what-to-play&returnTo=${encodeURIComponent(
+      'what-to-play?tab=forgotten&view=artists'
+    )}`;
+    render(<ArtistDetailPage />);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Back to What to Play' })
+    );
+
+    expect(window.location.hash).toBe(
+      '#what-to-play?tab=forgotten&view=artists'
+    );
+    window.location.hash = '';
+  });
 });
