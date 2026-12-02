@@ -96,6 +96,54 @@ const hollow: DataQualityIssue = {
   plays: 8,
 };
 
+const afraid: DataQualityIssue = {
+  id: 'afraid',
+  kind: 'ownership',
+  group: 'ownership',
+  confidence: 'likely',
+  artist: 'Wavves',
+  candidates: [
+    {
+      id: 'record:7',
+      name: 'Afraid of Heights',
+      plays: 0,
+      spellings: [],
+      ownedTitle: 'Afraid of Heights',
+      canKeep: true,
+    },
+    {
+      id: 'wavves|afraid of heights - ep',
+      name: 'Afraid of Heights - Ep',
+      plays: 4,
+      spellings: [{ name: 'Afraid of Heights - Ep', plays: 4 }],
+      canKeep: false,
+    },
+  ],
+  targetId: 'record:7',
+  evidence: [
+    'No plays count for your record "Afraid of Heights"',
+    'Same title with and without "EP" or "Single"',
+  ],
+  plays: 4,
+};
+
+const gone: DataQualityIssue = {
+  id: 'gone',
+  kind: 'mapping-record-gone',
+  group: 'mappings',
+  confidence: 'likely',
+  candidates: [],
+  targetId: '',
+  evidence: ['The record it links to is no longer in your collection'],
+  plays: 5,
+  mapping: {
+    type: 'album',
+    from: 'The Arcade Fire — Open Your Heart Or Die Trying',
+    to: 'Arcade Fire — Open Your Heart Or Die Trying',
+  },
+  fixLabel: 'Unlink',
+};
+
 const appliedFix: DataQualityAppliedFix = {
   id: 'fix-1',
   issueId: 'old',
@@ -324,6 +372,52 @@ describe('SettingsDataQualitySection', () => {
 
     await userEvent.click(fix.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Undone')).toBeInTheDocument();
+  });
+
+  it('a record no play counts for: the album with plays counts as your record', async () => {
+    const { api } = setup({ open: [afraid] });
+    expect(
+      await screen.findByRole('heading', { name: 'Your records (1)' })
+    ).toBeInTheDocument();
+    const issue = within(card(/Afraid of Heights/));
+
+    expect(
+      issue.getByRole('heading', {
+        name: /^Afraid of Heights - Ep\s*4 plays\s*counts as\s*Afraid of Heights\s*your record$/,
+      })
+    ).toBeInTheDocument();
+    expect(
+      issue.getByText('No plays count for your record "Afraid of Heights"')
+    ).toBeInTheDocument();
+    // The record's name is the one kept; nothing to choose, nothing repeated
+    expect(issue.queryByText(/is linked to your record/)).toBeNull();
+    expect(issue.queryByText(/On your shelf/)).toBeNull();
+    expect(issue.queryByRole('button', { name: 'Change name' })).toBeNull();
+
+    await userEvent.click(issue.getByRole('button', { name: 'Count as one' }));
+    expect(api.applyDataQualityFix).toHaveBeenCalledWith('afraid', 'record:7');
+  });
+
+  it('a mapping issue shows the mapping, and its fix by name', async () => {
+    const { api } = setup({ open: [gone] });
+    expect(
+      await screen.findByRole('heading', { name: 'Mappings (1)' })
+    ).toBeInTheDocument();
+    const issue = within(card(/Open Your Heart/));
+
+    expect(
+      issue.getByRole('heading', {
+        name: /^The Arcade Fire — Open Your Heart Or Die Trying\s*links to\s*Arcade Fire — Open Your Heart Or Die Trying$/,
+      })
+    ).toBeInTheDocument();
+    expect(issue.getByText('5 plays')).toBeInTheDocument();
+    expect(
+      issue.getByText('The record it links to is no longer in your collection')
+    ).toBeInTheDocument();
+    expect(issue.queryByRole('button', { name: 'Count as one' })).toBeNull();
+
+    await userEvent.click(issue.getByRole('button', { name: 'Unlink' }));
+    expect(api.applyDataQualityFix).toHaveBeenCalledWith('gone', undefined);
   });
 
   it('says when there is nothing to fix', async () => {

@@ -319,6 +319,80 @@ describe('planFix', () => {
     expect(planFix(songs, 'clean').trackMappings).toHaveLength(1);
   });
 
+  it('ownership: links every album like the record to it', () => {
+    const plan = planFix(
+      issue({
+        kind: 'ownership',
+        group: 'ownership',
+        artist: 'Wavves',
+        targetId: 'record:7',
+        candidates: [
+          candidate({
+            id: 'record:7',
+            name: 'Dilaudid',
+            plays: 0,
+            link: {
+              historyArtist: 'Wavves',
+              historyAlbum: 'Dilaudid',
+              collectionId: 7,
+              collectionArtist: 'Wavves',
+              collectionAlbum: 'Dilaudid',
+              createdAt: 0,
+            },
+          }),
+          candidate({
+            id: 'wavves|dilaudid - ep',
+            name: 'Dilaudid - Ep',
+            canKeep: false,
+            sources: [
+              { artist: 'wavves', album: 'dilaudid - ep', plays: 3 },
+              { artist: 'wavves', album: 'Dilaudid - EP', plays: 1 },
+            ],
+          }),
+        ],
+      }),
+      'record:7'
+    );
+
+    expect(plan.summary).toBe(
+      'Counted "Dilaudid - Ep" as your record "Dilaudid" by Wavves'
+    );
+    expect(plan.albumMappings).toEqual(
+      ['dilaudid - ep', 'Dilaudid - EP'].map(historyAlbum => ({
+        historyArtist: 'wavves',
+        historyAlbum,
+        collectionId: 7,
+        collectionArtist: 'Wavves',
+        collectionAlbum: 'Dilaudid',
+      }))
+    );
+  });
+
+  it('mappings: saves the repaired mapping', () => {
+    const repaired = {
+      historyArtist: 'the arcade fire',
+      historyAlbum: 'Open Your Heart Or Die Trying',
+      collectionId: 0,
+      collectionArtist: 'Arcade Fire',
+      collectionAlbum: 'Open Your Heart Or Die Trying',
+    };
+    const plan = planFix(
+      issue({
+        kind: 'mapping-record-gone',
+        group: 'mappings',
+        repair: {
+          summary: 'Unlinked "Open Your Heart Or Die Trying"',
+          albumMappings: [repaired],
+        },
+      }),
+      ''
+    );
+    expect(plan.summary).toBe('Unlinked "Open Your Heart Or Die Trying"');
+    expect(plan.albumMappings).toEqual([repaired]);
+    expect(plan.artistMappings).toEqual([]);
+    expect(plan.trackMappings).toEqual([]);
+  });
+
   it('names several other spellings together', () => {
     const three = {
       ...mcd,

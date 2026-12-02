@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7795%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7809%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -872,7 +872,7 @@ View detailed listening history for any album:
 - Merged versions count as one album in top albums, rankings, track appearances, ROI, Wrapped, missing albums and collection features
 - The album page shows totals across all versions, with a **Merged Versions** card to unmerge
 - Mappings stay one hop deep: chains are flattened, and merging back reverses an earlier merge
-- **Suggested Album Merges** (Settings → Mappings) lists albums that look like versions of each other (spelling, punctuation, "Deluxe"/"Remastered" tags, artist aliases) with their play counts; merge or dismiss each one
+- **Settings → Data Quality** lists albums that look like editions of each other ("Deluxe", "Remastered", "[Explicit]", "- EP") with their play counts; count them as one or ignore each one (see Data Quality below)
 
 **Artist Spellings:**
 - Artist names that differ only by punctuation, accents or spacing ("Bobby Bare, Jr." / "Bobby Bare Jr", "St. Vincent" / "St Vincent", "P.J. Harvey" / "PJ Harvey", "Rodríguez" / "Rodriguez", "Songs: Ohia" / "Songs:Ohia"), or by "&" and "and" ("Peter Bjorn & John" / "Peter Bjorn and John"), count as one artist everywhere, with no mapping needed; a new spelling joins its artist as soon as it's scrobbled. Names that differ by more stay apart: a missing space ("Xiu Xiu" / "XiuXiu"), "/" ("Pas/Cal"), "&" versus "," between artists, and names with no letters ("+/-")
@@ -884,10 +884,13 @@ View detailed listening history for any album:
 - Release Details per-track play counts cover every play of the album
 
 **Data Quality (Settings → Data Quality):**
-- Finds artists, albums and tracks the app still counts separately that look like one: an artist with and without "The" ("Ramones" / "The Ramones", "Rentals, The"), or spelled with different punctuation or spacing ("Xiu Xiu" / "Xiuxiu"); an album with and without "- EP", "- Single", "[EP]"; a track with a file-name number in front ("01 Hollow Bedroom"); and part numbers written two ways ("Pt. 1" / "Part 1", "Pt. II" / "Pt. 2")
-- Each shows the names with their plays and spellings, why they look the same ("Both have plays of …", "Your records credit …", "2 tracks in common"), and the fix in words ("Count "The Ramones" as "Ramones""). Pick the name to keep, then **Apply** or **Ignore**
-- Apply adds the same mappings you can make by hand (artist alias, album merge, track mapping); your scrobbles aren't changed. Every fix is listed under **Applied** with **Undo**, which puts back exactly the mappings it changed, and refuses if one was edited since. Ignored issues can be restored
-- Checked on play identity, so anything already merged never shows up. Careful by default: two different records you own stay apart, an album linked to a record keeps its link, and the same title under two different numbers (podcast episodes) is left alone
+- Finds artists, albums and tracks the app still counts separately that look like one: an artist with and without "The" ("Ramones" / "The Ramones", "Rentals, The"), or spelled with different punctuation or spacing ("Xiu Xiu" / "Xiuxiu"); an album with and without edition tags ("(Deluxe Edition)", "- 2012 Remaster", "[Explicit]") or "- EP", "- Single", "[EP]"; a track with a file-name number in front ("01 Hollow Bedroom"); and part numbers written two ways ("Pt. 1" / "Part 1", "Pt. II" / "Pt. 2")
+- **Your records**: a record you own that no play counts for, while an album by the same artist with the same title apart from edition tags or "EP" has plays ("Dilaudid" on your shelf, "Dilaudid - EP" played). Linking the album to the record counts its plays for it
+- **Mappings**: an album mapping linked to a record that's no longer in your collection. The fix links it to the one other copy you own, or unlinks it (keeping the albums it merges together)
+- Each row shows the change ("The Ramones 1 play → Ramones 111 plays"), why the names look the same ("Both have plays of …", "Your records credit …", "2 tracks in common", "Same title apart from "(Deluxe Edition)""), and **Count as one** (or **Link to your copy** / **Unlink**) and **Ignore**; **Change name** keeps another name
+- Apply adds the same mappings you can make by hand (artist alias, album merge, track mapping); your scrobbles aren't changed. Every fix is listed under **Applied** with **Undo**, which puts back exactly the mappings it changed, in their place, and refuses if one was edited since. Ignored issues can be restored
+- Checked on play identity, so anything already merged never shows up. Careful by default: two different records you own stay apart, an album linked to a record keeps its link, live, demo, remix and re-recorded versions ("(Taylor's Version)", "(Extended Mix)") aren't editions, and the same title under two different numbers (podcast episodes) is left alone
+- Replaces Suggested Album Merges (Settings → Mappings)
 - The tab's badge counts open issues; ignored issues and applied fixes are backed up
 
 ### 💾 Backup & Restore
@@ -896,7 +899,7 @@ Protect your user-generated data with manual and automatic backups:
 **What's Backed Up:**
 - All settings (user, suggestions, AI, wishlist, sellers, releases, sync)
 - Album mappings (Last.fm → Discogs collection, and merged album versions)
-- Dismissed album merge suggestions
+- Dismissed album merge suggestions (from before Data Quality)
 - Data Quality: ignored issues and applied fixes (with what each changed, so Undo still works after a restore)
 - Track mappings (track names counted as another track, including album page merges)
 - Every page counts a play the same way, through one shared play identity service: lists of plays (Top Tracks, Albums and Artists, Forgotten Favorites, History, the artist and track pages, rankings over time, the dashboard) and a record's plays (the album page, Release Details, label pages, play counts on Collection, Wishlist and Seller Matches, coverage, Dusty Corners, Heavy Rotation, play suggestions, crates, Wrapped, Missing Albums). Rules apply in one order: track mappings (one saved on any version of an album applies to all of them, and can move a play to another album or artist), album mappings, artist aliases, then which record you own. Editions of a record ("(10th Anniversary Edition)", "(2011 - Remaster)", "- Disc 1") count as the record, and so does a collaboration's album scrobbled under one of its artists. A contract test checks the pages agree, and a lint rule stops new code from applying mappings itself (see `AGENTS.md`)

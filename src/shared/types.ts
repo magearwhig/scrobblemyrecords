@@ -417,10 +417,24 @@ export interface ForgottenArtist {
 export type DataQualityKind =
   | 'artist-spelling'
   | 'album-suffix'
+  | 'album-edition'
   | 'track-number'
-  | 'track-part';
+  | 'track-part'
+  /** An owned record no play counts for, and an album with plays like it */
+  | 'ownership'
+  /** A linked album mapping whose record isn't in the collection */
+  | 'mapping-record-gone'
+  /** A mapping that maps a name to itself */
+  | 'mapping-redundant'
+  /** A mapping no play is counted through */
+  | 'mapping-unused';
 
-export type DataQualityGroup = 'artists' | 'albums' | 'tracks';
+export type DataQualityGroup =
+  | 'artists'
+  | 'albums'
+  | 'tracks'
+  | 'ownership'
+  | 'mappings';
 
 /** One of the names an issue says are the same thing */
 export interface DataQualityCandidate {
@@ -454,6 +468,14 @@ export interface DataQualityIssue {
   evidence: string[];
   /** Plays across all candidates */
   plays: number;
+  /** Mappings group: the mapping the issue is about (no candidates) */
+  mapping?: {
+    type: 'album' | 'track';
+    from: string;
+    to: string;
+  };
+  /** The fix button, when it isn't "Count as one" */
+  fixLabel?: string;
 }
 
 /** A fix that was applied, and can be undone */
@@ -488,6 +510,11 @@ export interface DataQualityIgnoredItem {
 export interface DataQualityIgnoredStore {
   schemaVersion: 1;
   items: DataQualityIgnoredItem[];
+  /**
+   * Suggested Album Merges dismissals already moved into `items`, so a
+   * restored issue stays restored
+   */
+  translatedMergeIds?: string[];
 }
 
 /** One mapping a fix added, changed or removed, as it was before and after */
@@ -553,40 +580,10 @@ export interface AlbumMappingsStore {
   mappings: AlbumMapping[];
 }
 
-/** A mapping to create when an album merge suggestion is accepted. */
-export type AlbumMergeMapping = Pick<
-  AlbumMapping,
-  | 'historyArtist'
-  | 'historyAlbum'
-  | 'collectionId'
-  | 'collectionArtist'
-  | 'collectionAlbum'
->;
-
-/** One album as it shows up today: a row in Top Albums. */
-export interface AlbumMergeSuggestionVersion {
-  artist: string;
-  album: string;
-  playCount: number;
-  /** Already linked to a collection item by an album mapping */
-  linked: boolean;
-  /** The version the others would be merged into */
-  isTarget: boolean;
-}
-
-/** Versions of one album that are still counted separately. */
-export interface AlbumMergeSuggestion {
-  /** Stable id for dismissing the suggestion */
-  id: string;
-  totalPlays: number;
-  /** Album the versions merge into; collectionId 0 means a history album */
-  target: { artist: string; album: string; collectionId: number };
-  versions: AlbumMergeSuggestionVersion[];
-  /** Mappings that merge every version into the target */
-  mappings: AlbumMergeMapping[];
-}
-
-/** Album merge suggestions the user dismissed. */
+/**
+ * Album merge suggestions the user dismissed (Suggested Album Merges, now
+ * Settings → Data Quality). Kept so old backups still import.
+ */
 export interface DismissedAlbumMergesStore extends VersionedStore {
   schemaVersion: 1;
   items: Array<{ id: string; dismissedAt: number }>;

@@ -572,6 +572,50 @@ describe('MappingService', () => {
     });
   });
 
+  describe('replace keeps a mapping put back in its place', () => {
+    // The first mapping into an album names it and decides its record, so
+    // undo must not move one to the end
+    it('album mappings', async () => {
+      const base = {
+        collectionId: 0,
+        collectionArtist: 'X',
+        collectionAlbum: 'B',
+      };
+      await service.addAlbumMappings([
+        { ...base, historyArtist: 'X', historyAlbum: 'A1' },
+        { ...base, historyArtist: 'X', historyAlbum: 'A2' },
+      ]);
+      const [first] = await service.getAllAlbumMappings();
+      await service.addAlbumMappings([
+        { ...first, collectionAlbum: 'C', collectionArtist: 'X' },
+      ]);
+
+      await service.replaceAlbumMappings([first], [first]);
+
+      expect(
+        (await service.getAllAlbumMappings()).map(m => m.historyAlbum)
+      ).toEqual(['A1', 'A2']);
+    });
+
+    it('artist mappings', async () => {
+      await service.addArtistMapping({
+        historyArtist: 'One',
+        collectionArtist: 'Uno',
+      });
+      await service.addArtistMapping({
+        historyArtist: 'Two',
+        collectionArtist: 'Dos',
+      });
+      const [first] = await service.getAllArtistMappings();
+
+      await service.replaceArtistMappings(['one'], [first]);
+
+      expect(
+        (await service.getAllArtistMappings()).map(m => m.historyArtist)
+      ).toEqual(['One', 'Two']);
+    });
+  });
+
   describe('replaceAlbumMappings keeps mappings one hop deep', () => {
     it('a mapping put back onto an album merged since follows it', async () => {
       await service.addAlbumMappings([

@@ -263,8 +263,11 @@ export class MappingService {
     put: ArtistMapping[]
   ): Promise<void> {
     await this.loadMappings();
+    // A mapping put back keeps its place: the first match wins in lookups
+    const putKeys = new Set(put.map(m => this.artistKey(m.historyArtist)));
     for (const historyArtist of remove) {
-      this.artistMappings.delete(this.artistKey(historyArtist));
+      const key = this.artistKey(historyArtist);
+      if (!putKeys.has(key)) this.artistMappings.delete(key);
     }
     for (const mapping of put) {
       this.artistMappings.set(this.artistKey(mapping.historyArtist), {
@@ -284,8 +287,14 @@ export class MappingService {
     put: AlbumMapping[]
   ): Promise<void> {
     await this.loadMappings();
+    // A mapping put back keeps its place: the first mapping into an album
+    // names it and decides its record
+    const putKeys = new Set(
+      put.map(m => this.albumKey(m.historyArtist, m.historyAlbum))
+    );
     for (const m of remove) {
-      this.albumMappings.delete(this.albumKey(m.historyArtist, m.historyAlbum));
+      const key = this.albumKey(m.historyArtist, m.historyAlbum);
+      if (!putKeys.has(key)) this.albumMappings.delete(key);
     }
     for (const mapping of put) {
       this.albumMappings.set(

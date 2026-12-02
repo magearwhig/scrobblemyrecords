@@ -65,10 +65,9 @@ Rules:
 - **Lint enforces it.** `eslint.config.js` rejects importing
   `createAlbumCanonicalizer`, `createCollectionNameResolver`,
   `createAlbumGroupNameResolver` or `createTrackMapper`, or calling
-  `fuzzyNormalizeKey`, outside the resolver. The only exception
-  (`PLAY_IDENTITY_NOT_YET_MOVED`) is Suggested Album Merges, which has to see
-  names before they're merged. Never add a file to it: extend the resolver
-  instead.
+  `fuzzyNormalizeKey`, outside the resolver. The exception list
+  (`PLAY_IDENTITY_NOT_YET_MOVED`) is empty. Never add a file to it: extend
+  the resolver instead.
 - **Collection items can repeat** in the cached collection; the resolver
   counts each record (by id) once. Don't count `collection.length` as records.
 

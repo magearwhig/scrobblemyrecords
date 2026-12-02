@@ -21,6 +21,8 @@ const GROUPS: Array<{ group: DataQualityGroup; label: string }> = [
   { group: 'artists', label: 'Artists' },
   { group: 'albums', label: 'Albums' },
   { group: 'tracks', label: 'Tracks' },
+  { group: 'ownership', label: 'Your records' },
+  { group: 'mappings', label: 'Mappings' },
 ];
 
 const plays = (n: number) => `${n.toLocaleString()} play${n === 1 ? '' : 's'}`;
@@ -37,19 +39,77 @@ interface IssueCardProps {
   issue: DataQualityIssue;
   view: 'open' | 'ignored';
   busy: boolean;
-  onApply: (targetId: string) => void;
+  /** Undefined for an issue with no names to choose from (a mapping) */
+  onApply: (targetId?: string) => void;
   onIgnore: () => void;
   onRestore: () => void;
 }
 
-/** A name with its plays, muted */
-const NameWithPlays: React.FC<{ name: string; count: number }> = ({
-  name,
-  count,
-}) => (
+/** A name with its plays (or another note), muted */
+const NameWithPlays: React.FC<{
+  name: string;
+  count: number;
+  note?: string;
+}> = ({ name, count, note }) => (
   <span className='dq-name'>
-    {name} <span className='dq-name-plays'>{plays(count)}</span>
+    {name} <span className='dq-name-plays'>{note ?? plays(count)}</span>
   </span>
+);
+
+/** Ignore, or Restore in the Ignored view */
+const IgnoreOrRestore: React.FC<{
+  view: 'open' | 'ignored';
+  busy: boolean;
+  onIgnore: () => void;
+  onRestore: () => void;
+}> = ({ view, busy, onIgnore, onRestore }) => (
+  <Button
+    variant='secondary'
+    size='small'
+    onClick={view === 'open' ? onIgnore : onRestore}
+    disabled={busy}
+  >
+    {view === 'open' ? 'Ignore' : 'Restore'}
+  </Button>
+);
+
+/** A mapping that needs repair: the mapping, why, and its fix */
+const MappingCard: React.FC<
+  IssueCardProps & { mapping: NonNullable<DataQualityIssue['mapping']> }
+> = ({ issue, mapping, view, busy, onApply, onIgnore, onRestore }) => (
+  <li className='dq-row'>
+    <div className='dq-row-change'>
+      <h5 className='dq-change'>
+        <span className='dq-name'>{mapping.from}</span>{' '}
+        <ArrowRight size={16} aria-hidden='true' className='dq-arrow' />
+        <span className='sr-only'> links to </span>{' '}
+        <span className='dq-kept'>
+          <span className='dq-name'>{mapping.to}</span>
+        </span>
+      </h5>
+      <div className='dq-where'>{plays(issue.plays)}</div>
+    </div>
+
+    <ul className='dq-reasons'>
+      {issue.evidence.map(line => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+
+    <div className='dq-actions'>
+      {view === 'open' && (
+        <Button size='small' onClick={() => onApply()} disabled={busy}>
+          {issue.fixLabel ?? 'Repair'}
+        </Button>
+      )}
+      <IgnoreOrRestore
+        view={view}
+        busy={busy}
+        onIgnore={onIgnore}
+        onRestore={onRestore}
+      />
+    </div>
+  </li>
 );
 
 /**
@@ -57,7 +117,14 @@ const NameWithPlays: React.FC<{ name: string; count: number }> = ({
  * the names look the same, and Count as one / Ignore. Another name to keep
  * is one click away (Change name).
  */
-const IssueCard: React.FC<IssueCardProps> = ({
+const IssueCard: React.FC<IssueCardProps> = props => {
+  if (props.issue.mapping) {
+    return <MappingCard {...props} mapping={props.issue.mapping} />;
+  }
+  return <NamesCard {...props} />;
+};
+
+const NamesCard: React.FC<IssueCardProps> = ({
   issue,
   view,
   busy,
@@ -81,9 +148,14 @@ const IssueCard: React.FC<IssueCardProps> = ({
   const otherSpellings = issue.candidates.flatMap(c =>
     c.spellings.filter(s => s.name !== c.name)
   );
-  const owned = issue.candidates.find(c => c.ownedTitle);
+  // A record no play counts for: the record is what's kept, and the
+  // reasons already say so
+  const forRecord = issue.group === 'ownership';
+  const owned = forRecord
+    ? undefined
+    : issue.candidates.find(c => c.ownedTitle);
   const reasons = [
-    ...(locked
+    ...(locked && !forRecord
       ? [`"${kept.name}" is linked to your record, so its name is kept`]
       : []),
     ...(owned ? [`On your shelf: ${owned.ownedTitle}`] : []),
@@ -103,7 +175,11 @@ const IssueCard: React.FC<IssueCardProps> = ({
           <ArrowRight size={16} aria-hidden='true' className='dq-arrow' />
           <span className='sr-only'> counts as </span>{' '}
           <span className='dq-kept'>
-            <NameWithPlays name={kept.name} count={kept.plays} />
+            <NameWithPlays
+              name={kept.name}
+              count={kept.plays}
+              note={forRecord ? 'your record' : undefined}
+            />
           </span>
         </h5>
         {where && <div className='dq-where'>{where}</div>}
@@ -147,16 +223,14 @@ const IssueCard: React.FC<IssueCardProps> = ({
               onClick={() => onApply(kept.id)}
               disabled={busy}
             >
-              Count as one
+              {issue.fixLabel ?? 'Count as one'}
             </Button>
-            <Button
-              variant='secondary'
-              size='small'
-              onClick={onIgnore}
-              disabled={busy}
-            >
-              Ignore
-            </Button>
+            <IgnoreOrRestore
+              view={view}
+              busy={busy}
+              onIgnore={onIgnore}
+              onRestore={onRestore}
+            />
             {keepable.length > 1 && (
               <button
                 type='button'
@@ -170,14 +244,12 @@ const IssueCard: React.FC<IssueCardProps> = ({
             )}
           </>
         ) : (
-          <Button
-            variant='secondary'
-            size='small'
-            onClick={onRestore}
-            disabled={busy}
-          >
-            Restore
-          </Button>
+          <IgnoreOrRestore
+            view={view}
+            busy={busy}
+            onIgnore={onIgnore}
+            onRestore={onRestore}
+          />
         )}
       </div>
     </li>
@@ -249,7 +321,7 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
     }
   };
 
-  const apply = (issue: DataQualityIssue, targetId: string) =>
+  const apply = (issue: DataQualityIssue, targetId?: string) =>
     change(
       issue.id,
       async () => (await api.applyDataQualityFix(issue.id, targetId)).summary,

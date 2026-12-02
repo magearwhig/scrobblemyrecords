@@ -74,6 +74,7 @@ const scan = (
   });
   return detectIssues(entries, identity, {
     albumMappings,
+    collection,
     display: toDisplayName,
   });
 };
@@ -283,6 +284,415 @@ describe('detectIssues: albums', () => {
         entry('wavves', 'dilaudid - ep', { a: 1 }),
         entry('someone else', 'dilaudid', { a: 1 }),
       ])
+    ).toEqual([]);
+  });
+});
+
+describe('detectIssues: album editions', () => {
+  it('finds an album with and without edition tags', () => {
+    const issues = scan([
+      entry('danny brown', 'old', { a: 59 }),
+      entry('danny brown', 'old [explicit] [+digital booklet]', { a: 53 }),
+      entry('danny brown', 'xxx', { b: 10 }),
+    ]);
+
+    expect(issues).toHaveLength(1);
+    const [issue] = issues;
+    expect(issue.kind).toBe('album-edition');
+    expect(issue.group).toBe('albums');
+    expect(issue.candidates.map(c => [c.name, c.plays])).toEqual([
+      ['Old', 59],
+      [toDisplayName('old [explicit] [+digital booklet]'), 53],
+    ]);
+    expect(issue.evidence).toEqual([
+      '1 track in common',
+      `Same title apart from "${toDisplayName('old [explicit] [+digital booklet]').slice(4)}"`,
+    ]);
+  });
+
+  it('keeps the plain title over a more played edition', () => {
+    const [issue] = scan([
+      entry('glass animals', 'zaba (deluxe)', { a: 15 }),
+      entry('glass animals', 'zaba', { a: 11 }),
+    ]);
+    const target = issue.candidates.find(c => c.id === issue.targetId);
+    expect(target?.name).toBe('Zaba');
+  });
+
+  it('reads "- 2012 Remaster" and "(Expanded Edition)" as editions', () => {
+    const issues = scan([
+      entry('interpol', 'turn on the bright lights - 2012 remaster', { a: 1 }),
+      entry('interpol', 'turn on the bright lights', { a: 1 }),
+      entry('shearwater', 'palo santo (expanded edition)', { a: 1 }),
+      entry('shearwater', 'palo santo', { a: 1 }),
+    ]);
+    expect(issues.map(i => i.kind)).toEqual(['album-edition', 'album-edition']);
+  });
+
+  it('keeps live, demo and other recordings apart', () => {
+    expect(
+      scan([
+        entry('the go-betweens', 'tallulah', { a: 1 }),
+        entry('the go-betweens', 'tallulah (live)', { a: 1 }),
+        entry('the go-betweens', 'tallulah [live]', { a: 1 }),
+        entry('the go-betweens', 'tallulah (live version)', { a: 1 }),
+        entry('the go-betweens', 'tallulah (demos edition)', { a: 1 }),
+      ]).filter(i => i.kind === 'album-edition')
+    ).toEqual([]);
+  });
+
+  it('keeps re-recordings, mixes and language versions apart', () => {
+    expect(
+      scan([
+        entry('taylor swift', 'fearless', { a: 1 }),
+        entry('taylor swift', "fearless (taylor's version)", { a: 1 }),
+        entry('the knife', 'silent shout', { a: 1 }),
+        entry('the knife', 'silent shout (extended mix)', { a: 1 }),
+        entry('the knife', 'silent shout (spanish version)', { a: 1 }),
+        entry('metric', 'black sheep', { a: 1 }),
+        entry('metric', 'black sheep (brie larson vocal version)', { a: 1 }),
+      ]).filter(i => i.kind === 'album-edition')
+    ).toEqual([]);
+  });
+
+  it('reads "(Deluxe Version)", "(U.S. Version)" and store exclusives as editions', () => {
+    const issues = scan([
+      entry('talking heads', 'remain in light (deluxe version)', { a: 1 }),
+      entry('talking heads', 'remain in light', { a: 1 }),
+      entry('of montreal', 'hissing fauna (bonus track version)', { a: 1 }),
+      entry('of montreal', 'hissing fauna', { a: 1 }),
+      entry('bloc party', 'silent alarm (u.s. version)', { a: 1 }),
+      entry('bloc party', 'silent alarm', { a: 1 }),
+      entry('generationals', 'actor-caster (amazon mp3 exclusive version)', {
+        a: 1,
+      }),
+      entry('generationals', 'actorcaster', { a: 1 }),
+      entry('the knife', 'silent shout (japanese version)', { a: 1 }),
+      entry('the knife', 'silent shout', { a: 1 }),
+    ]);
+    expect(issues.map(i => i.kind)).toEqual(Array(5).fill('album-edition'));
+  });
+
+  it('keeps the edition you own', () => {
+    const [issue] = scan(
+      [
+        entry('talking heads', 'remain in light (deluxe version)', { a: 15 }),
+        entry('talking heads', 'remain in light', { a: 11 }),
+      ],
+      {
+        collection: [
+          item(34312918, 'Talking Heads', 'Remain In Light (Deluxe Version)'),
+        ],
+      }
+    );
+    const target = issue.candidates.find(c => c.id === issue.targetId);
+    expect(target?.ownedTitle).toBe('Remain In Light (Deluxe Version)');
+  });
+
+  it('treats two copies of one record as one owner', () => {
+    const issues = scan(
+      [
+        entry('killer mike', 'r.a.p. music [explicit] [+digital booklet]', {
+          a: 66,
+        }),
+        entry('killer mike', 'r.a.p. music', { a: 20 }),
+      ],
+      {
+        collection: [
+          item(1, 'Killer Mike', 'R.A.P. Music'),
+          item(2, 'Killer Mike', 'R.A.P. Music'),
+        ],
+      }
+    );
+    expect(issues.map(i => i.kind)).toEqual(['album-edition']);
+  });
+
+  it('says nothing once an album mapping counts them as one', () => {
+    expect(
+      scan(
+        [
+          entry('the go-betweens', 'tallulah', { a: 3 }),
+          entry('the go-betweens', 'tallulah (remastered)', { a: 4 }),
+        ],
+        {
+          albumMappings: [
+            {
+              historyArtist: 'the go-betweens',
+              historyAlbum: 'tallulah (remastered)',
+              collectionId: 0,
+              collectionArtist: 'the go-betweens',
+              collectionAlbum: 'tallulah',
+              createdAt: 1,
+            },
+          ],
+        }
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('detectIssues: ownership', () => {
+  it('finds a record with no plays and an album like it with plays', () => {
+    const issues = scan(
+      [
+        entry('wavves', 'dilaudid - ep', { a: 3, b: 2 }),
+        entry('wavves', 'king of the beach', { c: 1 }),
+      ],
+      {
+        collection: [
+          item(7, 'Wavves', 'Dilaudid'),
+          item(8, 'Wavves', 'King of the Beach'),
+        ],
+      }
+    );
+
+    expect(issues).toHaveLength(1);
+    const [issue] = issues;
+    expect(issue.kind).toBe('ownership');
+    expect(issue.group).toBe('ownership');
+    expect(issue.artist).toBe('Wavves');
+    const target = issue.candidates.find(c => c.id === issue.targetId);
+    expect(target).toEqual(
+      expect.objectContaining({
+        name: 'Dilaudid',
+        plays: 0,
+        ownedTitle: 'Dilaudid',
+        canKeep: true,
+      })
+    );
+    expect(issue.candidates.map(c => [c.name, c.plays, c.canKeep])).toEqual([
+      ['Dilaudid', 0, true],
+      ['Dilaudid - Ep', 5, false],
+    ]);
+    expect(issue.evidence).toEqual([
+      'No plays count for your record "Dilaudid"',
+      'Same title with and without "EP" or "Single"',
+    ]);
+  });
+
+  it('finds the record under its Discogs "(2)" artist name', () => {
+    const issues = scan([entry('girls', 'album (deluxe edition)', { a: 4 })], {
+      collection: [item(9, 'Girls (5)', 'Album')],
+    });
+    expect(issues.map(i => i.kind)).toEqual(['ownership']);
+  });
+
+  it('is one issue with every album like the record, not an album issue too', () => {
+    const issues = scan(
+      [
+        entry('wavves', 'dilaudid - ep', { a: 3 }),
+        entry('wavves', 'dilaudid [explicit]', { a: 2 }),
+      ],
+      { collection: [item(7, 'Wavves', 'Dilaudid (Remastered)')] }
+    );
+    expect(issues.map(i => i.kind)).toEqual(['ownership']);
+    expect(issues[0].candidates.map(c => c.plays)).toEqual([0, 3, 2]);
+  });
+
+  it('says nothing when the record has plays', () => {
+    expect(
+      scan([entry('wavves', 'dilaudid', { a: 3 })], {
+        collection: [item(7, 'Wavves', 'Dilaudid')],
+      })
+    ).toEqual([]);
+  });
+
+  it('leaves an album another record owns alone', () => {
+    const linked: AlbumMapping = {
+      historyArtist: 'wavves',
+      historyAlbum: 'dilaudid - ep',
+      collectionId: 8,
+      collectionArtist: 'Wavves',
+      collectionAlbum: 'Dilaudid EP',
+      createdAt: 1,
+    };
+    expect(
+      scan([entry('wavves', 'dilaudid - ep', { a: 3 })], {
+        collection: [
+          item(7, 'Wavves', 'Dilaudid'),
+          item(8, 'Wavves', 'Dilaudid EP'),
+        ],
+        albumMappings: [linked],
+      }).filter(i => i.group === 'ownership')
+    ).toEqual([]);
+  });
+
+  it('leaves an album two unplayed records could both claim alone', () => {
+    expect(
+      scan([entry('wavves', 'dilaudid - ep', { a: 3 })], {
+        collection: [
+          item(7, 'Wavves', 'Dilaudid'),
+          item(8, 'Wavves', 'Dilaudid (Deluxe Edition)'),
+        ],
+      }).filter(i => i.group === 'ownership')
+    ).toEqual([]);
+  });
+
+  it('does not match another artist or another title', () => {
+    expect(
+      scan(
+        [
+          entry('someone else', 'dilaudid - ep', { a: 3 }),
+          entry('wavves', 'afraid of heights', { a: 3 }),
+        ],
+        { collection: [item(7, 'Wavves', 'Dilaudid')] }
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('detectIssues: mappings', () => {
+  const gone: AlbumMapping = {
+    historyArtist: 'the arcade fire',
+    historyAlbum: 'Open Your Heart Or Die Trying',
+    collectionId: 99,
+    collectionArtist: 'Arcade Fire',
+    collectionAlbum: 'Open Your Heart Or Die Trying',
+    createdAt: 1,
+  };
+  const played = [
+    entry('the arcade fire', 'open your heart or die trying', { a: 5 }),
+    entry('wavves', 'dilaudid', { a: 1 }),
+  ];
+  const wavves = item(7, 'Wavves', 'Dilaudid');
+
+  it('finds an album mapping linked to a record no longer in the collection', () => {
+    const issues = scan(played, {
+      collection: [wavves],
+      albumMappings: [gone],
+    });
+
+    expect(issues).toHaveLength(1);
+    const [issue] = issues;
+    expect(issue).toEqual(
+      expect.objectContaining({
+        kind: 'mapping-record-gone',
+        group: 'mappings',
+        candidates: [],
+        plays: 5,
+        fixLabel: 'Unlink',
+        mapping: {
+          type: 'album',
+          from: 'The Arcade Fire — Open Your Heart Or Die Trying',
+          to: 'Arcade Fire — Open Your Heart Or Die Trying',
+        },
+      })
+    );
+    expect(issue.evidence).toEqual([
+      'The record it links to is no longer in your collection',
+      'Unlinking keeps the albums it counts as one together',
+    ]);
+    expect(issue.repair?.albumMappings).toEqual([
+      expect.objectContaining({
+        historyAlbum: 'Open Your Heart Or Die Trying',
+        collectionId: 0,
+        collectionAlbum: 'Open Your Heart Or Die Trying',
+      }),
+    ]);
+  });
+
+  it('links to the one other copy you own of that record', () => {
+    const [issue] = scan(played, {
+      collection: [
+        wavves,
+        item(12, 'Arcade Fire', 'Open Your Heart or Die Trying'),
+      ],
+      albumMappings: [gone],
+    });
+    expect(issue.fixLabel).toBe('Link to your copy');
+    expect(issue.repair?.albumMappings).toEqual([
+      expect.objectContaining({ collectionId: 12 }),
+    ]);
+  });
+
+  it('removes a mapping that only linked an album to that record', () => {
+    const [issue] = scan(played, {
+      collection: [wavves],
+      albumMappings: [{ ...gone, historyArtist: 'Arcade Fire' }],
+    });
+    expect(issue.fixLabel).toBe('Unlink');
+    expect(issue.evidence[1]).toBe(
+      'It only links the album to that record, so unlinking removes it'
+    );
+    expect(issue.repair).toEqual(
+      expect.objectContaining({
+        albumMappings: [],
+        removeAlbumMappings: [
+          expect.objectContaining({ historyArtist: 'Arcade Fire' }),
+        ],
+      })
+    );
+  });
+
+  it('two broken links with the same plays are two issues (no crash)', () => {
+    const issues = scan([entry('wavves', 'dilaudid', { a: 1 })], {
+      collection: [wavves],
+      albumMappings: [
+        { ...gone, historyAlbum: 'one', collectionId: 98 },
+        { ...gone, historyAlbum: 'two', collectionId: 99 },
+      ],
+    });
+    expect(issues.map(i => i.kind)).toEqual([
+      'mapping-record-gone',
+      'mapping-record-gone',
+    ]);
+  });
+
+  it('an edition linked to a deleted record next to one you own: only the link is raised', () => {
+    const issues = scan(
+      [
+        entry('wavves', 'dilaudid', { a: 3 }),
+        entry('wavves', 'dilaudid (deluxe)', { a: 2 }),
+      ],
+      {
+        collection: [wavves],
+        albumMappings: [
+          {
+            ...gone,
+            historyArtist: 'wavves',
+            historyAlbum: 'dilaudid (deluxe)',
+            collectionArtist: 'Wavves',
+            collectionAlbum: 'Dilaudid (Deluxe)',
+          },
+        ],
+      }
+    );
+    expect(issues.map(i => i.kind)).toEqual(['mapping-record-gone']);
+  });
+
+  it('every mapping linked to one missing record is one repair', () => {
+    const issues = scan(played, {
+      collection: [wavves],
+      albumMappings: [
+        gone,
+        {
+          ...gone,
+          historyArtist: 'Arcade Fire',
+          historyAlbum: 'Open Your Heart Or Die Trying (Deluxe)',
+        },
+      ],
+    });
+    expect(issues).toHaveLength(1);
+    expect(issues[0].evidence).toContain(
+      'Also links "Arcade Fire — Open Your Heart Or Die Trying (Deluxe)"'
+    );
+    expect(issues[0].repair?.albumMappings).toHaveLength(2);
+  });
+
+  it('says nothing when the collection is not loaded', () => {
+    expect(scan(played, { albumMappings: [gone] })).toEqual([]);
+  });
+
+  it('says nothing when many links look broken (a partly loaded collection)', () => {
+    const many = Array.from({ length: 6 }, (_, i) => ({
+      ...gone,
+      historyAlbum: `album ${i}`,
+      collectionId: 100 + i,
+    }));
+    expect(
+      scan(played, { collection: [wavves], albumMappings: many }).filter(
+        i => i.group === 'mappings'
+      )
     ).toEqual([]);
   });
 });

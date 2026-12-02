@@ -117,6 +117,7 @@ function relatedChanges(
   const trackKeys = new Set(plan.trackMappings.map(trackKey));
   const albumKeys = new Set([
     ...plan.albumMappings.map(albumKey),
+    ...(plan.removeAlbumMappings ?? []).map(albumKey),
     ...plan.albumMappings.map(m =>
       albumNameKey(m.collectionArtist, m.collectionAlbum)
     ),
@@ -156,7 +157,10 @@ function indexShape(index: ScrobbleHistoryIndex): string {
 }
 
 /** An issue as the API sends it: what the fix maps stays on the server */
-function publicIssue(issue: DetectedIssue): DataQualityIssue {
+function publicIssue({
+  repair: _repair,
+  ...issue
+}: DetectedIssue): DataQualityIssue {
   return {
     ...issue,
     candidates: issue.candidates.map(c => ({
@@ -228,6 +232,7 @@ export class DataQualityService {
     const issues = index
       ? detectIssues(listeningEntries(index), identity, {
           albumMappings,
+          collection,
           display: toDisplayName,
         })
       : [];
@@ -280,6 +285,14 @@ export class DataQualityService {
       try {
         for (const m of plan.artistMappings) {
           await mappingService.addArtistMapping(m);
+        }
+        // Removals first: a mapping still linked would pull an unlinked
+        // one merged into it back to its record
+        if (plan.removeAlbumMappings?.length) {
+          await mappingService.replaceAlbumMappings(
+            plan.removeAlbumMappings,
+            []
+          );
         }
         if (plan.albumMappings.length > 0) {
           await mappingService.addAlbumMappings(plan.albumMappings);
@@ -388,7 +401,9 @@ export class DataQualityService {
           issueId,
           kind: issue.kind,
           group: issue.group,
-          label: issue.candidates.map(c => c.name).join(' / '),
+          label: issue.mapping
+            ? `${issue.mapping.from} → ${issue.mapping.to}`
+            : issue.candidates.map(c => c.name).join(' / '),
           ignoredAt: this.now(),
         });
         await this.deps.fileStorage.writeJSON(DATA_QUALITY_IGNORED_FILE, store);

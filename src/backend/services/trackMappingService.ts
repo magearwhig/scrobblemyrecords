@@ -200,10 +200,19 @@ export class TrackMappingService {
     put: TrackMapping[]
   ): Promise<void> {
     await this.loadMappings();
-    for (const m of remove) {
-      this.trackMappings.delete(
+    // A mapping put back keeps its place: the first match wins in lookups
+    const putKeys = new Set(
+      put.map(m =>
         this.trackKey(m.historyArtist, m.historyAlbum, m.historyTrack)
+      )
+    );
+    for (const m of remove) {
+      const key = this.trackKey(
+        m.historyArtist,
+        m.historyAlbum,
+        m.historyTrack
       );
+      if (!putKeys.has(key)) this.trackMappings.delete(key);
     }
     for (const mapping of put) {
       this.trackMappings.set(

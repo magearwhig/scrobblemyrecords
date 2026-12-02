@@ -13,6 +13,7 @@ import {
 import {
   albumNameKey,
   isCollectionLinked,
+  stripDiscogsSuffix,
 } from '../../../shared/utils/albumMapping';
 import { trackMatchKey } from '../../../shared/utils/trackNormalization';
 import { PlayIdentityResolver } from '../playIdentity';
@@ -53,10 +54,18 @@ export interface DetectedCandidate extends DataQualityCandidate {
 
 export interface DetectedIssue extends DataQualityIssue {
   candidates: DetectedCandidate[];
+  /** Mappings group: the mappings that repair it, saved over the old ones */
+  repair?: {
+    summary: string;
+    albumMappings: Array<Omit<AlbumMapping, 'createdAt'>>;
+    removeAlbumMappings?: Array<Omit<AlbumMapping, 'createdAt'>>;
+  };
 }
 
 export interface DetectOptions {
   albumMappings: AlbumMapping[];
+  /** Owned records, for records no play counts for */
+  collection?: CollectionItem[];
   /** Display casing for lowercased history names */
   display: (name: string) => string;
 }
@@ -101,6 +110,65 @@ function withoutThe(name: string): string {
     .trim()
     .replace(/^the\s+/i, '')
     .replace(/,\s*the$/i, '');
+}
+
+/**
+ * Words that mark an edition of an album rather than a different album, e.g.
+ * "(Deluxe Edition)", "[+Digital Booklet]", "(U.S. Version)" or a store
+ * exclusive. "Version" alone isn't one ("(Spanish Version)" is sung in
+ * Spanish); it needs another word ("(Deluxe Version)"). A tag
+ * with a recording word ("(Live Version)", "[Demos]", "(Extended Mix)",
+ * "(Taylor's Version)") is a different album.
+ */
+const EDITION_WORDS =
+  /(remaster|deluxe|edition|anniversary|expanded|bonus|reissue|explicit|clean|special|collector|legacy|vinyl|digital booklet|ltd\.?|limited|exclusive|\bu\.?s\.?(?=\s+version)|\bu\.?k\.?(?=\s+version)|\bjapan(?:ese)?\b|international)/i;
+const RECORDING_WORDS =
+  /\b(live|demos?|acoustic|instrumentals?|remix(es)?|mix(es)?|dub|karaoke|sessions?|unplugged|stripped|rarities|re-?recorded)\b|\w's version/i;
+const isEditionTag = (tag: string) =>
+  EDITION_WORDS.test(tag) && !RECORDING_WORDS.test(tag);
+
+/** "Old [Explicit] [+Digital Booklet]", "Tallulah - 2012 Remaster" -> the title alone */
+export function withoutEditionTags(album: string): string {
+  return album
+    .replace(/\s*\[([^\]]*)\]/g, (match, inner: string) =>
+      isEditionTag(inner) ? '' : match
+    )
+    .replace(/\s*\(([^)]*)\)/g, (match, inner: string) =>
+      isEditionTag(inner) ? '' : match
+    )
+    .replace(/\s+[-–:]\s+[^-–:]*$/, match => (isEditionTag(match) ? '' : match))
+    .trim();
+}
+
+/** Why two titles look like one album, from their names */
+function titleReason(names: string[]): string[] {
+  const reasons: string[] = [];
+  const tag = names
+    .map(name => {
+      const plain = withoutEditionTags(name);
+      return plain !== name && name.startsWith(plain)
+        ? name.slice(plain.length).trim()
+        : '';
+    })
+    .find(Boolean);
+  if (tag) reasons.push(`Same title apart from "${tag}"`);
+  else if (names.some(name => withoutEditionTags(name) !== name)) {
+    reasons.push('Same title with and without edition words');
+  }
+  if (names.some(name => withoutAlbumSuffix(name) !== name)) {
+    reasons.push('Same title with and without "EP" or "Single"');
+  }
+  return reasons;
+}
+
+/** "Dilaudid - EP" -> "Dilaudid"; the name itself when nothing is left */
+function withoutAlbumSuffix(name: string): string {
+  return name.replace(ALBUM_SUFFIX, '').trim() || name;
+}
+
+/** An album title without edition tags or "EP", for comparing */
+function titleKey(name: string): string {
+  return similarityKey(withoutAlbumSuffix(withoutEditionTags(name) || name));
 }
 
 const ALBUM_SUFFIX =
@@ -306,19 +374,49 @@ export function detectIssues(
     }
   }
 
+  const ownership = ownershipIssues(
+    albums,
+    links,
+    identity,
+    options.collection ?? [],
+    display
+  );
+  // An ownership fix links every one of those albums to the record, which
+  // also counts them as one
+  const claimed = new Set(ownership.flatMap(i => i.candidates.map(c => c.id)));
   const issues: DetectedIssue[] = [
     ...artistIssues(artists, identity, display),
-    ...albumIssues(albums, links, display),
+    ...albumIssues(albums, links, identity, display).filter(
+      i => !i.candidates.every(c => claimed.has(c.id))
+    ),
     ...trackIssues(tracks, display),
+    ...ownership,
+    ...mappingIssues(
+      options.albumMappings,
+      options.collection ?? [],
+      identity,
+      albums,
+      display
+    ),
   ];
-  const groupOrder: DataQualityGroup[] = ['artists', 'albums', 'tracks'];
+  const groupOrder: DataQualityGroup[] = [
+    'artists',
+    'albums',
+    'tracks',
+    'ownership',
+    'mappings',
+  ];
   return issues.sort(
     (a, b) =>
       groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group) ||
       b.plays - a.plays ||
-      a.candidates[0].name.localeCompare(b.candidates[0].name)
+      label(a).localeCompare(label(b))
   );
 }
+
+/** What an issue is about, for sorting: its first name, or its mapping */
+const label = (issue: DetectedIssue) =>
+  issue.candidates[0]?.name ?? issue.mapping?.from ?? '';
 
 function artistIssues(
   artists: Map<string, ArtistTally>,
@@ -411,10 +509,12 @@ function artistIssues(
 function albumIssues(
   albums: Map<string, AlbumTally>,
   links: Map<string, AlbumMapping>,
+  identity: PlayIdentityResolver,
   display: (name: string) => string
 ): DetectedIssue[] {
   const keysOf = new Map<string, string[]>();
   const hasSuffix = new Set<string>();
+  const hasEdition = new Set<string>();
   for (const [albumKey, tally] of albums) {
     const names = [
       ...tally.names.map.keys(),
@@ -422,20 +522,25 @@ function albumIssues(
     ];
     const keys = new Set<string>();
     for (const name of names) {
-      const stripped = name.replace(ALBUM_SUFFIX, '');
-      if (stripped !== name && stripped.trim()) hasSuffix.add(albumKey);
-      keys.add(`${tally.artistKey}|${similarityKey(stripped.trim() || name)}`);
+      const plain = withoutEditionTags(name) || name;
+      if (plain !== name) hasEdition.add(albumKey);
+      const stripped = plain.replace(ALBUM_SUFFIX, '').trim();
+      if (stripped !== plain && stripped) hasSuffix.add(albumKey);
+      keys.add(`${tally.artistKey}|${similarityKey(stripped || plain)}`);
     }
     keysOf.set(albumKey, Array.from(keys));
   }
 
   const issues: DetectedIssue[] = [];
   for (const group of groupsSharingKeys(keysOf)) {
-    if (!group.some(key => hasSuffix.has(key))) continue;
+    const edition = group.some(key => hasEdition.has(key));
+    if (!edition && !group.some(key => hasSuffix.has(key))) continue;
     const tallies = group.map(key => albums.get(key)!);
 
-    // Two different records you own are two albums
-    const owners = new Set(tallies.flatMap(t => Array.from(t.owners.keys())));
+    // Two different records you own are two albums (two copies of one are one)
+    const owners = new Set(
+      tallies.flatMap(t => Array.from(t.owners.values(), identity.recordKey))
+    );
     if (owners.size > 1) continue;
     const linkOf = (t: AlbumTally) =>
       Array.from(t.sources.keys())
@@ -475,17 +580,23 @@ function albumIssues(
       };
     });
 
-    // Keep the album you own, then the most played, then the name without
-    // the suffix
+    // Keep the album you own, then the title without edition tags, then the
+    // most played, then the name without the suffix
+    const tagged = (c: DetectedCandidate) =>
+      withoutEditionTags(c.name) !== c.name;
     const target = candidates
       .filter(c => c.canKeep)
       .sort(
         (a, b) =>
           Number(Boolean(b.ownedTitle)) - Number(Boolean(a.ownedTitle)) ||
+          Number(tagged(a)) - Number(tagged(b)) ||
           b.plays - a.plays ||
           a.name.length - b.name.length ||
           a.name.localeCompare(b.name)
       )[0];
+    // No name can be kept (a link to a record no longer owned): the broken
+    // link is raised on its own, and this comes back once it's repaired
+    if (!target) continue;
 
     const evidence: string[] = [];
     const trackSets = tallies.map(t => t.tracks);
@@ -498,15 +609,18 @@ function albumIssues(
     );
     if (inCommon.size > 0)
       evidence.push(`${PLURAL(inCommon.size, 'track')} in common`);
-    evidence.push('Same title with and without "EP" or "Single"');
+    evidence.push(
+      ...titleReason(candidates.flatMap(c => c.spellings.map(s => s.name)))
+    );
 
+    const kind: DataQualityKind = edition ? 'album-edition' : 'album-suffix';
     const artist = tallies[0].artists.best;
     issues.push({
       id: issueId(
-        'album-suffix',
+        kind,
         candidates.flatMap(c => c.sources.map(s => `${s.artist}|${s.album}`))
       ),
-      kind: 'album-suffix',
+      kind,
       group: 'albums',
       confidence: 'likely',
       artist: display(artist),
@@ -631,4 +745,246 @@ function trackIssues(
     });
   }
   return issues;
+}
+
+/**
+ * Records no play counts for (no play resolves to them or another copy),
+ * with the albums by the same artist whose title is the record's apart from
+ * edition tags or "EP": linking those albums to the record counts their
+ * plays for it. An album two such records could claim, or one linked to a
+ * record already, is left alone.
+ */
+function ownershipIssues(
+  albums: Map<string, AlbumTally>,
+  links: Map<string, AlbumMapping>,
+  identity: PlayIdentityResolver,
+  collection: CollectionItem[],
+  display: (name: string) => string
+): DetectedIssue[] {
+  const played = new Set<string>();
+  for (const tally of albums.values()) {
+    for (const item of tally.owners.values()) {
+      played.add(identity.recordKey(item));
+    }
+  }
+  const unplayed = new Map<number, CollectionItem>();
+  for (const item of collection) {
+    if (!played.has(identity.recordKey(item))) unplayed.set(item.id, item);
+  }
+  if (unplayed.size === 0) return [];
+
+  const ownedBy = new Map<string, CollectionItem[]>();
+  const claims = new Map<string, CollectionItem[]>();
+  for (const [albumKey, tally] of albums) {
+    if (tally.owners.size > 0) continue;
+    if (Array.from(tally.sources.keys()).some(key => links.has(key))) continue;
+    let records = ownedBy.get(tally.artistKey);
+    if (!records) {
+      records = identity
+        .ownedByArtist(tally.artists.best)
+        .filter(item => unplayed.has(item.id));
+      ownedBy.set(tally.artistKey, records);
+    }
+    if (records.length === 0) continue;
+    const keys = new Set(
+      [
+        ...tally.names.map.keys(),
+        ...Array.from(tally.sources.values(), s => s.album!),
+      ].map(titleKey)
+    );
+    const matching = records.filter(item =>
+      keys.has(titleKey(item.release.title))
+    );
+    if (new Set(matching.map(identity.recordKey)).size === 1) {
+      claims.set(albumKey, matching);
+    }
+  }
+
+  const byRecord = new Map<
+    string,
+    { item: CollectionItem; albums: string[] }
+  >();
+  for (const [albumKey, [item]] of claims) {
+    const key = identity.recordKey(item);
+    const entry = byRecord.get(key) ?? { item, albums: [] };
+    entry.albums.push(albumKey);
+    byRecord.set(key, entry);
+  }
+
+  return Array.from(byRecord.values(), ({ item, albums: keys }) => {
+    const title = item.release.title;
+    const record: DetectedCandidate = {
+      id: `record:${item.id}`,
+      name: title,
+      rawName: title,
+      plays: 0,
+      spellings: [],
+      ownedTitle: title,
+      canKeep: true,
+      sources: [],
+      link: {
+        historyArtist: item.release.artist,
+        historyAlbum: title,
+        collectionId: item.id,
+        collectionArtist: item.release.artist,
+        collectionAlbum: title,
+        createdAt: 0,
+      },
+    };
+    const albumCandidates: DetectedCandidate[] = keys.map(albumKey => {
+      const tally = albums.get(albumKey)!;
+      const sources = Array.from(tally.sources.values()).sort(
+        (a, b) => b.plays - a.plays
+      );
+      return {
+        id: albumKey,
+        name: display(tally.names.best),
+        rawName: sources[0].album!,
+        plays: tally.plays,
+        spellings: sources.map(s => ({
+          name: display(s.album!),
+          plays: s.plays,
+        })),
+        canKeep: false,
+        sources,
+      };
+    });
+    const candidates = [record, ...albumCandidates];
+    const names = [
+      title,
+      ...albumCandidates.flatMap(c => c.spellings.map(s => s.name)),
+    ];
+    const reasons = titleReason(names);
+    return {
+      id: issueId('ownership', [
+        `record ${item.id}`,
+        ...albumCandidates.flatMap(c =>
+          c.sources.map(s => `${s.artist}|${s.album}`)
+        ),
+      ]),
+      kind: 'ownership' as const,
+      group: 'ownership' as const,
+      confidence: 'likely' as const,
+      artist: display(albums.get(keys[0])!.artists.best),
+      candidates: ordered(candidates, record.id),
+      targetId: record.id,
+      evidence: [
+        `No plays count for your record "${title}"`,
+        ...(reasons.length > 0 ? reasons : ['Same title, written differently']),
+      ],
+      plays: candidates.reduce((n, c) => n + c.plays, 0),
+    };
+  });
+}
+
+/**
+ * Album mappings linked to a record that is no longer in the collection
+ * (sold, or added again as a new copy), one issue per missing record. The
+ * fix links its mappings to the one other copy you own with that artist and
+ * title, or else unlinks them, keeping the albums they count as one
+ * together (a mapping that only linked an album to its own name goes).
+ * Says nothing when the collection isn't loaded, or when so many links look
+ * broken that it is probably only partly loaded.
+ */
+function mappingIssues(
+  albumMappings: AlbumMapping[],
+  collection: CollectionItem[],
+  identity: PlayIdentityResolver,
+  albums: Map<string, AlbumTally>,
+  display: (name: string) => string
+): DetectedIssue[] {
+  if (collection.length === 0) return [];
+  const ids = new Set(collection.map(item => item.id));
+  const linked = albumMappings.filter(isCollectionLinked);
+  const broken = linked.filter(m => !ids.has(m.collectionId));
+  if (broken.length > Math.max(5, linked.length / 10)) return [];
+
+  const sourcePlays = new Map<string, number>();
+  for (const tally of albums.values()) {
+    for (const [key, source] of tally.sources) {
+      sourcePlays.set(key, (sourcePlays.get(key) ?? 0) + source.plays);
+    }
+  }
+  const recordName = (artist: string, title: string) =>
+    `${similarityKey(stripDiscogsSuffix(artist))}|${similarityKey(title)}`;
+  const nameOf = (m: AlbumMapping) =>
+    `${display(m.historyArtist)} — ${display(m.historyAlbum)}`;
+  const withoutDate = (m: AlbumMapping): Omit<AlbumMapping, 'createdAt'> => ({
+    historyArtist: m.historyArtist,
+    historyAlbum: m.historyAlbum,
+    collectionId: m.collectionId,
+    collectionArtist: m.collectionArtist,
+    collectionAlbum: m.collectionAlbum,
+  });
+
+  // Every mapping linked to one missing record is repaired together: one
+  // left linked would pull the others back to it (one-hop flattening)
+  const byRecord = new Map<number, AlbumMapping[]>();
+  for (const m of broken) {
+    byRecord.set(m.collectionId, [...(byRecord.get(m.collectionId) ?? []), m]);
+  }
+
+  return Array.from(byRecord, ([collectionId, mappings]) => {
+    const [first] = mappings;
+    const copies = collection.filter(
+      item =>
+        recordName(item.release.artist, item.release.title) ===
+        recordName(first.collectionArtist, first.collectionAlbum)
+    );
+    const copy =
+      new Set(copies.map(identity.recordKey)).size === 1
+        ? copies[0]
+        : undefined;
+    // Unlinked, a mapping to its own name does nothing, so it goes
+    const ownName = (m: AlbumMapping) =>
+      albumNameKey(m.historyArtist, m.historyAlbum) ===
+      albumNameKey(m.collectionArtist, m.collectionAlbum);
+    const removed = copy ? [] : mappings.filter(ownName);
+    const kept = copy ? mappings : mappings.filter(m => !ownName(m));
+    const from = nameOf(first);
+    return {
+      id: issueId('mapping-record-gone', [
+        ...mappings.map(m => albumNameKey(m.historyArtist, m.historyAlbum)),
+        `record ${collectionId}`,
+      ]),
+      kind: 'mapping-record-gone' as const,
+      group: 'mappings' as const,
+      confidence: 'likely' as const,
+      candidates: [],
+      targetId: '',
+      evidence: [
+        'The record it links to is no longer in your collection',
+        ...mappings.slice(1).map(m => `Also links "${nameOf(m)}"`),
+        copy
+          ? `You own another copy: "${copy.release.title}"`
+          : kept.length === 0
+            ? 'It only links the album to that record, so unlinking removes it'
+            : 'Unlinking keeps the albums it counts as one together',
+      ],
+      plays: mappings.reduce(
+        (n, m) =>
+          n +
+          (sourcePlays.get(albumNameKey(m.historyArtist, m.historyAlbum)) ?? 0),
+        0
+      ),
+      mapping: {
+        type: 'album' as const,
+        from,
+        to: `${first.collectionArtist} — ${first.collectionAlbum}`,
+      },
+      fixLabel: copy ? 'Link to your copy' : 'Unlink',
+      repair: {
+        summary: copy
+          ? `Linked "${from}" to your copy of "${copy.release.title}"`
+          : `Unlinked "${from}" from a record you no longer have`,
+        albumMappings: kept.map(m => ({
+          ...withoutDate(m),
+          collectionId: copy ? copy.id : 0,
+        })),
+        ...(removed.length > 0 && {
+          removeAlbumMappings: removed.map(withoutDate),
+        }),
+      },
+    };
+  });
 }

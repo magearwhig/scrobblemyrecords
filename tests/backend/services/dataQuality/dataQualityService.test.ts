@@ -10,6 +10,7 @@ import { ScrobbleHistoryStorage } from '../../../../src/backend/services/scrobbl
 import { TrackMappingService } from '../../../../src/backend/services/trackMappingService';
 import { FileStorage } from '../../../../src/backend/utils/fileStorage';
 import {
+  CollectionItem,
   DataQualityIssue,
   ScrobbleHistoryIndex,
 } from '../../../../src/shared/types';
@@ -69,8 +70,23 @@ function memoryStorage(files: Record<string, unknown> = {}) {
   };
 }
 
-function setup() {
-  const { files, storage } = memoryStorage();
+const record = (id: number, artist: string, title: string) =>
+  ({
+    id,
+    date_added: '2024-01-01T00:00:00Z',
+    release: { id, artist, title },
+  }) as unknown as CollectionItem;
+
+function setup({
+  collection = [],
+  albums = {},
+  files: initialFiles = {},
+}: {
+  collection?: CollectionItem[];
+  albums?: ScrobbleHistoryIndex['albums'];
+  files?: Record<string, unknown>;
+} = {}) {
+  const { files, storage } = memoryStorage(initialFiles);
   const mappingService = new MappingService(storage);
   const trackMappingService = new TrackMappingService(storage);
 
@@ -93,7 +109,9 @@ function setup() {
   };
 
   const historyStorage = {
-    getIndex: jest.fn().mockResolvedValue(index),
+    getIndex: jest
+      .fn()
+      .mockResolvedValue({ ...index, albums: { ...index.albums, ...albums } }),
     fuzzyNormalizeKey: (artist: string, name: string) =>
       `${artist.toLowerCase()}|${name.toLowerCase()}`,
   } as unknown as ScrobbleHistoryStorage;
@@ -110,7 +128,7 @@ function setup() {
     fileStorage: storage,
     historyStorage,
     playIdentity,
-    loadCollection: async () => [],
+    loadCollection: async () => collection,
     mappingService,
     trackMappingService,
     afterRulesChange,
@@ -349,6 +367,133 @@ describe('DataQualityService', () => {
     report = await service.getReport();
     expect(report.ignored).toEqual([]);
     expect(report.open.map(i => i.id)).toContain(issue.id);
+  });
+
+  it('links an album to a record no play counted for, and Undo unlinks it', async () => {
+    const { service, mappingService } = setup({
+      collection: [
+        record(7, 'Wavves', 'Afraid of Heights'),
+        record(8, 'Wavves', 'Dilaudid'),
+      ],
+      albums: { 'wavves|afraid of heights - ep': album({ Demon: 4 }) },
+    });
+    const issue = (await service.getReport()).open.find(
+      i => i.kind === 'ownership'
+    )!;
+    expect(issue.candidates.map(c => [c.name, c.plays])).toEqual([
+      ['Afraid of Heights', 0],
+      ['Afraid of Heights - Ep', 4],
+    ]);
+
+    const fix = await service.apply(issue.id);
+
+    expect(fix.summary).toBe(
+      'Counted "Afraid of Heights - Ep" as your record "Afraid of Heights" by Wavves'
+    );
+    expect(
+      await mappingService.getAlbumMapping('wavves', 'afraid of heights - ep')
+    ).toEqual(expect.objectContaining({ collectionId: 7 }));
+    expect(
+      (await service.getReport()).open.filter(i => i.kind === 'ownership')
+    ).toEqual([]);
+
+    await service.undo(fix.id);
+
+    expect(
+      await mappingService.getAlbumMapping('wavves', 'afraid of heights - ep')
+    ).toBeNull();
+  });
+
+  it('repairs a mapping linked to a record you no longer have, and Undo relinks it', async () => {
+    const gone = {
+      historyArtist: 'Wavves',
+      historyAlbum: 'Dilaudid',
+      collectionId: 99,
+      collectionArtist: 'Wavves',
+      collectionAlbum: 'Dilaudid',
+      createdAt: 42,
+    };
+    const { service, mappingService, files } = setup({
+      collection: [record(8, 'Wavves', 'King of the Beach')],
+      albums: { 'wavves|king of the beach': album({ Green: 1 }) },
+      files: {
+        'mappings/album-mappings.json': { schemaVersion: 1, mappings: [gone] },
+      },
+    });
+    const report = await service.getReport();
+    const issue = report.open.find(i => i.kind === 'mapping-record-gone')!;
+    expect(issue.fixLabel).toBe('Unlink');
+    expect(JSON.stringify(report)).not.toMatch(/"repair"/);
+
+    const fix = await service.apply(issue.id);
+    // It only linked the album to the record, so unlinking removes it
+    expect(
+      await mappingService.getAlbumMapping('wavves', 'dilaudid')
+    ).toBeNull();
+
+    await service.ignore(
+      (await service.getReport()).open.find(i => i.kind === 'album-suffix')!.id
+    );
+    await service.undo(fix.id);
+    expect(await mappingService.getAlbumMapping('wavves', 'dilaudid')).toEqual(
+      gone
+    );
+
+    await service.ignore(issue.id);
+    expect(files['data-quality/ignored.json']).toEqual(
+      expect.objectContaining({
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            issueId: issue.id,
+            label: 'Wavves — Dilaudid → Wavves — Dilaudid',
+          }),
+        ]),
+      })
+    );
+  });
+
+  it('unlinks an album merged into another album linked to the same missing record', async () => {
+    const link = (historyAlbum: string) => ({
+      historyArtist: 'Wavves',
+      historyAlbum,
+      collectionId: 99,
+      collectionArtist: 'Wavves',
+      collectionAlbum: 'Dilaudid',
+      createdAt: 42,
+    });
+    const { service, mappingService } = setup({
+      collection: [record(8, 'Wavves', 'King of the Beach')],
+      albums: { 'wavves|king of the beach': album({ Green: 1 }) },
+      files: {
+        'mappings/album-mappings.json': {
+          schemaVersion: 1,
+          mappings: [link('Dilaudid - EP'), link('Dilaudid')],
+        },
+      },
+    });
+    const issue = (await service.getReport()).open.find(
+      i => i.kind === 'mapping-record-gone'
+    )!;
+
+    const fix = await service.apply(issue.id);
+
+    expect(await mappingService.getAllAlbumMappings()).toEqual([
+      expect.objectContaining({
+        historyAlbum: 'Dilaudid - EP',
+        collectionId: 0,
+        collectionAlbum: 'Dilaudid',
+      }),
+    ]);
+    expect(
+      (await service.getReport()).open.filter(
+        i => i.kind === 'mapping-record-gone'
+      )
+    ).toEqual([]);
+
+    await service.undo(fix.id);
+    expect(
+      (await mappingService.getAllAlbumMappings()).map(m => m.collectionId)
+    ).toEqual([99, 99]);
   });
 
   it('keeps the journal on disk', async () => {

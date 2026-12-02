@@ -14,9 +14,7 @@ const PLAY_IDENTITY_MESSAGE =
 // block. All are record-to-plays lookups (the plays of an owned record or a
 // named album), which the resolver doesn't answer yet: see "Not yet moved" in
 // .plan/play-identity-plan.md. Delete a line when its file is moved.
-const PLAY_IDENTITY_NOT_YET_MOVED = [
-  'src/backend/services/albumMergeSuggestions.ts', // suggests merges from raw names
-];
+const PLAY_IDENTITY_NOT_YET_MOVED = [];
 
 module.exports = [
   // Base configuration for all files
@@ -199,7 +197,7 @@ module.exports = [
   // only through src/backend/services/playIdentity (see AGENTS.md). These
   // helpers apply part of the rules each, which is how pages came to
   // disagree. PLAY_IDENTITY_NOT_YET_MOVED lists files still using them; it
-  // only shrinks: move a file onto the resolver, then delete its line.
+  // only shrinks, and is empty now: extend the resolver instead of adding one.
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: [

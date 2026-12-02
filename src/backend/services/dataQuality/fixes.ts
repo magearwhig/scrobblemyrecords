@@ -13,6 +13,10 @@ export interface FixPlan {
   artistMappings: Array<Omit<ArtistMapping, 'createdAt'>>;
   albumMappings: Array<Omit<AlbumMapping, 'createdAt'>>;
   trackMappings: Array<Omit<TrackMapping, 'createdAt'>>;
+  /** Album mappings to delete (a repair) */
+  removeAlbumMappings?: Array<
+    Pick<AlbumMapping, 'historyArtist' | 'historyAlbum'>
+  >;
 }
 
 /** A target the issue can't take */
@@ -42,6 +46,17 @@ export function planFix(
   targetId: string,
   context: FixContext = {}
 ): FixPlan {
+  if (issue.repair) {
+    return {
+      summary: issue.repair.summary,
+      artistMappings: [],
+      albumMappings: issue.repair.albumMappings,
+      trackMappings: [],
+      ...(issue.repair.removeAlbumMappings && {
+        removeAlbumMappings: issue.repair.removeAlbumMappings,
+      }),
+    };
+  }
   const target = issue.candidates.find(c => c.id === targetId);
   if (!target) {
     throw new FixTargetError('That name is not one of this issue’s names');
@@ -98,8 +113,13 @@ export function planFix(
       break;
     }
 
-    case 'albums': {
-      plan.summary = `${counted}${issue.artist ? ` by ${issue.artist}` : ''}`;
+    case 'albums':
+    case 'ownership': {
+      const by = issue.artist ? ` by ${issue.artist}` : '';
+      plan.summary =
+        issue.group === 'ownership'
+          ? `Counted ${quotedList(others.map(c => c.name))} as your record "${target.name}"${by}`
+          : `${counted}${by}`;
       // A record link is kept; otherwise merge into the kept album's most
       // played name (album mappings follow it if that name is mapped too)
       const into = target.link
