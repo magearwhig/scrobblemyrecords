@@ -21,6 +21,7 @@ import createCollectionAnalyticsRouter from './backend/routes/collectionAnalytic
 import { createCompoundArtistRouter } from './backend/routes/compoundArtists';
 import createCratesRouter from './backend/routes/crates';
 import { registerCrateSuggestionRoutes } from './backend/routes/crateSuggestions';
+import { createDataQualityRouter } from './backend/routes/dataQuality';
 import createDiscardPileRouter from './backend/routes/discardPile';
 import { createEmbeddingsRouter } from './backend/routes/embeddings';
 import createExportRouter from './backend/routes/export';
@@ -61,6 +62,7 @@ import { CompoundArtistMappingService } from './backend/services/compoundArtistM
 import { CrateAlbumTableBuilder } from './backend/services/crateAlbumTable';
 import { CrateService } from './backend/services/crateService';
 import { CrateSuggestionService } from './backend/services/crateSuggestionService';
+import { DataQualityService } from './backend/services/dataQuality/dataQualityService';
 import { DiscardPileService } from './backend/services/discardPileService';
 import { DiscogsGenreEnricherService } from './backend/services/discogsGenreEnricherService';
 import { DiscogsService } from './backend/services/discogsService';
@@ -837,6 +839,38 @@ async function startServer() {
         statsService,
         artistNameResolver
       )
+    );
+
+    // Settings → Data Quality: fixes go through the mappings above, then
+    // artist aliases are rebuilt and cached stats refreshed
+    const dataQualityService = new DataQualityService({
+      fileStorage,
+      historyStorage,
+      playIdentity: playIdentityService,
+      loadCollection: async () => {
+        const username = (await authService.getUserSettings()).discogs.username;
+        return username
+          ? getAllCachedCollectionItems(username, fileStorage)
+          : [];
+      },
+      mappingService,
+      trackMappingService,
+      afterRulesChange: async () => {
+        await artistNameResolver.rebuild();
+        statsService.clearForgottenFavoritesCache();
+        void (async () => {
+          try {
+            await statsService.invalidateStatsCache();
+            await statsService.warmCache();
+          } catch (err) {
+            log.error('Failed to refresh stats after a data quality fix', err);
+          }
+        })();
+      },
+    });
+    app.use(
+      '/api/v1/data-quality',
+      createDataQualityRouter(dataQualityService)
     );
 
     // Inject resolver into services that support artist name resolution

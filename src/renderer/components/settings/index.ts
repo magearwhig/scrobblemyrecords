@@ -2,6 +2,7 @@ export { default as SettingsConnectionsSection } from './SettingsConnectionsSect
 export { default as SettingsIntegrationsSection } from './SettingsIntegrationsSection';
 export { default as SettingsMappingsSection } from './SettingsMappingsSection';
 export { default as SettingsFilingSection } from './SettingsFilingSection';
+export { default as SettingsDataQualitySection } from './SettingsDataQualitySection';
 export { default as SettingsFiltersSection } from './SettingsFiltersSection';
 export { default as SettingsWishlistSection } from './SettingsWishlistSection';
 export { default as SettingsBackupSection } from './SettingsBackupSection';

@@ -178,6 +178,55 @@ describe('createPlayIdentityResolver', () => {
     expect(moved.collectionItem).toBe(dogProblems);
   });
 
+  it('says which album name a play was looked up under, after track mappings', () => {
+    const resolve = resolverWith({
+      mapTrack: trackMapperFrom([
+        {
+          historyArtist: 'the format',
+          historyAlbum: 'b-sides',
+          historyTrack: 'time bomb (demo)',
+          cacheArtist: 'The Format',
+          cacheAlbum: 'Dog Problems (Bonus Track Version)',
+          cacheTrack: 'Time Bomb',
+          createdAt: 1,
+        },
+      ]),
+    });
+
+    expect(
+      resolve.play('The Format', 'B-Sides', 'Time Bomb (Demo)').albumSource
+    ).toEqual({
+      artist: 'The Format',
+      album: 'Dog Problems (Bonus Track Version)',
+    });
+    expect(
+      resolve.play('The Format', 'Dog Problems', 'Time Bomb').albumSource
+    ).toEqual({ artist: 'The Format', album: 'Dog Problems' });
+    expect(
+      resolve.play('The Format', null, 'Time Bomb').albumSource
+    ).toBeUndefined();
+  });
+
+  it('names the track mapping that placed a play', () => {
+    const mapping = {
+      historyArtist: 'the format',
+      historyAlbum: 'b-sides',
+      historyTrack: 'time bomb (demo)',
+      cacheArtist: 'The Format',
+      cacheAlbum: 'Dog Problems',
+      cacheTrack: 'Time Bomb',
+      createdAt: 1,
+    };
+    const resolve = resolverWith({ mapTrack: trackMapperFrom([mapping]) });
+
+    expect(
+      resolve.play('The Format', 'B-Sides', 'Time Bomb (Demo)').trackMapping
+    ).toBe(mapping);
+    expect(
+      resolve.play('The Format', 'Dog Problems', 'Time Bomb').trackMapping
+    ).toBeUndefined();
+  });
+
   it('keeps a same-album rename on its album', () => {
     const resolve = resolverWith({
       mapTrack: trackMapperFrom([

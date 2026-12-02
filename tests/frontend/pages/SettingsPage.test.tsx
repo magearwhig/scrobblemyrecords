@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import React from 'react';
@@ -6,6 +6,8 @@ import React from 'react';
 import { AppProvider } from '../../../src/renderer/context/AppContext';
 import { AuthProvider } from '../../../src/renderer/context/AuthContext';
 import SettingsPage from '../../../src/renderer/pages/SettingsPage';
+import ApiService from '../../../src/renderer/services/api';
+import { DataQualityIssue } from '../../../src/shared/types';
 
 const mockAuthValue = {
   authStatus: {
@@ -47,15 +49,67 @@ describe('SettingsPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders all six tabs', () => {
+  it('renders all seven tabs', () => {
     renderWithProviders(<SettingsPage />);
 
     expect(screen.getByText('Connections')).toBeInTheDocument();
     expect(screen.getByText('Integrations')).toBeInTheDocument();
     expect(screen.getByText('Mappings')).toBeInTheDocument();
+    expect(screen.getByText('Data Quality')).toBeInTheDocument();
     expect(screen.getByText('Filters')).toBeInTheDocument();
     expect(screen.getByText('Wishlist')).toBeInTheDocument();
     expect(screen.getByText('Backup')).toBeInTheDocument();
+  });
+
+  describe('Data Quality tab', () => {
+    const issue = (id: string) =>
+      ({
+        id,
+        kind: 'artist-spelling',
+        group: 'artists',
+        confidence: 'likely',
+        candidates: [
+          { id: 'a', name: `A ${id}`, plays: 2, spellings: [], canKeep: true },
+          { id: 'b', name: `B ${id}`, plays: 1, spellings: [], canKeep: true },
+        ],
+        targetId: 'a',
+        evidence: [],
+        plays: 3,
+      }) as DataQualityIssue;
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('badges the tab with the open issues and opens the list', async () => {
+      jest.spyOn(ApiService.prototype, 'getDataQuality').mockResolvedValue({
+        open: [issue('1'), issue('2')],
+        ignored: [],
+        applied: [],
+      });
+      renderWithProviders(<SettingsPage />);
+
+      const tab = screen.getByRole('tab', { name: /Data Quality/ });
+      expect(await within(tab).findByText('2')).toBeInTheDocument();
+
+      await user.click(tab);
+
+      expect(tab).toHaveClass('active');
+      expect(
+        await screen.findByRole('heading', { name: 'Artists (2)' })
+      ).toBeInTheDocument();
+    });
+
+    it('opens from the address, e.g. a link to ?tab=data-quality', async () => {
+      jest
+        .spyOn(ApiService.prototype, 'getDataQuality')
+        .mockResolvedValue({ open: [], ignored: [], applied: [] });
+      window.location.hash = '#settings?tab=data-quality';
+      renderWithProviders(<SettingsPage />);
+
+      expect(screen.getByRole('tab', { name: /Data Quality/ })).toHaveClass(
+        'active'
+      );
+      window.location.hash = '';
+    });
   });
 
   it('renders within a header card container', () => {

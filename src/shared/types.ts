@@ -413,6 +413,138 @@ export interface ForgottenArtist {
   ownedCoverUrl?: string;
 }
 
+/** A Data Quality rule that found names counted separately (Settings → Data Quality) */
+export type DataQualityKind =
+  | 'artist-spelling'
+  | 'album-suffix'
+  | 'album-edition'
+  | 'track-number'
+  | 'track-part'
+  /** An owned record no play counts for, and an album with plays like it */
+  | 'ownership'
+  /** A linked album mapping whose record isn't in the collection */
+  | 'mapping-record-gone'
+  /** A mapping that maps a name to itself */
+  | 'mapping-redundant'
+  /** A mapping no play is counted through */
+  | 'mapping-unused';
+
+export type DataQualityGroup =
+  | 'artists'
+  | 'albums'
+  | 'tracks'
+  | 'ownership'
+  | 'mappings';
+
+/** One of the names an issue says are the same thing */
+export interface DataQualityCandidate {
+  /** Stable within the issue (its play identity key) */
+  id: string;
+  /** Artist, album or track name to show */
+  name: string;
+  plays: number;
+  /** Every spelling counted as this name, most played first */
+  spellings: Array<{ name: string; plays: number }>;
+  /** Title of the owned record this album is */
+  ownedTitle?: string;
+  /** Whether this name can be the one kept */
+  canKeep: boolean;
+}
+
+/** Artists, albums or tracks counted separately that look like one thing */
+export interface DataQualityIssue {
+  /** Same for the same names on every scan */
+  id: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  confidence: 'likely';
+  /** The artist an album or track is by */
+  artist?: string;
+  /** The album a track is on */
+  album?: string;
+  candidates: DataQualityCandidate[];
+  /** The candidate proposed as the name to keep */
+  targetId: string;
+  evidence: string[];
+  /** Plays across all candidates */
+  plays: number;
+  /** Mappings group: the mapping the issue is about (no candidates) */
+  mapping?: {
+    type: 'album' | 'track';
+    from: string;
+    to: string;
+  };
+  /** The fix button, when it isn't "Count as one" */
+  fixLabel?: string;
+}
+
+/** A fix that was applied, and can be undone */
+export interface DataQualityAppliedFix {
+  id: string;
+  issueId: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  /** What the fix did, in plain words */
+  summary: string;
+  appliedAt: number;
+  /** Mappings it added or changed */
+  changes: number;
+}
+
+export interface DataQualityReport {
+  open: DataQualityIssue[];
+  ignored: DataQualityIssue[];
+  applied: DataQualityAppliedFix[];
+}
+
+/** An issue the user chose to leave as it is */
+export interface DataQualityIgnoredItem {
+  issueId: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  /** The names, for reading the file */
+  label: string;
+  ignoredAt: number;
+}
+
+export interface DataQualityIgnoredStore {
+  schemaVersion: 1;
+  items: DataQualityIgnoredItem[];
+  /**
+   * Suggested Album Merges dismissals already moved into `items`, so a
+   * restored issue stays restored
+   */
+  translatedMergeIds?: string[];
+}
+
+/** One mapping a fix added, changed or removed, as it was before and after */
+export interface DataQualityMappingChange<T> {
+  key: string;
+  before: T | null;
+  after: T | null;
+}
+
+/** An applied fix with every mapping it changed, so Undo can put them back */
+export interface DataQualityJournalEntry {
+  id: string;
+  issueId: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  summary: string;
+  appliedAt: number;
+  undoneAt?: number;
+  changes: {
+    artists: Array<DataQualityMappingChange<ArtistMapping>>;
+    albums: Array<DataQualityMappingChange<AlbumMapping>>;
+    tracks: Array<DataQualityMappingChange<TrackMapping>>;
+  };
+}
+
+export interface DataQualityJournalStore {
+  schemaVersion: 1;
+  entries: DataQualityJournalEntry[];
+}
+
 /**
  * Manual mapping from Last.fm album/artist names to Discogs collection items.
  * Used when automatic matching fails (e.g., different naming conventions).
@@ -448,40 +580,10 @@ export interface AlbumMappingsStore {
   mappings: AlbumMapping[];
 }
 
-/** A mapping to create when an album merge suggestion is accepted. */
-export type AlbumMergeMapping = Pick<
-  AlbumMapping,
-  | 'historyArtist'
-  | 'historyAlbum'
-  | 'collectionId'
-  | 'collectionArtist'
-  | 'collectionAlbum'
->;
-
-/** One album as it shows up today: a row in Top Albums. */
-export interface AlbumMergeSuggestionVersion {
-  artist: string;
-  album: string;
-  playCount: number;
-  /** Already linked to a collection item by an album mapping */
-  linked: boolean;
-  /** The version the others would be merged into */
-  isTarget: boolean;
-}
-
-/** Versions of one album that are still counted separately. */
-export interface AlbumMergeSuggestion {
-  /** Stable id for dismissing the suggestion */
-  id: string;
-  totalPlays: number;
-  /** Album the versions merge into; collectionId 0 means a history album */
-  target: { artist: string; album: string; collectionId: number };
-  versions: AlbumMergeSuggestionVersion[];
-  /** Mappings that merge every version into the target */
-  mappings: AlbumMergeMapping[];
-}
-
-/** Album merge suggestions the user dismissed. */
+/**
+ * Album merge suggestions the user dismissed (Suggested Album Merges, now
+ * Settings → Data Quality). Kept so old backups still import.
+ */
 export interface DismissedAlbumMergesStore extends VersionedStore {
   schemaVersion: 1;
   items: Array<{ id: string; dismissedAt: number }>;
@@ -2474,6 +2576,9 @@ export interface BackupData {
 
   /** Labels you set for albums you don't own (optional for older backups) */
   albumLabelOverrides?: Array<{ key: string; labels: string[]; setAt: number }>;
+  /** Data Quality: ignored issues and applied fixes (added 2026-12) */
+  dataQualityIgnored?: DataQualityIgnoredItem[];
+  dataQualityJournal?: DataQualityJournalEntry[];
 }
 
 /**
@@ -2528,6 +2633,9 @@ export interface BackupPreview {
   wishlistPrioritiesCount?: number;
   artistFilingOverridesCount?: number;
   albumLabelOverridesCount?: number;
+  dataQualityIgnoredCount?: number;
+  /** Applied fixes that have not been undone */
+  dataQualityFixesCount?: number;
 }
 
 /**
@@ -2571,6 +2679,8 @@ export interface BackupImportPreview {
     crateSuggestions?: ImportCategorySummary;
     artistFilingOverrides?: ImportCategorySummary;
     albumLabelOverrides?: ImportCategorySummary;
+    dataQualityIgnored?: ImportCategorySummary;
+    dataQualityJournal?: ImportCategorySummary;
     settingsWillMerge: boolean;
   };
 }

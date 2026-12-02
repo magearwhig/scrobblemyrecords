@@ -1,6 +1,7 @@
 # Data Quality
 
-Status: Planned, 2026-12-01. Not started. Design checked by the peer reviewer; its changes are folded in.
+Status: PR 1 and PR 2 built 2026-12-01 (branch feat/data-quality); PR 3 not started. Design checked by the peer reviewer;
+its changes are folded in.
 
 A Settings → **Data Quality** tab that finds artists, albums and tracks counted separately that are the same thing,
 and offers **Apply fix** or **Ignore** for each. Examples from real data: "The Murder City Devils" / "Murder City
@@ -78,6 +79,60 @@ Upper bounds, before mappings and play identity; many are already fixed or alrea
 
 Throughout: centralize alias rebuilding and stats invalidation for every mapping editor; bump `WARM_CACHE_VERSION`
 when grouping changes.
+
+## PR 1 as built (2026-12-01)
+
+- `services/dataQuality/detectors.ts`: one pass over resolved plays; artist spellings (leading/trailing "The", plus
+  punctuation and spacing the resolver doesn't fold: "Xiu Xiu" / "Xiuxiu"), album "- EP / - Single / [EP] / EP",
+  file-name track numbers (only on an album with two or more numbered names, never joining two different numbers),
+  part numbers. Issue ids hash kind + every source spelling, so a new spelling reopens an ignored issue.
+- `fixes.ts` builds the mappings on the server from a fresh scan: one artist alias per other name, from a spelling
+  with no alias yet (never replacing one, which could cut an artist off from its records); album mappings to the
+  kept album's most played name or its record link, and when one name is an album you own only it can be kept;
+  track mappings renaming each scrobbled spelling on its own album, or editing the mapping that already places it
+  (`PlayIdentity.trackMapping`), so a rename never moves a play.
+- `dataQualityService.ts`: scan cached by history (sync time, totals and the index's shape, which unresolved rules
+  change) + rules key; changes serialized; journal (`data-quality/journal.json`) holds before/after of each mapping
+  the fix saved, plus album mappings saving them re-pointed (one-hop flattening, reversed merges), but not other
+  edits saved meanwhile. Undo refuses if any changed since, and re-flattens album mappings. Ignore list
+  `data-quality/ignored.json`. Both are in backups.
+- UI after the peer reviewer's design pass: one row per issue, the change as the headline ("The Ramones → Ramones"
+  with plays), reasons beside it, **Count as one** / **Ignore**, and the name picker behind **Change name**.
+- Real data (scratch copy): 37 issues (28 artists, 6 albums, 3 tracks) in about 7 s cold; Apply then Undo of an
+  artist, album and track fix left all three mapping files byte-identical.
+- Not done in PR 1: a preferred display name (the kept name is shown where the app already prefers it), background
+  scan after a sync, "Apply all".
+
+## PR 2 as built (2026-12-01)
+
+- **Album editions** join the album rule: tags with edition words ("(Deluxe Edition)", "- 2012 Remaster",
+  "[Explicit] [+Digital Booklet]", "(U.S. Version)", store exclusives) are stripped before comparing, kind
+  `album-edition`; the plain title is kept over a more played edition. Not editions: live, demo, remix, mix,
+  re-recorded and "(Taylor's Version)", "(Spanish Version)", bare "(Extended)" and "(New Version)". Two copies of one
+  record count as one owner (`recordKey`).
+- **Suggested Album Merges removed** (service, routes, Settings → Mappings card); `PLAY_IDENTITY_NOT_YET_MOVED` is
+  empty. On real data it covers 84 of the card's 90 suggestions; the rest are recordings, not editions ("(Brie Larson
+  Vocal Version)", "[The Chainsmokers Extended Mix]") or unclear ("(Extended)", "(New Version)"). Artist-spelling
+  splits it used to suggest as album merges are artist issues now. Its dismissals weren't translated (there were
+  none); the file stays in backups.
+- **Your records** (`ownership`): a record no play resolves to (by `recordKey`, like `recordPlays`), and unowned
+  albums by the same artist (`ownedByArtist`) whose title matches apart from edition tags or "EP". Skipped when two
+  such records could claim the album or a source is already linked. The fix links the albums to the record; album
+  issues inside it are suppressed. Real data: 3 (Ready to Die, Kind of Blue, An Argument With Myself).
+- **Mappings** (`mapping-record-gone`): a linked album mapping whose record isn't in the collection. Fix: link to
+  the one other copy with that artist and title, else unlink (keeping the merge), or remove it when it only linked
+  an album to its own name. Skipped with no collection, or when more than max(5, 10%) of links look broken (a
+  partly loaded cache). Real data: 1.
+- One mappings issue per missing record, repairing every mapping linked to it at once (removals saved first): one
+  left linked would pull an unlinked one merged into it back to the record. An album issue where no name can be kept
+  (a link to a missing record) waits until that link is repaired.
+- Undo keeps a mapping it puts back in its place (`replace*Mappings`), since the first mapping into an album names
+  it and decides its record.
+- Dropped after the peer reviewer's design check: "unused" mappings (an album mapping can matter only as the route
+  for a track mapping) and "redundant" self-mappings (a self track mapping blocks fallbacks; an album one can set the
+  display name). Both need a with/without resolver comparison first.
+- Real data (scratch copy): 114 issues (28 artists, 79 albums, 3 tracks, 3 records, 1 mapping) in about 7 s cold;
+  Apply then Undo of an edition, ownership and unlink fix left all three mapping files byte-identical.
 
 ## Related
 

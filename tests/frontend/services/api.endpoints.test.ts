@@ -376,6 +376,42 @@ const specs: EndpointSpec[] = [
     call: api => api.getForgottenArtists(365, 50),
     expected: { artists: ['artist'], meta: { hiddenCount: 2 } },
   },
+  // Data Quality
+  {
+    name: 'getDataQuality',
+    verb: 'get',
+    url: '/data-quality',
+    call: api => api.getDataQuality(),
+    expected: DATA,
+  },
+  {
+    name: 'applyDataQualityFix',
+    verb: 'post',
+    url: '/data-quality/issues/abc/apply',
+    call: api => api.applyDataQualityFix('abc', 'keep'),
+    expected: DATA,
+  },
+  {
+    name: 'ignoreDataQualityIssue',
+    verb: 'post',
+    url: '/data-quality/issues/abc/ignore',
+    call: api => api.ignoreDataQualityIssue('abc'),
+    expected: RESOLVES,
+  },
+  {
+    name: 'restoreDataQualityIssue',
+    verb: 'delete',
+    url: '/data-quality/issues/abc/ignore',
+    call: api => api.restoreDataQualityIssue('abc'),
+    expected: RESOLVES,
+  },
+  {
+    name: 'undoDataQualityFix',
+    verb: 'post',
+    url: '/data-quality/fixes/f%201/undo',
+    call: api => api.undoDataQualityFix('f 1'),
+    expected: RESOLVES,
+  },
   {
     name: 'getDashboard',
     verb: 'get',

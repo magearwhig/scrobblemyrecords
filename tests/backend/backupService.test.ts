@@ -917,6 +917,96 @@ describe('BackupService', () => {
       ]);
     });
 
+    it('backs up and restores Data Quality: ignored issues and applied fixes', async () => {
+      const IGNORED = 'data-quality/ignored.json';
+      const JOURNAL = 'data-quality/journal.json';
+      const ignored = (issueId: string, ignoredAt: number) => ({
+        issueId,
+        kind: 'artist-spelling',
+        group: 'artists',
+        label: 'A / B',
+        ignoredAt,
+      });
+      const fix = (id: string, undoneAt?: number) => ({
+        id,
+        issueId: `issue-${id}`,
+        kind: 'album-suffix',
+        group: 'albums',
+        summary: 'Counted "A - EP" as "A"',
+        appliedAt: 10,
+        ...(undoneAt !== undefined && { undoneAt }),
+        changes: { artists: [], albums: [], tracks: [] },
+      });
+      await fileStorage.writeJSON(IGNORED, {
+        schemaVersion: 1,
+        items: [ignored('one', 10)],
+      });
+      await fileStorage.writeJSON(JOURNAL, {
+        schemaVersion: 1,
+        entries: [fix('f1')],
+      });
+
+      const preview = await service.getBackupPreview();
+      expect(preview.dataQualityIgnoredCount).toBe(1);
+      expect(preview.dataQualityFixesCount).toBe(1);
+      const backupJson = await service.exportBackup({
+        includeCredentials: false,
+      });
+      const data = JSON.parse(backupJson).data;
+      expect(data.dataQualityIgnored).toHaveLength(1);
+      expect(data.dataQualityJournal).toHaveLength(1);
+
+      // After the backup: f1 undone, another fix and another ignore
+      await fileStorage.writeJSON(IGNORED, {
+        schemaVersion: 1,
+        items: [ignored('two', 50)],
+      });
+      await fileStorage.writeJSON(JOURNAL, {
+        schemaVersion: 1,
+        entries: [fix('f1', 60), fix('f2')],
+      });
+      const importPreview = await service.previewImport(backupJson);
+      expect(importPreview.summary.dataQualityIgnored).toEqual({
+        new: 1,
+        existing: 0,
+      });
+      expect(importPreview.summary.dataQualityJournal).toEqual({
+        new: 0,
+        existing: 1,
+      });
+
+      await service.importBackup(backupJson, { mode: 'merge' });
+      type Ignored = { items: Array<{ issueId: string }> };
+      type Journal = { entries: Array<{ id: string; undoneAt?: number }> };
+      expect(
+        (await fileStorage.readJSON<Ignored>(IGNORED))!.items
+          .map(i => i.issueId)
+          .sort()
+      ).toEqual(['one', 'two']);
+      // A fix undone since the backup stays undone
+      expect(
+        (await fileStorage.readJSON<Journal>(JOURNAL))!.entries
+          .map(e => [e.id, e.undoneAt])
+          .sort()
+      ).toEqual([
+        ['f1', 60],
+        ['f2', undefined],
+      ]);
+
+      await service.importBackup(backupJson, { mode: 'replace' });
+      expect(
+        (await fileStorage.readJSON<Ignored>(IGNORED))!.items.map(
+          i => i.issueId
+        )
+      ).toEqual(['one']);
+      expect(
+        (await fileStorage.readJSON<Journal>(JOURNAL))!.entries.map(e => [
+          e.id,
+          e.undoneAt,
+        ])
+      ).toEqual([['f1', undefined]]);
+    });
+
     it('a replace restore of a backup with no crates clears them', async () => {
       const backupJson = await service.exportBackup({
         includeCredentials: false,

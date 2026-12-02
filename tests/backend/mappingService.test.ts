@@ -519,6 +519,135 @@ describe('MappingService', () => {
     });
   });
 
+  describe('replaceArtistMappings (undo)', () => {
+    it('removes and puts back exact mappings in one save, keeping createdAt', async () => {
+      await service.addArtistMapping({
+        historyArtist: 'Murder City Devils',
+        collectionArtist: 'The Murder City Devils',
+      });
+      const earlier = createArtistMapping({
+        historyArtist: 'MCD',
+        collectionArtist: 'Someone',
+        createdAt: 42,
+      });
+
+      await service.replaceArtistMappings(['murder city devils'], [earlier]);
+
+      expect(await service.getArtistMapping('Murder City Devils')).toBeNull();
+      const reloaded = new MappingService(fileStorage);
+      expect(await reloaded.getArtistMapping('MCD')).toEqual(earlier);
+    });
+  });
+
+  describe('replaceAlbumMappings (undo)', () => {
+    it('puts mappings back exactly, createdAt included', async () => {
+      await service.addAlbumMappings([
+        {
+          historyArtist: 'Wavves',
+          historyAlbum: 'Dilaudid - EP',
+          collectionId: 0,
+          collectionArtist: 'Wavves',
+          collectionAlbum: 'Dilaudid',
+        },
+      ]);
+      const earlier = createAlbumMapping({
+        historyArtist: 'X',
+        historyAlbum: 'A',
+        collectionId: 9,
+        collectionArtist: 'X',
+        collectionAlbum: 'B',
+        createdAt: 7,
+      });
+
+      await service.replaceAlbumMappings(
+        [{ historyArtist: 'wavves', historyAlbum: 'dilaudid - ep' }],
+        [earlier]
+      );
+
+      expect(
+        await service.getAlbumMapping('Wavves', 'Dilaudid - EP')
+      ).toBeNull();
+      const reloaded = new MappingService(fileStorage);
+      expect(await reloaded.getAlbumMapping('X', 'A')).toEqual(earlier);
+    });
+  });
+
+  describe('replace keeps a mapping put back in its place', () => {
+    // The first mapping into an album names it and decides its record, so
+    // undo must not move one to the end
+    it('album mappings', async () => {
+      const base = {
+        collectionId: 0,
+        collectionArtist: 'X',
+        collectionAlbum: 'B',
+      };
+      await service.addAlbumMappings([
+        { ...base, historyArtist: 'X', historyAlbum: 'A1' },
+        { ...base, historyArtist: 'X', historyAlbum: 'A2' },
+      ]);
+      const [first] = await service.getAllAlbumMappings();
+      await service.addAlbumMappings([
+        { ...first, collectionAlbum: 'C', collectionArtist: 'X' },
+      ]);
+
+      await service.replaceAlbumMappings([first], [first]);
+
+      expect(
+        (await service.getAllAlbumMappings()).map(m => m.historyAlbum)
+      ).toEqual(['A1', 'A2']);
+    });
+
+    it('artist mappings', async () => {
+      await service.addArtistMapping({
+        historyArtist: 'One',
+        collectionArtist: 'Uno',
+      });
+      await service.addArtistMapping({
+        historyArtist: 'Two',
+        collectionArtist: 'Dos',
+      });
+      const [first] = await service.getAllArtistMappings();
+
+      await service.replaceArtistMappings(['one'], [first]);
+
+      expect(
+        (await service.getAllArtistMappings()).map(m => m.historyArtist)
+      ).toEqual(['One', 'Two']);
+    });
+  });
+
+  describe('replaceAlbumMappings keeps mappings one hop deep', () => {
+    it('a mapping put back onto an album merged since follows it', async () => {
+      await service.addAlbumMappings([
+        {
+          historyArtist: 'X',
+          historyAlbum: 'B',
+          collectionId: 0,
+          collectionArtist: 'X',
+          collectionAlbum: 'D',
+        },
+      ]);
+
+      await service.replaceAlbumMappings(
+        [],
+        [
+          createAlbumMapping({
+            historyArtist: 'X',
+            historyAlbum: 'A',
+            collectionId: 0,
+            collectionArtist: 'X',
+            collectionAlbum: 'B',
+            createdAt: 7,
+          }),
+        ]
+      );
+
+      expect(await service.getAlbumMapping('X', 'A')).toEqual(
+        expect.objectContaining({ collectionAlbum: 'D', createdAt: 7 })
+      );
+    });
+  });
+
   describe('getAlbumMapping', () => {
     it('should return null when no mapping exists', async () => {
       // Act

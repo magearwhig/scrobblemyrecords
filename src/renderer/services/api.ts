@@ -7,7 +7,6 @@ import {
   AddDiscardPileItemRequest,
   AlbumIdentifier,
   AlbumMapping,
-  AlbumMergeSuggestion,
   AlbumPlayCountResponse,
   AlbumTracklistMatch,
   ApiResponse,
@@ -53,6 +52,8 @@ import {
   RecordStoreFilingJobStatus,
   RecordStoreFilingStatus,
   ExclusionSuggestion,
+  DataQualityAppliedFix,
+  DataQualityReport,
   ForgottenArtist,
   ForgottenTrack,
   HiddenAlbum,
@@ -1252,6 +1253,46 @@ class ApiService {
     return { artists: response.data.data, meta: response.data.meta };
   }
 
+  // ============================================
+  // Data Quality (Settings → Data Quality)
+  // ============================================
+
+  /** Open, ignored and applied: names counted separately that look like one */
+  async getDataQuality(): Promise<DataQualityReport> {
+    const response = await this.api.get('/data-quality');
+    return response.data.data;
+  }
+
+  /** Fix an issue, keeping `targetId`'s name (the proposed one if omitted) */
+  async applyDataQualityFix(
+    issueId: string,
+    targetId?: string
+  ): Promise<DataQualityAppliedFix> {
+    const response = await this.api.post(
+      `/data-quality/issues/${encodeURIComponent(issueId)}/apply`,
+      { targetId }
+    );
+    return response.data.data;
+  }
+
+  async ignoreDataQualityIssue(issueId: string): Promise<void> {
+    await this.api.post(
+      `/data-quality/issues/${encodeURIComponent(issueId)}/ignore`
+    );
+  }
+
+  async restoreDataQualityIssue(issueId: string): Promise<void> {
+    await this.api.delete(
+      `/data-quality/issues/${encodeURIComponent(issueId)}/ignore`
+    );
+  }
+
+  async undoDataQualityFix(fixId: string): Promise<void> {
+    await this.api.post(
+      `/data-quality/fixes/${encodeURIComponent(fixId)}/undo`
+    );
+  }
+
   /**
    * Get aggregated dashboard data for the homepage.
    * Returns all sections needed for the dashboard in a single call.
@@ -1329,17 +1370,6 @@ class ApiService {
       mappings,
     });
     return response.data.data;
-  }
-
-  /** Versions of the same album still counted separately, with fixes. */
-  async getAlbumMergeSuggestions(): Promise<AlbumMergeSuggestion[]> {
-    const response = await this.api.get('/suggestions/album-merge-suggestions');
-    return response.data.data;
-  }
-
-  /** Stop suggesting the merge with this id. */
-  async dismissAlbumMergeSuggestion(id: string): Promise<void> {
-    await this.api.post('/suggestions/album-merge-suggestions/dismiss', { id });
   }
 
   async removeDiscoveryAlbumMapping(
