@@ -4,6 +4,7 @@ Active plans and feature specs. Completed plans are in `done/`. Cancelled plans 
 
 | Plan | Status |
 |------|--------|
+| done/data-quality-plan.md | Complete -- 2026-12-02; Settings Data Quality tab: names counted separately, album editions (replacing Suggested Album Merges), records with no plays, broken record links, near matches with an Ollama opinion, bulk Count as one / Ignore / Restore / Undo; PRs 1-2 merged (#40), PR 3 on feat/data-quality-3; follow-ups listed in the plan |
 | done/collection-analytics-plan.md | Complete -- Feature 13, all 5 phases implemented |
 | done/listening-pattern-visualizations-plan.md | Complete -- Feature 14, all 6 capabilities implemented |
 | done/button-system-consolidation.md | Complete -- all 4 phases, 54 files migrated, legacy .btn CSS removed |
@@ -14,7 +15,6 @@ Active plans and feature specs. Completed plans are in `done/`. Cancelled plans 
 | done/album-pages-plan.md | Complete -- 2026-11-25; one album overview, one per-record scrobble screen, one artist page for collection and listening; step 1 (owned unplayed records on the artist page) merged (#37), step 2 (album page lists your records) and step 3 (album and record links in the URL, exact back links, server-side ownership by release) in the next PR |
 | forgotten-artists-plan.md | Built 2026-12-01 (branch feat/forgotten-artists), not merged; Forgotten Favorites Artists view; 6 follow-up ideas open |
 | emerging-favorites-plan.md | Idea -- 2026-12-01; new artists, albums and tracks you've started playing a lot (New and Rising); 3 open questions for the owner |
-| data-quality-plan.md | In progress -- 2026-12-01; Settings Data Quality tab: finds artists, albums and tracks counted separately, Apply fix / Ignore / Undo via mappings with an operation journal; PR 1 (framework + simple rules) and PR 2 (album editions replacing Suggested Album Merges, records with no plays, broken record links) built; PR 3 (fuzzy + Ollama) not started |
 | tech-debt.md | Active -- 20 open (0 P1, 6 P2, 14 P3), 47 completed; P1 quick wins, M31 and backup mapping files fixed 2026-10-11; dev-tool audit findings added 2026-11-01 |
 | done/wishlist-enhancements-plan.md | Complete -- all 4 enhancements implemented, tested, verified |
 | cancelled/spotify-integration-plan.md | Cancelled -- Spotify genre enrichment for embeddings |

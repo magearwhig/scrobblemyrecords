@@ -65,6 +65,7 @@ describe('SettingsPage', () => {
     const issue = (id: string) =>
       ({
         id,
+        revision: `r-${id}`,
         kind: 'artist-spelling',
         group: 'artists',
         confidence: 'likely',

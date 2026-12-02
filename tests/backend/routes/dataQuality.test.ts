@@ -4,6 +4,7 @@ import request from 'supertest';
 import { createDataQualityRouter } from '../../../src/backend/routes/dataQuality';
 import {
   DataQualityConflictError,
+  DataQualityJudgeUnavailableError,
   DataQualityNotFoundError,
   DataQualityService,
 } from '../../../src/backend/services/dataQuality/dataQualityService';
@@ -32,6 +33,12 @@ function setup() {
     undo: jest.fn().mockResolvedValue(undefined),
     ignore: jest.fn().mockResolvedValue(undefined),
     restore: jest.fn().mockResolvedValue(undefined),
+    applyMany: jest.fn().mockResolvedValue({ applied: [fix], skipped: [] }),
+    undoMany: jest.fn().mockResolvedValue({ undone: ['fix-1'], failed: [] }),
+    ignoreMany: jest.fn().mockResolvedValue(undefined),
+    restoreMany: jest.fn().mockResolvedValue(undefined),
+    startJudging: jest.fn().mockResolvedValue({ running: true }),
+    cancelJudging: jest.fn(),
   };
   const app = express();
   app.use(express.json());
@@ -61,7 +68,11 @@ describe('Data Quality routes', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, data: fix });
-    expect(service.apply).toHaveBeenCalledWith('abc', 'the murder city devils');
+    expect(service.apply).toHaveBeenCalledWith(
+      'abc',
+      'the murder city devils',
+      undefined
+    );
   });
 
   it('apply without a target keeps the proposed name', async () => {
@@ -69,7 +80,7 @@ describe('Data Quality routes', () => {
 
     await request(app).post('/api/v1/data-quality/issues/abc/apply').send({});
 
-    expect(service.apply).toHaveBeenCalledWith('abc', undefined);
+    expect(service.apply).toHaveBeenCalledWith('abc', undefined, undefined);
   });
 
   it('rejects a target that is not a string', async () => {
@@ -134,5 +145,91 @@ describe('Data Quality routes', () => {
 
     expect(res.status).toBe(500);
     expect(res.body.success).toBe(false);
+  });
+
+  it('POST /issues/:id/apply passes the revision shown', async () => {
+    const { app, service } = setup();
+    await request(app)
+      .post('/api/v1/data-quality/issues/abc/apply')
+      .send({ revision: 'r1' });
+    expect(service.apply).toHaveBeenCalledWith('abc', undefined, 'r1');
+  });
+
+  describe('bulk', () => {
+    it('POST /issues/apply applies several', async () => {
+      const { app, service } = setup();
+      const items = [
+        { issueId: 'a', revision: 'r' },
+        { issueId: 'b', targetId: 'x' },
+      ];
+
+      const res = await request(app)
+        .post('/api/v1/data-quality/issues/apply')
+        .send({ items });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({ applied: [fix], skipped: [] });
+      expect(service.applyMany).toHaveBeenCalledWith(items);
+    });
+
+    it('rejects a malformed list', async () => {
+      const { app } = setup();
+      for (const body of [
+        {},
+        { items: 'a' },
+        { items: [{ issueId: 1 }] },
+        { items: [{ issueId: 'a', targetId: 2 }] },
+      ]) {
+        const res = await request(app)
+          .post('/api/v1/data-quality/issues/apply')
+          .send(body);
+        expect(res.status).toBe(400);
+      }
+      const res = await request(app)
+        .post('/api/v1/data-quality/issues/ignore')
+        .send({ ids: [1] });
+      expect(res.status).toBe(400);
+    });
+
+    it('ignores, restores and undoes several', async () => {
+      const { app, service } = setup();
+      await request(app)
+        .post('/api/v1/data-quality/issues/ignore')
+        .send({ ids: ['a', 'b'] })
+        .expect(200);
+      await request(app)
+        .post('/api/v1/data-quality/issues/restore')
+        .send({ ids: ['a'] })
+        .expect(200);
+      const res = await request(app)
+        .post('/api/v1/data-quality/fixes/undo')
+        .send({ ids: ['fix-1'] })
+        .expect(200);
+      expect(service.ignoreMany).toHaveBeenCalledWith(['a', 'b']);
+      expect(service.restoreMany).toHaveBeenCalledWith(['a']);
+      expect(res.body.data).toEqual({ undone: ['fix-1'], failed: [] });
+    });
+  });
+
+  describe('judge', () => {
+    it('POST /judge starts asking Ollama; DELETE stops it', async () => {
+      const { app, service } = setup();
+      const res = await request(app)
+        .post('/api/v1/data-quality/judge')
+        .expect(200);
+      expect(res.body.data).toEqual({ running: true });
+      await request(app).delete('/api/v1/data-quality/judge').expect(200);
+      expect(service.cancelJudging).toHaveBeenCalled();
+    });
+
+    it('says when Ollama is off (503)', async () => {
+      const { app, service } = setup();
+      service.startJudging.mockRejectedValue(
+        new DataQualityJudgeUnavailableError('Ollama is off')
+      );
+      const res = await request(app).post('/api/v1/data-quality/judge');
+      expect(res.status).toBe(503);
+      expect(res.body.error).toBe('Ollama is off');
+    });
   });
 });

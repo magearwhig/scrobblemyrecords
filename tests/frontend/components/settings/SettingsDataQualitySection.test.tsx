@@ -13,6 +13,7 @@ import {
 
 const mcd: DataQualityIssue = {
   id: 'mcd',
+  revision: 'r-mcd',
   kind: 'artist-spelling',
   group: 'artists',
   confidence: 'likely',
@@ -42,6 +43,7 @@ const mcd: DataQualityIssue = {
 
 const dilaudid: DataQualityIssue = {
   id: 'dilaudid',
+  revision: 'r-dilaudid',
   kind: 'album-suffix',
   group: 'albums',
   confidence: 'likely',
@@ -70,6 +72,7 @@ const dilaudid: DataQualityIssue = {
 
 const hollow: DataQualityIssue = {
   id: 'hollow',
+  revision: 'r-hollow',
   kind: 'track-number',
   group: 'tracks',
   confidence: 'likely',
@@ -98,6 +101,7 @@ const hollow: DataQualityIssue = {
 
 const afraid: DataQualityIssue = {
   id: 'afraid',
+  revision: 'r-afraid',
   kind: 'ownership',
   group: 'ownership',
   confidence: 'likely',
@@ -129,6 +133,7 @@ const afraid: DataQualityIssue = {
 
 const gone: DataQualityIssue = {
   id: 'gone',
+  revision: 'r-gone',
   kind: 'mapping-record-gone',
   group: 'mappings',
   confidence: 'likely',
@@ -176,6 +181,17 @@ function setup(report: Partial<DataQualityReport> = {}) {
     ignoreDataQualityIssue: jest.fn().mockResolvedValue(undefined),
     restoreDataQualityIssue: jest.fn().mockResolvedValue(undefined),
     undoDataQualityFix: jest.fn().mockResolvedValue(undefined),
+    applyDataQualityFixes: jest.fn().mockResolvedValue({
+      applied: [appliedFix, appliedFix],
+      skipped: [],
+    }),
+    ignoreDataQualityIssues: jest.fn().mockResolvedValue(undefined),
+    restoreDataQualityIssues: jest.fn().mockResolvedValue(undefined),
+    undoDataQualityFixes: jest
+      .fn()
+      .mockResolvedValue({ undone: ['fix-1'], failed: [] }),
+    startDataQualityJudge: jest.fn().mockResolvedValue({}),
+    cancelDataQualityJudge: jest.fn().mockResolvedValue(undefined),
   };
   const onOpenCount = jest.fn();
   render(
@@ -290,7 +306,8 @@ describe('SettingsDataQualitySection', () => {
 
     expect(api.applyDataQualityFix).toHaveBeenCalledWith(
       'mcd',
-      'murder city devils'
+      'murder city devils',
+      'r-mcd'
     );
     expect(
       await screen.findByText(
@@ -395,7 +412,11 @@ describe('SettingsDataQualitySection', () => {
     expect(issue.queryByRole('button', { name: 'Change name' })).toBeNull();
 
     await userEvent.click(issue.getByRole('button', { name: 'Count as one' }));
-    expect(api.applyDataQualityFix).toHaveBeenCalledWith('afraid', 'record:7');
+    expect(api.applyDataQualityFix).toHaveBeenCalledWith(
+      'afraid',
+      'record:7',
+      'r-afraid'
+    );
   });
 
   it('a mapping issue shows the mapping, and its fix by name', async () => {
@@ -417,7 +438,11 @@ describe('SettingsDataQualitySection', () => {
     expect(issue.queryByRole('button', { name: 'Count as one' })).toBeNull();
 
     await userEvent.click(issue.getByRole('button', { name: 'Unlink' }));
-    expect(api.applyDataQualityFix).toHaveBeenCalledWith('gone', undefined);
+    expect(api.applyDataQualityFix).toHaveBeenCalledWith(
+      'gone',
+      undefined,
+      'r-gone'
+    );
   });
 
   it('says when there is nothing to fix', async () => {
@@ -443,5 +468,214 @@ describe('SettingsDataQualitySection', () => {
     expect(
       await screen.findByRole('heading', { name: 'Artists (1)' })
     ).toBeInTheDocument();
+  });
+
+  describe('possible matches', () => {
+    const near: DataQualityIssue = {
+      ...hollow,
+      id: 'near',
+      revision: 'r-near',
+      kind: 'track-near',
+      confidence: 'possible',
+      candidates: [
+        { ...hollow.candidates[0], id: 'a', name: 'Carparts', plays: 9 },
+        { ...hollow.candidates[1], id: 'b', name: 'Carports', plays: 1 },
+      ],
+      targetId: 'a',
+      evidence: ['Names one letter apart'],
+      aiVerdict: {
+        verdict: 'same',
+        keep: 'a',
+        reason: '"Carports" is a typo.',
+        evidence: ['Names one letter apart'],
+        model: 'qwen3.5:9b',
+      },
+    };
+
+    it('are labelled, with what Ollama thought', async () => {
+      setup({ open: [near] });
+      await screen.findByRole('heading', { name: 'Tracks (1)' });
+      const issue = within(card(/Carports/));
+
+      expect(issue.getByText('Possible match')).toBeInTheDocument();
+      expect(
+        issue.getByText('Ollama (qwen3.5:9b): the same. "Carports" is a typo.')
+      ).toBeInTheDocument();
+    });
+
+    it('Ask Ollama asks about the open possible matches', async () => {
+      const { api } = setup({
+        open: [near],
+        judge: {
+          available: true,
+          running: false,
+          done: 0,
+          total: 0,
+          failed: 0,
+          pending: 1,
+          model: 'qwen3.5:9b',
+        },
+      });
+      await userEvent.click(
+        await screen.findByRole('button', {
+          name: 'Ask Ollama about 1 possible match',
+        })
+      );
+      expect(api.startDataQualityJudge).toHaveBeenCalled();
+    });
+
+    it('shows progress while asking, and Cancel stops it', async () => {
+      const { api } = setup({
+        open: [near],
+        judge: {
+          available: true,
+          running: true,
+          done: 2,
+          total: 5,
+          failed: 0,
+          pending: 3,
+          model: 'qwen3.5:9b',
+        },
+      });
+      expect(
+        await screen.findByText('Asking qwen3.5:9b… 2 of 5')
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(api.cancelDataQualityJudge).toHaveBeenCalled();
+    });
+
+    it('says how to turn Ollama on when it is off', async () => {
+      setup({
+        open: [near],
+        judge: {
+          available: false,
+          running: false,
+          done: 0,
+          total: 0,
+          failed: 0,
+          pending: 0,
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Turn on Ollama in Settings → AI to get its opinion on possible matches.'
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('bulk', () => {
+    const select = (name: RegExp) =>
+      userEvent.click(within(card(name)).getByRole('checkbox'));
+
+    it('selects issues and counts them as one in one go, with the name each row shows', async () => {
+      const { api } = setup();
+      await screen.findByRole('heading', { name: 'Artists (1)' });
+      // Keep the other name on one row first
+      const issue = within(card(/Murder City Devils/));
+      await userEvent.click(issue.getByRole('button', { name: 'Change name' }));
+      await userEvent.click(
+        issue.getByRole('radio', { name: /^Murder City Devils/ })
+      );
+      await select(/Murder City Devils/);
+      await select(/Hollow Bedroom/);
+
+      const toolbar = screen.getByRole('toolbar', { name: 'Selected issues' });
+      expect(within(toolbar).getByText('2 selected')).toBeInTheDocument();
+      await userEvent.click(
+        within(toolbar).getByRole('button', { name: 'Count as one (2)' })
+      );
+
+      expect(api.applyDataQualityFixes).toHaveBeenCalledWith([
+        {
+          issueId: 'mcd',
+          targetId: 'murder city devils',
+          revision: 'r-mcd',
+        },
+        { issueId: 'hollow', targetId: 'clean', revision: 'r-hollow' },
+      ]);
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Counted 2 as one'
+      );
+      expect(screen.queryByRole('toolbar')).toBeNull();
+    });
+
+    it('lists the ones it left, with why', async () => {
+      const { api } = setup();
+      api.applyDataQualityFixes.mockResolvedValue({
+        applied: [appliedFix],
+        skipped: [
+          {
+            issueId: 'hollow',
+            reason:
+              'Depends on another fix in this batch: run it again to fix it',
+          },
+        ],
+      });
+      await screen.findByRole('heading', { name: 'Artists (1)' });
+      await userEvent.click(
+        screen.getByRole('checkbox', { name: 'Select all Artists' })
+      );
+      await userEvent.click(
+        screen.getByRole('checkbox', { name: 'Select all Tracks' })
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Count as one (2)' })
+      );
+
+      const status = await screen.findByRole('status');
+      expect(status).toHaveTextContent('Counted 1 as one. 1 left as it is:');
+      expect(status).toHaveTextContent(
+        'Hollow Bedroom: Depends on another fix in this batch: run it again to fix it'
+      );
+    });
+
+    it('leaves possible matches out of Count as one, but ignores them', async () => {
+      const near: DataQualityIssue = {
+        ...hollow,
+        id: 'near',
+        revision: 'r-near',
+        kind: 'track-near',
+        confidence: 'possible',
+      };
+      const { api } = setup({ open: [near] });
+      await screen.findByRole('heading', { name: 'Tracks (1)' });
+      await userEvent.click(
+        screen.getByRole('checkbox', { name: 'Select all Tracks' })
+      );
+
+      expect(
+        screen.getByRole('button', { name: 'Count as one (0)' })
+      ).toBeDisabled();
+      expect(
+        screen.getByText('Possible matches are counted as one one at a time')
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Ignore (1)' }));
+      expect(api.ignoreDataQualityIssues).toHaveBeenCalledWith(['near']);
+    });
+
+    it('restores and undoes several', async () => {
+      const { api } = setup({ ignored: [mcd, dilaudid] });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Ignored (2)' })
+      );
+      await userEvent.click(
+        screen.getByRole('checkbox', { name: 'Select all Artists' })
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Restore (1)' })
+      );
+      expect(api.restoreDataQualityIssues).toHaveBeenCalledWith(['mcd']);
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Applied (1)' })
+      );
+      await userEvent.click(
+        screen.getByRole('checkbox', { name: 'Select all applied fixes' })
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Undo (1)' }));
+      expect(api.undoDataQualityFixes).toHaveBeenCalledWith(['fix-1']);
+      expect(await screen.findByRole('status')).toHaveTextContent('Undid 1');
+    });
   });
 });

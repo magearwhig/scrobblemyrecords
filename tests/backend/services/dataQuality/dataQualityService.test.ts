@@ -1,5 +1,6 @@
 import {
   DataQualityConflictError,
+  DataQualityJudgeUnavailableError,
   DataQualityNotFoundError,
   DataQualityService,
 } from '../../../../src/backend/services/dataQuality/dataQualityService';
@@ -77,14 +78,21 @@ const record = (id: number, artist: string, title: string) =>
     release: { id, artist, title },
   }) as unknown as CollectionItem;
 
+interface FakeJudge {
+  model: jest.Mock;
+  ask: jest.Mock;
+}
+
 function setup({
   collection = [],
   albums = {},
   files: initialFiles = {},
+  judge,
 }: {
   collection?: CollectionItem[];
   albums?: ScrobbleHistoryIndex['albums'];
   files?: Record<string, unknown>;
+  judge?: FakeJudge;
 } = {}) {
   const { files, storage } = memoryStorage(initialFiles);
   const mappingService = new MappingService(storage);
@@ -133,6 +141,7 @@ function setup({
     trackMappingService,
     afterRulesChange,
     now: () => clock++,
+    ...(judge && { judge }),
   });
   return {
     service,
@@ -520,6 +529,319 @@ describe('DataQualityService', () => {
           },
         }),
       ],
+    });
+  });
+
+  describe('bulk', () => {
+    it('applies several issues on one scan, each undoable alone, refreshing once', async () => {
+      const { service, afterRulesChange } = setup();
+      const open = (await service.getReport()).open;
+      afterRulesChange.mockClear();
+
+      const result = await service.applyMany(
+        open.map(i => ({ issueId: i.id }))
+      );
+
+      expect(result.applied).toHaveLength(3);
+      expect(result.skipped).toEqual([]);
+      expect(afterRulesChange).toHaveBeenCalledTimes(1);
+      const report = await service.getReport();
+      expect(report.open).toEqual([]);
+      expect(report.applied).toHaveLength(3);
+
+      await service.undo(result.applied[1].id);
+      expect((await service.getReport()).open).toHaveLength(1);
+    });
+
+    it('leaves a fix by an artist already fixed in the batch for the next run', async () => {
+      const { service } = setup({
+        albums: {
+          'murder city devils|in name and blood': album({ Rum: 2 }),
+          'murder city devils|in name and blood - ep': album({ Rum: 1 }),
+        },
+      });
+      const open = (await service.getReport()).open;
+      const artist = open.find(i => i.kind === 'artist-spelling')!;
+      const ep = open.find(
+        i => i.kind === 'album-suffix' && i.artist === 'Murder City Devils'
+      )!;
+
+      const result = await service.applyMany([
+        { issueId: artist.id },
+        { issueId: ep.id },
+      ]);
+
+      expect(result.applied.map(f => f.issueId)).toEqual([artist.id]);
+      expect(result.skipped).toEqual([
+        {
+          issueId: ep.id,
+          reason:
+            'Depends on another fix in this batch: run it again to fix it',
+        },
+      ]);
+    });
+
+    it('refreshes after a batch whose first fix failed part way', async () => {
+      const { service, mappingService, afterRulesChange } = setup();
+      const issue = (await service.getReport()).open.find(
+        i => i.kind === 'album-suffix'
+      )!;
+      jest
+        .spyOn(mappingService, 'addAlbumMappings')
+        .mockRejectedValueOnce(new Error('disk full'));
+      afterRulesChange.mockClear();
+
+      await expect(service.applyMany([{ issueId: issue.id }])).rejects.toThrow(
+        'disk full'
+      );
+      expect(afterRulesChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses an issue that changed since it was shown', async () => {
+      const { service } = setup();
+      const issue = (await service.getReport()).open[0];
+      expect(issue.revision).toMatch(/^[0-9a-f]{12}$/);
+
+      await expect(
+        service.apply(issue.id, undefined, 'stale')
+      ).rejects.toBeInstanceOf(DataQualityNotFoundError);
+      const result = await service.applyMany([
+        { issueId: issue.id, revision: 'stale' },
+      ]);
+      expect(result.skipped).toEqual([
+        {
+          issueId: issue.id,
+          reason: 'Changed since it was shown: reload to see it now',
+        },
+      ]);
+      await service.apply(issue.id, undefined, issue.revision);
+    });
+
+    it('skips an issue already fixed in the batch, or sharing a name with one', async () => {
+      const { service } = setup({
+        collection: [
+          record(7, 'Shearwater', 'Palo Santo'),
+          record(8, 'Shearwater', 'Palo Santo (Deluxe)'),
+        ],
+        albums: {
+          'shearwater|palo santo - ep': album({ Seventy: 4 }),
+          'shearwater|palo santo (deluxe)': album({ Seventy: 2 }),
+        },
+      });
+      const open = (await service.getReport()).open;
+      const edition = open.find(i => i.kind === 'album-edition')!;
+      const ownership = open.find(i => i.kind === 'ownership')!;
+      expect(edition).toBeDefined();
+      expect(ownership).toBeDefined();
+
+      const result = await service.applyMany([
+        { issueId: edition.id },
+        { issueId: edition.id },
+        { issueId: ownership.id },
+        { issueId: 'gone' },
+      ]);
+
+      expect(result.applied.map(f => f.issueId)).toEqual([edition.id]);
+      expect(result.skipped).toEqual([
+        { issueId: edition.id, reason: 'Already in this batch' },
+        {
+          issueId: ownership.id,
+          reason: 'Shares a name with another fix in this batch',
+        },
+        { issueId: 'gone', reason: 'No longer found: it may already be fixed' },
+      ]);
+    });
+
+    it("undoes several fixes, newest first, reporting the ones it can't", async () => {
+      const { service, mappingService, afterRulesChange } = setup();
+      const open = (await service.getReport()).open;
+      const { applied } = await service.applyMany(
+        open.map(i => ({ issueId: i.id }))
+      );
+      const artistFix = applied.find(f => f.kind === 'artist-spelling')!;
+      await mappingService.addArtistMapping({
+        historyArtist: 'murder city devils',
+        collectionArtist: 'Someone Else',
+      });
+      afterRulesChange.mockClear();
+
+      const result = await service.undoMany(applied.map(f => f.id));
+
+      expect(result.undone.sort()).toEqual(
+        applied
+          .filter(f => f !== artistFix)
+          .map(f => f.id)
+          .sort()
+      );
+      expect(result.failed).toEqual([
+        {
+          id: artistFix.id,
+          reason: expect.stringMatching(/changed since/),
+        },
+      ]);
+      expect(afterRulesChange).toHaveBeenCalledTimes(1);
+      expect((await service.getReport()).applied.map(f => f.id)).toEqual([
+        artistFix.id,
+      ]);
+    });
+
+    it('ignores and restores several issues with one save each', async () => {
+      const { service, files } = setup();
+      const open = (await service.getReport()).open;
+      const ids = open.map(i => i.id);
+
+      await service.ignoreMany([...ids, 'gone']);
+      let report = await service.getReport();
+      expect(report.open).toEqual([]);
+      expect(report.ignored.map(i => i.id).sort()).toEqual([...ids].sort());
+      expect(
+        (files['data-quality/ignored.json'] as { items: unknown[] }).items
+      ).toHaveLength(3);
+
+      await service.restoreMany(ids.slice(0, 2));
+      report = await service.getReport();
+      expect(report.open.map(i => i.id).sort()).toEqual(ids.slice(0, 2).sort());
+    });
+  });
+
+  describe('asking Ollama about possible matches', () => {
+    const near = {
+      'the format|dog problems': album({ 'Dog Problems': 9, Snails: 3 }),
+      'teh format|dog problems': album({ 'Dog Problems': 1 }),
+    };
+    const same = JSON.stringify({
+      verdict: 'same',
+      keep: 'C1',
+      reason: '"Teh" is a typo.',
+      evidence: ['E1'],
+    });
+    const fakeJudge = (reply = same, digest = 'abc') => ({
+      model: jest.fn().mockResolvedValue({ name: 'qwen3.5:9b', digest }),
+      ask: jest.fn().mockResolvedValue(reply),
+    });
+    const possibleOf = async (service: DataQualityService) =>
+      (await service.getReport()).open.find(i => i.confidence === 'possible')!;
+
+    it('asks once per possible issue, saves the verdict and shows it', async () => {
+      const judge = fakeJudge();
+      const { service, files } = setup({ albums: near, judge });
+      expect((await service.getReport()).judge).toEqual(
+        expect.objectContaining({ available: true, pending: 1, running: false })
+      );
+
+      await service.startJudging();
+      await service.whenJudged();
+
+      const report = await service.getReport();
+      expect(report.judge).toEqual(
+        expect.objectContaining({
+          running: false,
+          done: 1,
+          total: 1,
+          failed: 0,
+          pending: 0,
+          model: 'qwen3.5:9b',
+        })
+      );
+      const issue = report.open.find(i => i.confidence === 'possible')!;
+      expect(issue.aiVerdict).toEqual({
+        verdict: 'same',
+        keep: 'the format',
+        reason: '"Teh" is a typo.',
+        evidence: ['Names one letter apart'],
+        model: 'qwen3.5:9b',
+      });
+      expect(files['data-quality/ai-verdicts.json']).toBeDefined();
+
+      await service.startJudging();
+      await service.whenJudged();
+      expect(judge.ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again after a malformed reply, or with another model version', async () => {
+      const judge = fakeJudge('not json');
+      const { service } = setup({ albums: near, judge });
+
+      await service.startJudging();
+      await service.whenJudged();
+      expect((await service.getReport()).judge?.failed).toBe(1);
+      expect((await possibleOf(service)).aiVerdict).toBeUndefined();
+
+      judge.ask.mockResolvedValue(same);
+      await service.startJudging();
+      await service.whenJudged();
+      expect((await possibleOf(service)).aiVerdict?.verdict).toBe('same');
+
+      judge.model.mockResolvedValue({ name: 'qwen3.5:9b', digest: 'new' });
+      // Starting looks the model up again (the report checks once a minute)
+      await service.startJudging();
+      await service.whenJudged();
+      expect(judge.ask).toHaveBeenCalledTimes(3);
+    });
+
+    it('starts one run when asked twice at once, and asks the model it started with', async () => {
+      const judge = fakeJudge();
+      const { service } = setup({ albums: near, judge });
+
+      await Promise.all([service.startJudging(), service.startJudging()]);
+      await service.whenJudged();
+
+      expect(judge.ask).toHaveBeenCalledTimes(1);
+      expect(judge.ask).toHaveBeenCalledWith(expect.any(Array), 'qwen3.5:9b');
+    });
+
+    it('leaves out ignored issues, and stops when cancelled', async () => {
+      const judge = fakeJudge();
+      const { service } = setup({ albums: near, judge });
+      let release!: () => void;
+      judge.ask.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            release = () => resolve(same);
+          })
+      );
+
+      await service.startJudging();
+      expect((await service.getReport()).judge?.running).toBe(true);
+      service.cancelJudging();
+      release();
+      await service.whenJudged();
+      expect((await service.getReport()).judge?.running).toBe(false);
+
+      await service.ignore((await possibleOf(service)).id);
+      judge.ask.mockClear();
+      await service.startJudging();
+      await service.whenJudged();
+      expect(judge.ask).not.toHaveBeenCalled();
+    });
+
+    it('looks the model up before scanning (a scan blocks for seconds)', async () => {
+      const judge = fakeJudge();
+      const { service, historyStorage } = setup({ albums: near, judge });
+      let answer!: (model: { name: string; digest: string }) => void;
+      judge.model.mockReturnValue(
+        new Promise(resolve => {
+          answer = resolve;
+        })
+      );
+
+      const report = service.getReport();
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(historyStorage.getIndex).not.toHaveBeenCalled();
+
+      answer({ name: 'qwen3.5:9b', digest: 'abc' });
+      expect((await report).judge?.available).toBe(true);
+    });
+
+    it('says when Ollama is off', async () => {
+      const judge = fakeJudge();
+      judge.model.mockResolvedValue(null);
+      const { service } = setup({ albums: near, judge });
+
+      expect((await service.getReport()).judge?.available).toBe(false);
+      await expect(service.startJudging()).rejects.toBeInstanceOf(
+        DataQualityJudgeUnavailableError
+      );
     });
   });
 });

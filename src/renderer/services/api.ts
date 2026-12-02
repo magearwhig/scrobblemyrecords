@@ -53,6 +53,9 @@ import {
   RecordStoreFilingStatus,
   ExclusionSuggestion,
   DataQualityAppliedFix,
+  DataQualityBulkApplyResult,
+  DataQualityBulkUndoResult,
+  DataQualityJudgeStatus,
   DataQualityReport,
   ForgottenArtist,
   ForgottenTrack,
@@ -1263,16 +1266,56 @@ class ApiService {
     return response.data.data;
   }
 
-  /** Fix an issue, keeping `targetId`'s name (the proposed one if omitted) */
+  /**
+   * Fix an issue, keeping `targetId`'s name (the proposed one if omitted).
+   * With `revision`, the server refuses if the issue changed since it was
+   * shown.
+   */
   async applyDataQualityFix(
     issueId: string,
-    targetId?: string
+    targetId?: string,
+    revision?: string
   ): Promise<DataQualityAppliedFix> {
     const response = await this.api.post(
       `/data-quality/issues/${encodeURIComponent(issueId)}/apply`,
-      { targetId }
+      { targetId, revision }
     );
     return response.data.data;
+  }
+
+  /** Fix several issues at once; ones it can't fix now come back as skipped */
+  async applyDataQualityFixes(
+    items: Array<{ issueId: string; targetId?: string; revision?: string }>
+  ): Promise<DataQualityBulkApplyResult> {
+    const response = await this.api.post('/data-quality/issues/apply', {
+      items,
+    });
+    return response.data.data;
+  }
+
+  async ignoreDataQualityIssues(ids: string[]): Promise<void> {
+    await this.api.post('/data-quality/issues/ignore', { ids });
+  }
+
+  async restoreDataQualityIssues(ids: string[]): Promise<void> {
+    await this.api.post('/data-quality/issues/restore', { ids });
+  }
+
+  async undoDataQualityFixes(
+    ids: string[]
+  ): Promise<DataQualityBulkUndoResult> {
+    const response = await this.api.post('/data-quality/fixes/undo', { ids });
+    return response.data.data;
+  }
+
+  /** Ask Ollama about the open possible matches, in the background */
+  async startDataQualityJudge(): Promise<DataQualityJudgeStatus> {
+    const response = await this.api.post('/data-quality/judge');
+    return response.data.data;
+  }
+
+  async cancelDataQualityJudge(): Promise<void> {
+    await this.api.delete('/data-quality/judge');
   }
 
   async ignoreDataQualityIssue(issueId: string): Promise<void> {

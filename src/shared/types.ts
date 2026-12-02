@@ -420,6 +420,10 @@ export type DataQualityKind =
   | 'album-edition'
   | 'track-number'
   | 'track-part'
+  /** Near matches (confidence possible): a typo, a title like another */
+  | 'artist-near'
+  | 'album-near'
+  | 'track-near'
   /** An owned record no play counts for, and an album with plays like it */
   | 'ownership'
   /** A linked album mapping whose record isn't in the collection */
@@ -457,7 +461,11 @@ export interface DataQualityIssue {
   id: string;
   kind: DataQualityKind;
   group: DataQualityGroup;
-  confidence: 'likely';
+  /**
+   * likely: a rule's match. possible: a near match (a typo, a title like
+   * another) that needs a look; never fixed in bulk
+   */
+  confidence: 'likely' | 'possible';
   /** The artist an album or track is by */
   artist?: string;
   /** The album a track is on */
@@ -476,6 +484,55 @@ export interface DataQualityIssue {
   };
   /** The fix button, when it isn't "Count as one" */
   fixLabel?: string;
+  /**
+   * Changes when anything shown changes (plays, names, what can be kept), so
+   * Apply can refuse a fix the user didn't see
+   */
+  revision: string;
+  /** Possible matches: what Ollama thought, for this evidence */
+  aiVerdict?: DataQualityAiVerdict;
+}
+
+/** Ollama's opinion on a possible match (advice only) */
+export interface DataQualityAiVerdict {
+  verdict: 'same' | 'different' | 'unsure';
+  /** The candidate whose name it would keep */
+  keep?: string;
+  reason: string;
+  /** The evidence lines it relied on */
+  evidence: string[];
+  model: string;
+}
+
+/** Asking Ollama about possible matches, in the background */
+export interface DataQualityJudgeStatus {
+  /** Ollama is on in Settings → AI and answering */
+  available: boolean;
+  running: boolean;
+  /** This run (or the last one) */
+  done: number;
+  total: number;
+  /** Replies that weren't usable; asked again next run */
+  failed: number;
+  /** Open possible matches with no verdict for the current model */
+  pending: number;
+  model?: string;
+  error?: string;
+}
+
+/** Ollama verdicts, by issue (data-quality/ai-verdicts.json) */
+export interface DataQualityVerdictStore {
+  schemaVersion: 1;
+  verdicts: Record<
+    string,
+    Omit<DataQualityAiVerdict, 'model'> & {
+      /** sha1 of the prompt: a verdict shows only for the same evidence */
+      promptHash: string;
+      /** model name @ digest: another version asks again */
+      model: string;
+      at: number;
+    }
+  >;
 }
 
 /** A fix that was applied, and can be undone */
@@ -492,9 +549,24 @@ export interface DataQualityAppliedFix {
 }
 
 export interface DataQualityReport {
+  /** Asking Ollama about possible matches; absent when not set up */
+  judge?: DataQualityJudgeStatus;
   open: DataQualityIssue[];
   ignored: DataQualityIssue[];
   applied: DataQualityAppliedFix[];
+}
+
+/** What a bulk Count as one did */
+export interface DataQualityBulkApplyResult {
+  applied: DataQualityAppliedFix[];
+  /** Issues left as they were, with why */
+  skipped: Array<{ issueId: string; reason: string }>;
+}
+
+/** What a bulk Undo did */
+export interface DataQualityBulkUndoResult {
+  undone: string[];
+  failed: Array<{ id: string; reason: string }>;
 }
 
 /** An issue the user chose to leave as it is */
