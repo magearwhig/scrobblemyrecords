@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7809%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7860%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -890,8 +890,11 @@ View detailed listening history for any album:
 - Each row shows the change ("The Ramones 1 play → Ramones 111 plays"), why the names look the same ("Both have plays of …", "Your records credit …", "2 tracks in common", "Same title apart from "(Deluxe Edition)""), and **Count as one** (or **Link to your copy** / **Unlink**) and **Ignore**; **Change name** keeps another name
 - Apply adds the same mappings you can make by hand (artist alias, album merge, track mapping); your scrobbles aren't changed. Every fix is listed under **Applied** with **Undo**, which puts back exactly the mappings it changed, in their place, and refuses if one was edited since. Ignored issues can be restored
 - Checked on play identity, so anything already merged never shows up. Careful by default: two different records you own stay apart, an album linked to a record keeps its link, live, demo, remix and re-recorded versions ("(Taylor's Version)", "(Extended Mix)") aren't editions, and the same title under two different numbers (podcast episodes) is left alone
+- **Possible matches**: typos and near names, each a pair with evidence beyond the names: an artist one letter off that shares an album or tracks ("Teh Format"), an album with a title like another that shares most of its tracks ("Prince Among Thieves" / "A Prince Among Thieves"), a track one letter off on the same album ("Skycrapers", "Sin Eather"). Names differing in a number, a plural, a recording ("Live", "Remixed"), a tag ("(AM mix)" / "(FM mix)"), compilations, generic titles and collaborations are left alone. Labelled "Possible match"; counted as one only one at a time
+- **Ask Ollama** gives the local model's opinion on the open possible matches (same, different or not sure, with a one-line reason), in the background with progress and Cancel; it never applies anything. Uses the model in Settings → AI (qwen3.5:9b answered 39 of 44 reviewed cases right, about 2 seconds each), and asks again when the evidence or the model changes
+- **Bulk actions**: tick rows (or a group's "Select all") to **Count as one**, **Ignore**, **Restore** or **Undo** many at once. Each fix keeps the name its row shows and can still be undone alone; a fix touching an artist another fix in the batch changed waits for the next run, and anything that changed since the page loaded is left with a note
 - Replaces Suggested Album Merges (Settings → Mappings)
-- The tab's badge counts open issues; ignored issues and applied fixes are backed up
+- The tab's badge counts open issues; ignored issues and applied fixes are backed up (Ollama's verdicts are a cache, not backed up)
 
 ### 💾 Backup & Restore
 Protect your user-generated data with manual and automatic backups:

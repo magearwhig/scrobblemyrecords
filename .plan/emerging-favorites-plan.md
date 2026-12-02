@@ -13,7 +13,7 @@ Things the design has to handle:
 
 1. **New to your scrobbles isn't always new to you.** U2 and Midnight Oil look brand new but were probably never scrobbled. Say "first scrobbled", not "first heard", and offer Hide (shared with Discovery's hidden artists, as Forgotten Artists does).
 2. **A new album by an artist you already love is a different kind of new** (Trouble Mountain by Aesop Rock). Tag it "new from an artist you know", or keep it apart from new artists.
-3. **Spelling splits undercount.** "The Murder City Devils" (23) and "Murder City Devils" (12) count as two artists; merged they'd rank first. Depends on the data quality work (see data-quality-plan.md).
+3. **Spelling splits undercount.** "The Murder City Devils" (23) and "Murder City Devils" (12) count as two artists; merged they'd rank first. Depends on the data quality work (see done/data-quality-plan.md).
 
 ## Shape
 

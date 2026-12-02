@@ -1,6 +1,7 @@
 # Data Quality
 
-Status: PR 1 and PR 2 built 2026-12-01 (branch feat/data-quality); PR 3 not started. Design checked by the peer reviewer;
+Status: complete 2026-12-02. PR 1 and PR 2 merged (#40); PR 3 (near matches, Ollama judge) and bulk actions built
+on feat/data-quality-3. Follow-ups are listed at the end. Design checked by the peer reviewer;
 its changes are folded in.
 
 A Settings → **Data Quality** tab that finds artists, albums and tracks counted separately that are the same thing,
@@ -133,6 +134,48 @@ when grouping changes.
   display name). Both need a with/without resolver comparison first.
 - Real data (scratch copy): 114 issues (28 artists, 79 albums, 3 tracks, 3 records, 1 mapping) in about 7 s cold;
   Apply then Undo of an edition, ownership and unlink fix left all three mapping files byte-identical.
+
+## PR 3 and bulk actions as built (2026-12-02)
+
+- **Near matches**, confidence `possible`, each a pair (A like B and B like C never makes A like C), with evidence
+  beyond the names. Pairs one edit apart are found through one-deletion variants, not all pairs.
+  - `artist-near`: names one edit apart (keys of 6+ letters) that share a non-generic album title or 2+ tracks;
+    collaborations ("A & B", "feat.") left out.
+  - `album-near`: same artist, titles one or two edits apart or sharing half their words, 3+ shared tracks that are
+    half the smaller album's; not compilations, not different numbers, recordings ("Live", "Remixed") or tags.
+  - `track-near`: same album, one edit apart; not different numbers, plurals ("Mother"/"Mothers") or tags
+    ("(AM mix)"/"(FM mix)").
+  - Not done: track variants across albums (play identity counts a track per album; merging across albums is an
+    album merge); Discogs/MusicBrainz tracklists as evidence (rate limits; history only).
+  - Real data: 34 (3 albums, 31 tracks), almost all typos ("Skycrapers", "Sin Eather", "Zerø").
+- **Ollama judge** (`judge.ts`), advice only: the candidates with plays, a labelled sample of what was played, and
+  numbered evidence lines; reply `{verdict, keep, reason, evidence}` validated (keep must be a keepable candidate and
+  only with "same"; evidence limited to the issue's lines; malformed replies aren't cached and are asked again).
+  `think: false` (qwen answers in ~2 s instead of ~60 s). Background job outside the change queue, one at a time,
+  Cancel after the current question, progress in the report, a `jobStatusService` entry. Verdicts in
+  `data-quality/ai-verdicts.json`, shown only for the same prompt (evidence), asked again for another model digest;
+  not backed up (a cache). Model: Settings → AI. Benchmark on 44 reviewed cases (the real near matches plus hard
+  negatives): qwen3.5:9b 39 right / 5 wrong, llama3.2 36/8, mistral 35/7 + 2 unsure. Its misses are borderline
+  ("Carparts"/"Carports", "Heroin"/"Heroine"), so it stays advice.
+- **Bulk actions**: Count as one, Ignore, Restore, Undo on ticked rows or a group's "Select all". `applyMany` scans
+  once and journals each fix (each undoable alone); skips, with a reason, an issue no longer found or changed since
+  shown (`revision`), a possible match (one at a time), one sharing a name with an earlier fix, and one touching an
+  artist an earlier fix changed (an alias changes how that artist's albums and records match; run again). A failed
+  save stops the batch. `undoMany` goes newest first by journal position, each with its own conflict check. One
+  refresh per batch. Rows keep the name picked with Change name. Real data: 74 of 84 fixed in 4.5 s (10 waited),
+  all undone in 4.4 s, mapping files byte-identical.
+- Single Apply also sends the revision, so a fix the user didn't see is refused.
+- Peer review of the code: a batch whose first fix failed part way didn't refresh aliases and stats; two quick
+  clicks on Ask Ollama started two runs; changing the model in Settings → AI mid-run saved the new model's answers
+  under the old one. Fixed with tests: refresh after any attempt, claim the run before awaiting, ask the run's model.
+
+## Follow-ups
+
+- A preferred display name (the kept name shows only where the app already prefers it).
+- A background scan after each sync.
+- Discogs/MusicBrainz tracklists as judge evidence, cached and rate limited.
+- "Unused" and "redundant" mapping checks, after a with/without resolver comparison.
+- One shared refresh (alias rebuild + stats invalidation) for every mapping editor in Settings → Mappings.
 
 ## Related
 

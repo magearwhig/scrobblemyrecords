@@ -826,3 +826,141 @@ describe('detectIssues: order', () => {
     ]);
   });
 });
+
+describe('detectIssues: near matches (possible)', () => {
+  const possible = (issues: ReturnType<typeof scan>) =>
+    issues.filter(i => i.confidence === 'possible');
+
+  it('finds an artist name one letter off that shares an album', () => {
+    const issues = possible(
+      scan([
+        entry('the format', 'dog problems', { 'Dog Problems': 9, Snails: 3 }),
+        entry('teh format', 'dog problems', { 'Dog Problems': 1 }),
+      ])
+    );
+    expect(issues).toHaveLength(1);
+    const [issue] = issues;
+    expect(issue.kind).toBe('artist-near');
+    expect(issue.group).toBe('artists');
+    expect(issue.candidates.map(c => [c.name, c.plays])).toEqual([
+      ['The Format', 12],
+      ['Teh Format', 1],
+    ]);
+    expect(issue.evidence).toEqual([
+      'Names one letter apart',
+      'Both have plays of "Dog Problems"',
+    ]);
+  });
+
+  it('needs more than a generic shared title, and leaves collaborations alone', () => {
+    expect(
+      possible(
+        scan([
+          entry('the pixies', 'greatest hits', { a: 1 }),
+          entry('the pixxes', 'greatest hits', { b: 1 }),
+          entry('aesop rock & blockhead', 'garbology', { c: 1 }),
+          entry('aesop rock & blockheads', 'garbology', { c: 1 }),
+          entry('sufjan stevens', 'carrie', { d: 1 }),
+          entry('sufjan stevenz', 'other', { e: 1 }),
+        ])
+      )
+    ).toEqual([]);
+  });
+
+  it('finds an album with a title like another that shares most of its tracks', () => {
+    const tracks = { 'Rattled by the Rush': 2, Fight: 2, Billie: 1, Jarvis: 1 };
+    const issues = possible(
+      scan([
+        entry(
+          '...and you will know us by the trail of dead',
+          'source tags & codes',
+          tracks
+        ),
+        entry('...and you will know us by the trail of dead', 'source codes', {
+          'Rattled by the Rush': 1,
+          Fight: 1,
+          Billie: 1,
+        }),
+      ])
+    );
+    expect(issues.map(i => i.kind)).toEqual(['album-near']);
+    expect(issues[0].evidence).toEqual([
+      '3 of 3 tracks in common',
+      'Titles alike: "Source Tags & Codes" and "Source Codes"',
+    ]);
+  });
+
+  it('keeps albums apart that differ in number, recording or are compilations', () => {
+    const tracks = { One: 1, Two: 1, Three: 1 };
+    expect(
+      possible(
+        scan([
+          entry('a', 'volume 1', tracks),
+          entry('a', 'volume 2', tracks),
+          entry('b', 'songs', tracks),
+          entry('b', 'songs (live)', tracks),
+          entry('b', 'songs (acoustic)', tracks),
+          entry('c', 'hits collection', tracks),
+          entry('c', 'hits', tracks),
+          entry('e', 'beast rest forth mouth', tracks),
+          entry('e', 'beast rest forth mouth: remixed', tracks),
+          entry('d', 'farther', { One: 1, Two: 1 }),
+          entry('d', 'further', { One: 1, Two: 1 }),
+        ])
+      )
+    ).toEqual([]);
+  });
+
+  it('finds a track name one letter off on the same album', () => {
+    const issues = possible(
+      scan([
+        entry('the national', 'boxer', {
+          'Fake Empire': 9,
+          'Fake Empier': 1,
+          Mistaken: 1,
+        }),
+      ])
+    );
+    expect(issues.map(i => i.kind)).toEqual(['track-near']);
+    expect(issues[0].candidates.map(c => c.name)).toEqual([
+      'Fake Empire',
+      'Fake Empier',
+    ]);
+  });
+
+  it('keeps tracks apart that differ in number, a plural or a tag', () => {
+    expect(
+      possible(
+        scan([
+          entry('a', 'album', {
+            'Song Part 1': 1,
+            'Song Part 2': 1,
+            Mother: 1,
+            Mothers: 1,
+            'Untitled 1': 1,
+            'Untitled 2': 1,
+            'My Radio (AM mix)': 1,
+            'My Radio (FM mix)': 1,
+            'Lovesong [demo]': 1,
+            'Lovesong [demos]': 1,
+          }),
+        ])
+      )
+    ).toEqual([]);
+  });
+
+  it('pairs names, never chaining one near match onto another', () => {
+    const issues = possible(
+      scan([entry('x', 'album', { Abcdefgh: 1, Abcdefgx: 1, Abcdefxx: 1 })])
+    );
+    expect(issues.map(i => i.candidates.length)).toEqual([2, 2]);
+  });
+
+  it('says nothing about names a rule already matched', () => {
+    const issues = scan([
+      entry('the murder city devils', 'empty bottles', { Dancin: 3 }),
+      entry('murder city devils', 'empty bottles', { Dancin: 1 }),
+    ]);
+    expect(issues.map(i => i.kind)).toEqual(['artist-spelling']);
+  });
+});

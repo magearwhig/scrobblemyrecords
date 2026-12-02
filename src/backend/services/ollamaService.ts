@@ -35,6 +35,12 @@ export interface ChatOptions {
    * Top-p sampling. Default: 0.9
    */
   topP?: number;
+  /**
+   * Whether a thinking model (e.g. qwen3) reasons before answering. False
+   * answers short questions in seconds instead of a minute. Left out by
+   * default.
+   */
+  think?: boolean;
 }
 
 export interface OllamaResponse {
@@ -209,6 +215,9 @@ export class OllamaService {
       // Add format: "json" for guaranteed valid JSON output
       if (jsonMode) {
         requestBody.format = 'json';
+      }
+      if (options?.think !== undefined) {
+        requestBody.think = options.think;
       }
 
       const response = await fetch(`${this.settings.baseUrl}/api/chat`, {

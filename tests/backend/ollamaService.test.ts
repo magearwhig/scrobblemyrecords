@@ -317,6 +317,22 @@ describe('OllamaService', () => {
       expect(body.options.temperature).toBe(0.3); // Lower for JSON mode
     });
 
+    it("passes think: false to skip a thinking model's reasoning, and leaves it out by default", async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => ({ message: { content: '{}' } }),
+      });
+      const messages = [{ role: 'user' as const, content: 'Hello' }];
+
+      await service.chat(messages, { jsonMode: true, think: false });
+      await service.chat(messages);
+
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).think).toBe(false);
+      expect(JSON.parse(mockFetch.mock.calls[1][1].body)).not.toHaveProperty(
+        'think'
+      );
+    });
+
     it('should use default temperature 0.7 when not in JSON mode', async () => {
       // Arrange
       mockFetch.mockResolvedValue({

@@ -1,7 +1,8 @@
-import { ArrowRight, SearchCheck } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowRight, Bot, SearchCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  DataQualityAiVerdict,
   DataQualityAppliedFix,
   DataQualityGroup,
   DataQualityIssue,
@@ -25,6 +26,13 @@ const GROUPS: Array<{ group: DataQualityGroup; label: string }> = [
   { group: 'mappings', label: 'Mappings' },
 ];
 
+interface Notice {
+  kind: 'success' | 'error';
+  text: string;
+  /** What a bulk action left, one line each */
+  details?: string[];
+}
+
 const plays = (n: number) => `${n.toLocaleString()} play${n === 1 ? '' : 's'}`;
 
 /** The server's message for a failed request, else the error's own */
@@ -39,8 +47,12 @@ interface IssueCardProps {
   issue: DataQualityIssue;
   view: 'open' | 'ignored';
   busy: boolean;
-  /** Undefined for an issue with no names to choose from (a mapping) */
-  onApply: (targetId?: string) => void;
+  /** The name to keep (the proposed one until another is picked) */
+  targetId: string;
+  onTarget: (targetId: string) => void;
+  selected: boolean;
+  onSelect: (selected: boolean) => void;
+  onApply: () => void;
   onIgnore: () => void;
   onRestore: () => void;
 }
@@ -73,11 +85,77 @@ const IgnoreOrRestore: React.FC<{
   </Button>
 );
 
+/** What an issue is about, in a few words (checkbox labels, bulk results) */
+function issueLabel(issue: DataQualityIssue, targetId = issue.targetId) {
+  if (issue.mapping) return issue.mapping.from;
+  return (
+    issue.candidates.find(c => c.id === targetId)?.name ??
+    issue.candidates[0]?.name ??
+    ''
+  );
+}
+
+const VERDICT_WORDS: Record<DataQualityAiVerdict['verdict'], string> = {
+  same: 'the same',
+  different: 'different',
+  unsure: 'not sure',
+};
+
+/** "Possible match", and what Ollama thought of it */
+const PossibleNote: React.FC<{ issue: DataQualityIssue }> = ({ issue }) => {
+  if (issue.confidence !== 'possible') return null;
+  const ai = issue.aiVerdict;
+  return (
+    <>
+      <span className='dq-tag'>Possible match</span>
+      {ai && (
+        <div className={`dq-ai dq-ai--${ai.verdict}`}>
+          <Bot size={14} aria-hidden='true' className='dq-ai-icon' />
+          {`Ollama (${ai.model}): ${VERDICT_WORDS[ai.verdict]}. ${ai.reason}`}
+        </div>
+      )}
+    </>
+  );
+};
+
+/** The row's checkbox, for bulk actions */
+const SelectBox: React.FC<{
+  label: string;
+  selected: boolean;
+  busy: boolean;
+  onSelect: (selected: boolean) => void;
+}> = ({ label, selected, busy, onSelect }) => (
+  <input
+    type='checkbox'
+    className='dq-select'
+    aria-label={`Select ${label}`}
+    checked={selected}
+    disabled={busy}
+    onChange={e => onSelect(e.target.checked)}
+  />
+);
+
 /** A mapping that needs repair: the mapping, why, and its fix */
 const MappingCard: React.FC<
   IssueCardProps & { mapping: NonNullable<DataQualityIssue['mapping']> }
-> = ({ issue, mapping, view, busy, onApply, onIgnore, onRestore }) => (
+> = ({
+  issue,
+  mapping,
+  view,
+  busy,
+  selected,
+  onSelect,
+  onApply,
+  onIgnore,
+  onRestore,
+}) => (
   <li className='dq-row'>
+    <SelectBox
+      label={mapping.from}
+      selected={selected}
+      busy={busy}
+      onSelect={onSelect}
+    />
     <div className='dq-row-change'>
       <h5 className='dq-change'>
         <span className='dq-name'>{mapping.from}</span>{' '}
@@ -98,7 +176,7 @@ const MappingCard: React.FC<
 
     <div className='dq-actions'>
       {view === 'open' && (
-        <Button size='small' onClick={() => onApply()} disabled={busy}>
+        <Button size='small' onClick={onApply} disabled={busy}>
           {issue.fixLabel ?? 'Repair'}
         </Button>
       )}
@@ -128,11 +206,14 @@ const NamesCard: React.FC<IssueCardProps> = ({
   issue,
   view,
   busy,
+  targetId,
+  onTarget,
+  selected,
+  onSelect,
   onApply,
   onIgnore,
   onRestore,
 }) => {
-  const [targetId, setTargetId] = useState(issue.targetId);
   const [choosing, setChoosing] = useState(false);
   const kept =
     issue.candidates.find(c => c.id === targetId) ?? issue.candidates[0];
@@ -164,6 +245,12 @@ const NamesCard: React.FC<IssueCardProps> = ({
 
   return (
     <li className='dq-row'>
+      <SelectBox
+        label={issue.candidates.map(c => c.name).join(' / ')}
+        selected={selected}
+        busy={busy}
+        onSelect={onSelect}
+      />
       <div className='dq-row-change'>
         <h5 className='dq-change'>
           {others.map((c, i) => (
@@ -188,6 +275,7 @@ const NamesCard: React.FC<IssueCardProps> = ({
             Also scrobbled as &quot;{s.name}&quot; ({s.plays})
           </div>
         ))}
+        <PossibleNote issue={issue} />
         {choosing && (
           <fieldset className='dq-candidates' disabled={busy}>
             <legend className='dq-candidates-legend'>Name to keep</legend>
@@ -198,7 +286,7 @@ const NamesCard: React.FC<IssueCardProps> = ({
                   name={`dq-keep-${issue.id}`}
                   value={c.id}
                   checked={c.id === kept.id}
-                  onChange={() => setTargetId(c.id)}
+                  onChange={() => onTarget(c.id)}
                 />
                 <span>
                   {c.name} · {plays(c.plays)}
@@ -218,11 +306,7 @@ const NamesCard: React.FC<IssueCardProps> = ({
       <div className='dq-actions'>
         {view === 'open' ? (
           <>
-            <Button
-              size='small'
-              onClick={() => onApply(kept.id)}
-              disabled={busy}
-            >
+            <Button size='small' onClick={onApply} disabled={busy}>
               {issue.fixLabel ?? 'Count as one'}
             </Button>
             <IgnoreOrRestore
@@ -256,6 +340,34 @@ const NamesCard: React.FC<IssueCardProps> = ({
   );
 };
 
+/** A checkbox that selects every item in a list, showing "some" as mixed */
+const SelectAll: React.FC<{
+  label: string;
+  ids: string[];
+  selected: Set<string>;
+  busy: boolean;
+  onChange: (ids: string[], selected: boolean) => void;
+}> = ({ label, ids, selected, busy, onChange }) => {
+  const ref = useRef<HTMLInputElement>(null);
+  const count = ids.filter(id => selected.has(id)).length;
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.indeterminate = count > 0 && count < ids.length;
+    }
+  }, [count, ids.length]);
+  return (
+    <input
+      ref={ref}
+      type='checkbox'
+      className='dq-select'
+      aria-label={label}
+      checked={ids.length > 0 && count === ids.length}
+      disabled={busy || ids.length === 0}
+      onChange={e => onChange(ids, e.target.checked)}
+    />
+  );
+};
+
 interface SettingsDataQualitySectionProps {
   api: ApiService;
   /** Told the number of open issues after each load (the tab badge) */
@@ -266,7 +378,7 @@ interface SettingsDataQualitySectionProps {
  * Settings → Data Quality: artists, albums and tracks counted separately
  * that look like one thing ("The Murder City Devils" / "Murder City
  * Devils"), with Apply, Ignore and Undo. Fixes are mappings; see
- * .plan/data-quality-plan.md.
+ * .plan/done/data-quality-plan.md.
  */
 const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
   api,
@@ -276,12 +388,13 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [view, setView] = useState<View>('open');
-  const [notice, setNotice] = useState<{
-    kind: 'success' | 'error';
-    text: string;
-  } | null>(null);
-  /** The issue or fix being changed */
+  const [notice, setNotice] = useState<Notice | null>(null);
+  /** The issue or fix being changed, or 'bulk' */
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** Names picked with Change name, by issue */
+  const [targets, setTargets] = useState<Record<string, string>>({});
+  /** Issues (or fixes, in Applied) ticked for a bulk action */
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     try {
@@ -301,30 +414,64 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
     load();
   }, [load]);
 
+  // Follow Ollama while it's asking
+  const judging = report?.judge?.running ?? false;
+  useEffect(() => {
+    if (!judging) return;
+    const timer = setInterval(load, 3000);
+    return () => clearInterval(timer);
+  }, [judging, load]);
+
+  const showView = (next: View) => {
+    setView(next);
+    setSelected(new Set());
+  };
+
   /** Run a change, say how it went, and reload either way */
   const change = async (
     id: string,
-    run: () => Promise<string | null>,
+    run: () => Promise<Notice | string | null>,
     failure: string
   ) => {
     setBusyId(id);
     setNotice(null);
     try {
-      const text = await run();
-      if (text) setNotice({ kind: 'success', text });
+      const result = await run();
+      if (result) {
+        setNotice(
+          typeof result === 'string'
+            ? { kind: 'success', text: result }
+            : result
+        );
+      }
     } catch (err) {
       logger.warn(failure, err);
       setNotice({ kind: 'error', text: errorMessage(err, failure) });
     } finally {
       setBusyId(null);
+      setSelected(new Set());
       await load();
     }
   };
 
-  const apply = (issue: DataQualityIssue, targetId?: string) =>
+  const targetOf = (issue: DataQualityIssue) => {
+    const picked = targets[issue.id];
+    return picked && issue.candidates.some(c => c.id === picked)
+      ? picked
+      : issue.targetId;
+  };
+
+  const apply = (issue: DataQualityIssue) =>
     change(
       issue.id,
-      async () => (await api.applyDataQualityFix(issue.id, targetId)).summary,
+      async () =>
+        (
+          await api.applyDataQualityFix(
+            issue.id,
+            issue.mapping ? undefined : targetOf(issue),
+            issue.revision
+          )
+        ).summary,
       'Failed to apply the fix'
     );
   const ignore = (issue: DataQualityIssue) =>
@@ -357,6 +504,227 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
 
   const issues =
     view === 'ignored' ? (report?.ignored ?? []) : (report?.open ?? []);
+  const chosen = issues.filter(i => selected.has(i.id));
+  const fixable = chosen.filter(i => i.confidence === 'likely');
+
+  const applySelected = () =>
+    change(
+      'bulk',
+      async () => {
+        const result = await api.applyDataQualityFixes(
+          fixable.map(issue => ({
+            issueId: issue.id,
+            ...(!issue.mapping && { targetId: targetOf(issue) }),
+            revision: issue.revision,
+          }))
+        );
+        const byId = new Map(issues.map(i => [i.id, i]));
+        const left = result.skipped.map(s => {
+          const issue = byId.get(s.issueId);
+          return `${issue ? issueLabel(issue, targetOf(issue)) : s.issueId}: ${s.reason}`;
+        });
+        return {
+          kind: 'success',
+          text: `Counted ${result.applied.length} as one${
+            left.length > 0 ? `. ${left.length} left as it is:` : ''
+          }`,
+          details: left,
+        };
+      },
+      'Failed to apply the fixes'
+    );
+  const ignoreSelected = () =>
+    change(
+      'bulk',
+      async () => {
+        await api.ignoreDataQualityIssues(chosen.map(i => i.id));
+        return `Ignored ${chosen.length}`;
+      },
+      'Failed to ignore'
+    );
+  const restoreSelected = () =>
+    change(
+      'bulk',
+      async () => {
+        await api.restoreDataQualityIssues(chosen.map(i => i.id));
+        return `Restored ${chosen.length}`;
+      },
+      'Failed to restore'
+    );
+  const undoSelected = () => {
+    const fixes = (report?.applied ?? []).filter(f => selected.has(f.id));
+    return change(
+      'bulk',
+      async () => {
+        const result = await api.undoDataQualityFixes(fixes.map(f => f.id));
+        const byId = new Map(fixes.map(f => [f.id, f]));
+        const failed = result.failed.map(
+          f => `${byId.get(f.id)?.summary ?? f.id}: ${f.reason}`
+        );
+        return {
+          kind:
+            failed.length > 0 && result.undone.length === 0
+              ? 'error'
+              : 'success',
+          text: `Undid ${result.undone.length}${
+            failed.length > 0 ? `. ${failed.length} left as it is:` : ''
+          }`,
+          details: failed,
+        };
+      },
+      'Failed to undo'
+    );
+  };
+
+  const toggle = (ids: string[], on: boolean) =>
+    setSelected(previous => {
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
+  const busy = busyId !== null;
+
+  const askOllama = async () => {
+    setNotice(null);
+    try {
+      await api.startDataQualityJudge();
+    } catch (err) {
+      logger.warn('Failed to ask Ollama', err);
+      setNotice({
+        kind: 'error',
+        text: errorMessage(err, 'Failed to ask Ollama'),
+      });
+    }
+    await load();
+  };
+  const stopOllama = async () => {
+    try {
+      await api.cancelDataQualityJudge();
+    } finally {
+      await load();
+    }
+  };
+
+  const renderJudge = () => {
+    const judge = report?.judge;
+    const possible = (report?.open ?? []).some(
+      i => i.confidence === 'possible'
+    );
+    if (!judge || !possible) return null;
+    if (!judge.available) {
+      return (
+        <div className='dq-judge'>
+          <Bot size={16} aria-hidden='true' />
+          <span>
+            Turn on Ollama in Settings → AI to get its opinion on possible
+            matches.
+          </span>
+        </div>
+      );
+    }
+    if (judge.running) {
+      return (
+        <div className='dq-judge' role='status'>
+          <Bot size={16} aria-hidden='true' />
+          <span>{`Asking ${judge.model ?? 'Ollama'}… ${judge.done} of ${judge.total}`}</span>
+          <Button variant='secondary' size='small' onClick={stopOllama}>
+            Cancel
+          </Button>
+        </div>
+      );
+    }
+    if (judge.pending === 0 && judge.failed === 0) return null;
+    return (
+      <div className='dq-judge'>
+        <Bot size={16} aria-hidden='true' />
+        {judge.pending > 0 && (
+          <Button
+            variant='secondary'
+            size='small'
+            onClick={askOllama}
+            disabled={busy}
+          >
+            {`Ask Ollama about ${judge.pending} possible match${judge.pending === 1 ? '' : 'es'}`}
+          </Button>
+        )}
+        {judge.failed > 0 && (
+          <span className='dq-judge-note'>
+            {`${judge.failed} answer${judge.failed === 1 ? '' : 's'} couldn't be read; asking again tries them again.`}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const renderToolbar = () => {
+    if (selected.size === 0) return null;
+    const count = view === 'applied' ? selected.size : chosen.length;
+    return (
+      <div
+        className='dq-toolbar'
+        role='toolbar'
+        aria-label={view === 'applied' ? 'Selected fixes' : 'Selected issues'}
+      >
+        <span className='dq-toolbar-count'>{count} selected</span>
+        {view === 'open' && (
+          <>
+            <Button
+              size='small'
+              onClick={applySelected}
+              disabled={busy || fixable.length === 0}
+            >
+              {`Count as one (${fixable.length})`}
+            </Button>
+            <Button
+              variant='secondary'
+              size='small'
+              onClick={ignoreSelected}
+              disabled={busy}
+            >
+              {`Ignore (${chosen.length})`}
+            </Button>
+            {fixable.length < chosen.length && (
+              <span className='dq-toolbar-note'>
+                Possible matches are counted as one one at a time
+              </span>
+            )}
+          </>
+        )}
+        {view === 'ignored' && (
+          <Button
+            variant='secondary'
+            size='small'
+            onClick={restoreSelected}
+            disabled={busy}
+          >
+            {`Restore (${chosen.length})`}
+          </Button>
+        )}
+        {view === 'applied' && (
+          <Button
+            variant='secondary'
+            size='small'
+            onClick={undoSelected}
+            disabled={busy}
+          >
+            {`Undo (${count})`}
+          </Button>
+        )}
+        <button
+          type='button'
+          className='dq-link-button'
+          onClick={() => setSelected(new Set())}
+          disabled={busy}
+        >
+          Clear
+        </button>
+      </div>
+    );
+  };
 
   const renderIssues = (cardView: 'open' | 'ignored') => {
     if (issues.length === 0) {
@@ -373,17 +741,35 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
       if (inGroup.length === 0) return null;
       return (
         <section key={group} className='dq-group'>
-          <h4 className='dq-group-title'>
-            {label} ({inGroup.length})
-          </h4>
+          <div className='dq-group-header'>
+            <SelectAll
+              label={`Select all ${label}`}
+              ids={inGroup.map(i => i.id)}
+              selected={selected}
+              busy={busy}
+              onChange={toggle}
+            />
+            <h4 className='dq-group-title'>
+              {label} ({inGroup.length})
+            </h4>
+          </div>
           <ul className='dq-list'>
             {inGroup.map(issue => (
               <IssueCard
                 key={issue.id}
                 issue={issue}
                 view={cardView}
-                busy={busyId !== null}
-                onApply={targetId => apply(issue, targetId)}
+                busy={busy}
+                targetId={targetOf(issue)}
+                onTarget={targetId =>
+                  setTargets(previous => ({
+                    ...previous,
+                    [issue.id]: targetId,
+                  }))
+                }
+                selected={selected.has(issue.id)}
+                onSelect={on => toggle([issue.id], on)}
+                onApply={() => apply(issue)}
                 onIgnore={() => ignore(issue)}
                 onRestore={() => restore(issue)}
               />
@@ -400,28 +786,46 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
       return <div className='settings-empty-text'>No fixes applied yet.</div>;
     }
     return (
-      <ul className='dq-list'>
-        {applied.map(fix => (
-          <li key={fix.id} className='dq-row dq-applied'>
-            <div className='dq-applied-main'>
-              <div className='dq-applied-summary'>{fix.summary}</div>
-              <div className='dq-applied-meta'>
-                Applied {new Date(fix.appliedAt).toLocaleDateString()} ·{' '}
-                {fix.changes} mapping{fix.changes === 1 ? '' : 's'}
+      <>
+        <div className='dq-group-header'>
+          <SelectAll
+            label='Select all applied fixes'
+            ids={applied.map(f => f.id)}
+            selected={selected}
+            busy={busy}
+            onChange={toggle}
+          />
+          <span className='dq-group-title'>Select all</span>
+        </div>
+        <ul className='dq-list'>
+          {applied.map(fix => (
+            <li key={fix.id} className='dq-row dq-applied'>
+              <SelectBox
+                label={fix.summary}
+                selected={selected.has(fix.id)}
+                busy={busy}
+                onSelect={on => toggle([fix.id], on)}
+              />
+              <div className='dq-applied-main'>
+                <div className='dq-applied-summary'>{fix.summary}</div>
+                <div className='dq-applied-meta'>
+                  Applied {new Date(fix.appliedAt).toLocaleDateString()} ·{' '}
+                  {fix.changes} mapping{fix.changes === 1 ? '' : 's'}
+                </div>
               </div>
-            </div>
-            <Button
-              variant='secondary'
-              size='small'
-              onClick={() => undo(fix)}
-              disabled={busyId !== null}
-              loading={busyId === fix.id}
-            >
-              Undo
-            </Button>
-          </li>
-        ))}
-      </ul>
+              <Button
+                variant='secondary'
+                size='small'
+                onClick={() => undo(fix)}
+                disabled={busy}
+                loading={busyId === fix.id}
+              >
+                Undo
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </>
     );
   };
 
@@ -437,7 +841,7 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
   };
 
   return (
-    <div className='settings-section-card'>
+    <div className='settings-section-card dq-card'>
       <div className='settings-section-header'>
         <span className='settings-section-icon'>
           <SearchCheck size={18} aria-hidden='true' />
@@ -477,7 +881,7 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
                   type='button'
                   className={`dq-view-button${view === v ? ' active' : ''}`}
                   aria-pressed={view === v}
-                  onClick={() => setView(v)}
+                  onClick={() => showView(v)}
                 >
                   {viewLabels[v]} ({counts[v]})
                 </button>
@@ -490,8 +894,18 @@ const SettingsDataQualitySection: React.FC<SettingsDataQualitySectionProps> = ({
                 role={notice.kind === 'error' ? 'alert' : 'status'}
               >
                 {notice.text}
+                {notice.details && notice.details.length > 0 && (
+                  <ul className='dq-notice-details'>
+                    {notice.details.map(line => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
+
+            {view === 'open' && renderJudge()}
+            {renderToolbar()}
 
             {view === 'applied'
               ? renderApplied()

@@ -22,7 +22,7 @@ import { PlayIdentityResolver } from '../playIdentity';
  * Data Quality detectors: names that play identity still counts separately
  * but that a rule says are one artist, album or track. They run on resolved
  * plays, so anything already merged by a mapping or alias is never raised.
- * See .plan/data-quality-plan.md.
+ * See .plan/done/data-quality-plan.md.
  */
 
 /** Bump when a rule changes what it finds or how issues are identified */
@@ -50,9 +50,16 @@ export interface DetectedCandidate extends DataQualityCandidate {
   rawName: string;
   /** Albums: the album mapping that links this album to a record */
   link?: AlbumMapping;
+  /**
+   * Near matches: what was played under this name (an artist's albums, an
+   * album's tracks), for the Ollama judge
+   */
+  sample?: string[];
 }
 
-export interface DetectedIssue extends DataQualityIssue {
+export interface DetectedIssue extends Omit<DataQualityIssue, 'revision'> {
+  /** Set by the service once the issue is complete */
+  revision?: string;
   candidates: DetectedCandidate[];
   /** Mappings group: the mappings that repair it, saved over the old ones */
   repair?: {
@@ -123,7 +130,7 @@ function withoutThe(name: string): string {
 const EDITION_WORDS =
   /(remaster|deluxe|edition|anniversary|expanded|bonus|reissue|explicit|clean|special|collector|legacy|vinyl|digital booklet|ltd\.?|limited|exclusive|\bu\.?s\.?(?=\s+version)|\bu\.?k\.?(?=\s+version)|\bjapan(?:ese)?\b|international)/i;
 const RECORDING_WORDS =
-  /\b(live|demos?|acoustic|instrumentals?|remix(es)?|mix(es)?|dub|karaoke|sessions?|unplugged|stripped|rarities|re-?recorded)\b|\w's version/i;
+  /\b(live|demos?|acoustic|instrumentals?|remix(es|ed)?|reworks?|reworked|mix(es)?|dub|karaoke|sessions?|unplugged|stripped|rarities|re-?recorded)\b|\w's version/i;
 const isEditionTag = (tag: string) =>
   EDITION_WORDS.test(tag) && !RECORDING_WORDS.test(tag);
 
@@ -251,6 +258,10 @@ interface ArtistTally {
   plays: number;
   /** Albums played, by similarity key */
   albums: Map<string, string>;
+  /** Tracks played (trackMatchKey) */
+  tracks: Set<string>;
+  /** Plays of each album name, for the judge's sample */
+  albumPlays: Counts;
 }
 
 interface AlbumTally {
@@ -261,6 +272,8 @@ interface AlbumTally {
   plays: number;
   owners: Map<number, CollectionItem>;
   tracks: Set<string>;
+  /** Plays of each track name, for the judge's sample */
+  trackPlays: Counts;
 }
 
 interface TrackTally {
@@ -305,7 +318,13 @@ export function detectIssues(
 
       let a = artists.get(p.artistKey);
       if (!a) {
-        a = { spellings: new Counts(), plays: 0, albums: new Map() };
+        a = {
+          spellings: new Counts(),
+          plays: 0,
+          albums: new Map(),
+          tracks: new Set(),
+          albumPlays: new Counts(),
+        };
         artists.set(p.artistKey, a);
       }
       a.spellings.add(p.artist);
@@ -313,6 +332,8 @@ export function detectIssues(
       if (p.album !== null && !a.albums.has(similarityKey(p.album))) {
         a.albums.set(similarityKey(p.album), p.album);
       }
+
+      if (p.album !== null) a.albumPlays.add(p.album);
 
       if (p.albumKey === null || p.album === null || !p.albumSource) continue;
       let al = albums.get(p.albumKey);
@@ -325,6 +346,7 @@ export function detectIssues(
           plays: 0,
           owners: new Map(),
           tracks: new Set(),
+          trackPlays: new Counts(),
         };
         albums.set(p.albumKey, al);
       }
@@ -346,6 +368,8 @@ export function detectIssues(
 
       if (!play.track || album === null) continue;
       al.tracks.add(trackMatchKey(p.track));
+      al.trackPlays.add(p.track);
+      a.tracks.add(trackMatchKey(p.track));
       let t = tracks.get(p.trackKey);
       if (!t) {
         t = {
@@ -384,12 +408,25 @@ export function detectIssues(
   // An ownership fix links every one of those albums to the record, which
   // also counts them as one
   const claimed = new Set(ownership.flatMap(i => i.candidates.map(c => c.id)));
-  const issues: DetectedIssue[] = [
+  const likely: DetectedIssue[] = [
     ...artistIssues(artists, identity, display),
     ...albumIssues(albums, links, identity, display).filter(
       i => !i.candidates.every(c => claimed.has(c.id))
     ),
     ...trackIssues(tracks, display),
+  ];
+  // Near matches leave out names a rule already pairs
+  const pairedBy = new Map<string, string>();
+  for (const issue of [...likely, ...ownership]) {
+    for (const c of issue.candidates) pairedBy.set(c.id, issue.id);
+  }
+  const paired = (a: string, b: string) =>
+    pairedBy.has(a) && pairedBy.get(a) === pairedBy.get(b);
+  const issues: DetectedIssue[] = [
+    ...likely,
+    ...artistNearIssues(artists, display, paired),
+    ...albumNearIssues(albums, links, identity, display, paired),
+    ...trackNearIssues(tracks, paired),
     ...ownership,
     ...mappingIssues(
       options.albumMappings,
@@ -409,6 +446,8 @@ export function detectIssues(
   return issues.sort(
     (a, b) =>
       groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group) ||
+      Number(a.confidence === 'possible') -
+        Number(b.confidence === 'possible') ||
       b.plays - a.plays ||
       label(a).localeCompare(label(b))
   );
@@ -535,68 +574,9 @@ function albumIssues(
   for (const group of groupsSharingKeys(keysOf)) {
     const edition = group.some(key => hasEdition.has(key));
     if (!edition && !group.some(key => hasSuffix.has(key))) continue;
-    const tallies = group.map(key => albums.get(key)!);
-
-    // Two different records you own are two albums (two copies of one are one)
-    const owners = new Set(
-      tallies.flatMap(t => Array.from(t.owners.values(), identity.recordKey))
-    );
-    if (owners.size > 1) continue;
-    const linkOf = (t: AlbumTally) =>
-      Array.from(t.sources.keys())
-        .map(key => links.get(key))
-        .find(Boolean);
-    const linkedIds = new Set(
-      tallies.map(linkOf).flatMap(m => (m ? [m.collectionId] : []))
-    );
-    if (linkedIds.size > 1) continue;
-
-    const candidates: DetectedCandidate[] = group.map(albumKey => {
-      const tally = albums.get(albumKey)!;
-      const owned = tally.owners.values().next().value as
-        | CollectionItem
-        | undefined;
-      const link = linkOf(tally);
-      const sources = Array.from(tally.sources.values()).sort(
-        (a, b) => b.plays - a.plays
-      );
-      return {
-        id: albumKey,
-        name: display(tally.names.best),
-        rawName: sources[0].album!,
-        plays: tally.plays,
-        spellings: sources.map(s => ({
-          name: display(s.album!),
-          plays: s.plays,
-        })),
-        ...(owned && { ownedTitle: owned.release.title }),
-        // A record link, or the record itself, decides the name kept:
-        // merging an owned album into another name could lose its plays
-        canKeep:
-          (linkedIds.size === 0 || link !== undefined) &&
-          (owners.size === 0 || owned !== undefined),
-        sources,
-        ...(link && { link }),
-      };
-    });
-
-    // Keep the album you own, then the title without edition tags, then the
-    // most played, then the name without the suffix
-    const tagged = (c: DetectedCandidate) =>
-      withoutEditionTags(c.name) !== c.name;
-    const target = candidates
-      .filter(c => c.canKeep)
-      .sort(
-        (a, b) =>
-          Number(Boolean(b.ownedTitle)) - Number(Boolean(a.ownedTitle)) ||
-          Number(tagged(a)) - Number(tagged(b)) ||
-          b.plays - a.plays ||
-          a.name.length - b.name.length ||
-          a.name.localeCompare(b.name)
-      )[0];
-    // No name can be kept (a link to a record no longer owned): the broken
-    // link is raised on its own, and this comes back once it's repaired
-    if (!target) continue;
+    const built = albumCandidates(group, albums, links, identity, display);
+    if (!built) continue;
+    const { candidates, target, tallies } = built;
 
     const evidence: string[] = [];
     const trackSets = tallies.map(t => t.tracks);
@@ -987,4 +967,449 @@ function mappingIssues(
       },
     };
   });
+}
+
+/**
+ * Candidates for albums counted as one, and the one to keep: the album you
+ * own, then the title without edition tags, then the most played. Null when
+ * two different records own them, they link to two records, or no name can
+ * be kept (a link to a record no longer owned: that is raised on its own).
+ */
+function albumCandidates(
+  group: string[],
+  albums: Map<string, AlbumTally>,
+  links: Map<string, AlbumMapping>,
+  identity: PlayIdentityResolver,
+  display: (name: string) => string
+): {
+  candidates: DetectedCandidate[];
+  target: DetectedCandidate;
+  tallies: AlbumTally[];
+} | null {
+  const tallies = group.map(key => albums.get(key)!);
+
+  // Two different records you own are two albums (two copies of one are one)
+  const owners = new Set(
+    tallies.flatMap(t => Array.from(t.owners.values(), identity.recordKey))
+  );
+  if (owners.size > 1) return null;
+  const linkOf = (t: AlbumTally) =>
+    Array.from(t.sources.keys())
+      .map(key => links.get(key))
+      .find(Boolean);
+  const linkedIds = new Set(
+    tallies.map(linkOf).flatMap(m => (m ? [m.collectionId] : []))
+  );
+  if (linkedIds.size > 1) return null;
+
+  const candidates: DetectedCandidate[] = group.map(albumKey => {
+    const tally = albums.get(albumKey)!;
+    const owned = tally.owners.values().next().value as
+      | CollectionItem
+      | undefined;
+    const link = linkOf(tally);
+    const sources = Array.from(tally.sources.values()).sort(
+      (a, b) => b.plays - a.plays
+    );
+    return {
+      id: albumKey,
+      name: display(tally.names.best),
+      rawName: sources[0].album!,
+      plays: tally.plays,
+      spellings: sources.map(s => ({
+        name: display(s.album!),
+        plays: s.plays,
+      })),
+      ...(owned && { ownedTitle: owned.release.title }),
+      // A record link, or the record itself, decides the name kept:
+      // merging an owned album into another name could lose its plays
+      canKeep:
+        (linkedIds.size === 0 || link !== undefined) &&
+        (owners.size === 0 || owned !== undefined),
+      sources,
+      ...(link && { link }),
+    };
+  });
+
+  const tagged = (c: DetectedCandidate) =>
+    withoutEditionTags(c.name) !== c.name;
+  const target = candidates
+    .filter(c => c.canKeep)
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.ownedTitle)) - Number(Boolean(a.ownedTitle)) ||
+        Number(tagged(a)) - Number(tagged(b)) ||
+        b.plays - a.plays ||
+        a.name.length - b.name.length ||
+        a.name.localeCompare(b.name)
+    )[0];
+  if (!target) return null;
+  return { candidates, target, tallies };
+}
+
+// --- Near matches (confidence 'possible') -----------------------------------
+//
+// Typos and titles like each other. Each is a pair (A like B and B like C
+// doesn't make A like C), needs evidence beyond the names, and is never
+// fixed in bulk. See .plan/done/data-quality-plan.md, phase 3.
+
+/** Edit distance with adjacent swaps, or max + 1 once it's further */
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let before: number[] = [];
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let least = i;
+    for (let j = 1; j <= b.length; j++) {
+      let d = Math.min(
+        previous[j] + 1,
+        row[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d = Math.min(d, before[j - 2] + 1);
+      }
+      row[j] = d;
+      least = Math.min(least, d);
+    }
+    if (least > max) return max + 1;
+    before = previous;
+    previous = row;
+  }
+  return previous[b.length];
+}
+
+/**
+ * Pairs of keys one edit apart, found through their one-deletion variants
+ * (two keys one edit apart always share one) instead of comparing all pairs
+ */
+function oneEditPairs(keys: Iterable<string>): Array<[string, string]> {
+  const byVariant = new Map<string, string[]>();
+  for (const key of new Set(keys)) {
+    const variants = new Set([key]);
+    for (let i = 0; i < key.length; i++) {
+      variants.add(key.slice(0, i) + key.slice(i + 1));
+    }
+    for (const variant of variants) {
+      const list = byVariant.get(variant) ?? [];
+      list.push(key);
+      byVariant.set(variant, list);
+    }
+  }
+  const pairs = new Map<string, [string, string]>();
+  for (const list of byVariant.values()) {
+    // A variant many names share is a pattern, not a typo
+    if (list.length < 2 || list.length > 12) continue;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const [a, b] = [list[i], list[j]].sort();
+        if (editDistance(a, b, 1) === 1) pairs.set(`${a}\u0000${b}`, [a, b]);
+      }
+    }
+  }
+  return Array.from(pairs.values());
+}
+
+const ROMAN_WORD = /\b(?:i{1,3}|iv|vi{0,3}|ix|x)\b/g;
+/** The numbers in a name (digits and roman numerals), for telling "Part 1" from "Part 2" */
+function numbersIn(name: string): string {
+  const lower = name.toLowerCase();
+  return [
+    ...(lower.match(/\d+/g) ?? []).map(Number),
+    ...(lower.match(ROMAN_WORD) ?? []).map(romanValue),
+  ]
+    .sort((a, b) => a - b)
+    .join(',');
+}
+
+const RECORDING_WORD_LIST = new RegExp(RECORDING_WORDS.source, 'gi');
+/** "live", "acoustic", ... in a name, so a live album never matches the studio one */
+function recordingWordsIn(name: string): string {
+  return Array.from(
+    new Set((name.match(RECORDING_WORD_LIST) ?? []).map(w => w.toLowerCase()))
+  )
+    .sort()
+    .join(',');
+}
+
+/** What's in a name's brackets: "My Radio (AM mix)" -> "am mix" */
+function tagsIn(name: string): string {
+  return (name.match(/[([][^)\]]*[)\]]/g) ?? [])
+    .map(tag => tag.slice(1, -1).trim().toLowerCase())
+    .join('|');
+}
+
+/**
+ * Two names both tagged, with different tags, are two versions ("(AM mix)",
+ * "(FM mix)"); a tag on only one of them may be a credit ("(feat. Cee-Lo)")
+ */
+function differentTags(a: string, b: string): boolean {
+  const [ta, tb] = [tagsIn(a), tagsIn(b)];
+  return ta !== '' && tb !== '' && ta !== tb;
+}
+
+/** Names that differ only by a trailing "s" are often two songs ("Mother", "Mothers") */
+const plural = (a: string, b: string) => a === `${b}s` || b === `${a}s`;
+
+const COMPILATION =
+  /\b(greatest hits|best of|collection|anthology|essentials?|singles|hits|b-?sides|rarities|retrospective|compilation)\b/i;
+const GENERIC_TITLE =
+  /^(the )?(greatest hits|best of.*|hits|singles|live|demos?|untitled|unknown( album)?|self titled|s ?t|remixes|b ?sides|rarities|anthology|collection|essentials?|essential|gold|ep|lp|covers)$/;
+/** Credits for several artists ("A & B", "A feat. B", "A, B") */
+const COLLABORATION =
+  /\s&\s|,|\bfeat\b|\bft\b|\bfeaturing\b|\bwith\b|\sx\s|\s\/\s|\bvs\b/i;
+
+const WORDS_IGNORED = new Set(['the', 'a', 'an', 'and', 'of']);
+function titleWords(name: string): Set<string> {
+  return new Set(
+    withoutEditionTags(name)
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(w => w && !WORDS_IGNORED.has(w))
+  );
+}
+
+function sharedCount<T>(a: Set<T>, b: Set<T>): number {
+  let n = 0;
+  for (const x of a) if (b.has(x)) n++;
+  return n;
+}
+
+function artistNearIssues(
+  artists: Map<string, ArtistTally>,
+  display: (name: string) => string,
+  paired: (a: string, b: string) => boolean
+): DetectedIssue[] {
+  const ownersOf = new Map<string, Set<string>>();
+  for (const [artistKey, tally] of artists) {
+    for (const spelling of tally.spellings.map.keys()) {
+      if (COLLABORATION.test(spelling)) continue;
+      const key = similarityKey(spelling);
+      if (key.length < 6) continue;
+      const set = ownersOf.get(key) ?? new Set();
+      set.add(artistKey);
+      ownersOf.set(key, set);
+    }
+  }
+
+  const issues = new Map<string, DetectedIssue>();
+  for (const [keyA, keyB] of oneEditPairs(ownersOf.keys())) {
+    for (const a of ownersOf.get(keyA)!) {
+      for (const b of ownersOf.get(keyB)!) {
+        const pairKey = [a, b].sort().join('\u0000');
+        if (a === b || issues.has(pairKey) || paired(a, b)) continue;
+        const ta = artists.get(a)!;
+        const tb = artists.get(b)!;
+        const sharedAlbums = Array.from(ta.albums)
+          .filter(([key]) => tb.albums.has(key))
+          .map(([, name]) => name)
+          .filter(name => !GENERIC_TITLE.test(name.toLowerCase().trim()));
+        const sharedTracks = sharedCount(ta.tracks, tb.tracks);
+        if (sharedAlbums.length === 0 && sharedTracks < 2) continue;
+
+        const candidates: DetectedCandidate[] = [a, b].map(artistKey => {
+          const tally = artists.get(artistKey)!;
+          const best = tally.spellings.best;
+          return {
+            id: artistKey,
+            name: display(best),
+            rawName: best,
+            plays: tally.plays,
+            spellings: tally.spellings
+              .sorted()
+              .map(sp => ({ name: display(sp.name), plays: sp.plays })),
+            canKeep: true,
+            sources: tally.spellings
+              .sorted()
+              .map(sp => ({ artist: sp.name, plays: sp.plays })),
+            sample: tally.albumPlays
+              .sorted()
+              .slice(0, 10)
+              .map(al => display(al.name)),
+          };
+        });
+        const target = [...candidates].sort(
+          (x, y) => y.plays - x.plays || x.name.localeCompare(y.name)
+        )[0];
+        issues.set(pairKey, {
+          id: issueId(
+            'artist-near',
+            candidates.flatMap(c => c.sources.map(src => src.artist))
+          ),
+          kind: 'artist-near',
+          group: 'artists',
+          confidence: 'possible',
+          candidates: ordered(candidates, target.id),
+          targetId: target.id,
+          evidence: [
+            'Names one letter apart',
+            ...sharedAlbums
+              .slice(0, 2)
+              .map(name => `Both have plays of "${display(name)}"`),
+            ...(sharedTracks >= 2
+              ? [`${PLURAL(sharedTracks, 'track')} in common`]
+              : []),
+          ],
+          plays: candidates.reduce((n, c) => n + c.plays, 0),
+        });
+      }
+    }
+  }
+  return Array.from(issues.values());
+}
+
+function albumNearIssues(
+  albums: Map<string, AlbumTally>,
+  links: Map<string, AlbumMapping>,
+  identity: PlayIdentityResolver,
+  display: (name: string) => string,
+  paired: (a: string, b: string) => boolean
+): DetectedIssue[] {
+  const byArtist = new Map<string, string[]>();
+  for (const [albumKey, tally] of albums) {
+    const list = byArtist.get(tally.artistKey) ?? [];
+    list.push(albumKey);
+    byArtist.set(tally.artistKey, list);
+  }
+
+  const issues: DetectedIssue[] = [];
+  for (const keys of byArtist.values()) {
+    for (let i = 0; i < keys.length; i++) {
+      for (let j = i + 1; j < keys.length; j++) {
+        const [a, b] = [keys[i], keys[j]];
+        if (paired(a, b)) continue;
+        const ta = albums.get(a)!;
+        const tb = albums.get(b)!;
+        const nameA = ta.names.best;
+        const nameB = tb.names.best;
+        if (COMPILATION.test(nameA) || COMPILATION.test(nameB)) continue;
+        if (recordingWordsIn(nameA) !== recordingWordsIn(nameB)) continue;
+        if (numbersIn(nameA) !== numbersIn(nameB)) continue;
+        if (differentTags(nameA, nameB)) continue;
+
+        const smaller = Math.min(ta.tracks.size, tb.tracks.size);
+        const shared = sharedCount(ta.tracks, tb.tracks);
+        if (shared < 3 || shared * 2 < smaller) continue;
+
+        const [keyA, keyB] = [titleKey(nameA), titleKey(nameB)];
+        const [wordsA, wordsB] = [titleWords(nameA), titleWords(nameB)];
+        const common = sharedCount(wordsA, wordsB);
+        const alike =
+          (Math.min(keyA.length, keyB.length) >= 6 &&
+            editDistance(keyA, keyB, 2) <= 2) ||
+          (Math.min(wordsA.size, wordsB.size) >= 2 &&
+            common * 2 >= wordsA.size + wordsB.size - common);
+        if (!alike) continue;
+
+        const built = albumCandidates([a, b], albums, links, identity, display);
+        if (!built) continue;
+        for (const c of built.candidates) {
+          c.sample = albums
+            .get(c.id)!
+            .trackPlays.sorted()
+            .slice(0, 15)
+            .map(t => t.name);
+        }
+        const candidates = ordered(built.candidates, built.target.id);
+        issues.push({
+          id: issueId(
+            'album-near',
+            candidates.flatMap(c =>
+              c.sources.map(src => `${src.artist}|${src.album}`)
+            )
+          ),
+          kind: 'album-near',
+          group: 'albums',
+          confidence: 'possible',
+          artist: display(ta.artists.best),
+          candidates,
+          targetId: built.target.id,
+          evidence: [
+            `${shared} of ${smaller} tracks in common`,
+            `Titles alike: "${candidates[0].name}" and "${candidates[1].name}"`,
+          ],
+          plays: candidates.reduce((n, c) => n + c.plays, 0),
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+function trackNearIssues(
+  tracks: Map<string, TrackTally>,
+  paired: (a: string, b: string) => boolean
+): DetectedIssue[] {
+  const byAlbum = new Map<string, Map<string, Set<string>>>();
+  for (const [trackKey, tally] of tracks) {
+    const keys = byAlbum.get(tally.albumKey) ?? new Map();
+    for (const name of tally.names.map.keys()) {
+      const key = trackMatchKey(name);
+      if (key.length < 6) continue;
+      const set = keys.get(key) ?? new Set<string>();
+      set.add(trackKey);
+      keys.set(key, set);
+    }
+    byAlbum.set(tally.albumKey, keys);
+  }
+
+  const issues = new Map<string, DetectedIssue>();
+  for (const keys of byAlbum.values()) {
+    for (const [keyA, keyB] of oneEditPairs(keys.keys())) {
+      if (plural(keyA, keyB)) continue;
+      for (const a of keys.get(keyA)!) {
+        for (const b of keys.get(keyB)!) {
+          const pairKey = [a, b].sort().join('\u0000');
+          if (a === b || issues.has(pairKey) || paired(a, b)) continue;
+          const ta = tracks.get(a)!;
+          const tb = tracks.get(b)!;
+          if (numbersIn(ta.names.best) !== numbersIn(tb.names.best)) continue;
+          if (differentTags(ta.names.best, tb.names.best)) continue;
+          if (
+            recordingWordsIn(ta.names.best) !== recordingWordsIn(tb.names.best)
+          )
+            continue;
+
+          const candidates: DetectedCandidate[] = [a, b].map(trackKey => {
+            const tally = tracks.get(trackKey)!;
+            return {
+              id: trackKey,
+              name: tally.names.best,
+              rawName: tally.names.best,
+              plays: tally.plays,
+              spellings: tally.names.sorted(),
+              canKeep: true,
+              sources: Array.from(tally.sources.values()).sort(
+                (x, y) => y.plays - x.plays
+              ),
+            };
+          });
+          const target = [...candidates].sort(
+            (x, y) => y.plays - x.plays || x.name.localeCompare(y.name)
+          )[0];
+          issues.set(pairKey, {
+            id: issueId(
+              'track-near',
+              candidates.flatMap(c =>
+                c.sources.map(
+                  src => `${src.artist}|${src.scrobbledAlbum}|${src.track}`
+                )
+              )
+            ),
+            kind: 'track-near',
+            group: 'tracks',
+            confidence: 'possible',
+            artist: ta.artists.best,
+            album: ta.album,
+            candidates: ordered(candidates, target.id),
+            targetId: target.id,
+            evidence: ['Names one letter apart'],
+            plays: candidates.reduce((n, c) => n + c.plays, 0),
+          });
+        }
+      }
+    }
+  }
+  return Array.from(issues.values());
 }

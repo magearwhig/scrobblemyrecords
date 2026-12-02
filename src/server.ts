@@ -63,6 +63,7 @@ import { CrateAlbumTableBuilder } from './backend/services/crateAlbumTable';
 import { CrateService } from './backend/services/crateService';
 import { CrateSuggestionService } from './backend/services/crateSuggestionService';
 import { DataQualityService } from './backend/services/dataQuality/dataQualityService';
+import { createOllamaJudge } from './backend/services/dataQuality/judge';
 import { DiscardPileService } from './backend/services/discardPileService';
 import { DiscogsGenreEnricherService } from './backend/services/discogsGenreEnricherService';
 import { DiscogsService } from './backend/services/discogsService';
@@ -845,6 +846,7 @@ async function startServer() {
     // artist aliases are rebuilt and cached stats refreshed
     const dataQualityService = new DataQualityService({
       fileStorage,
+      judge: createOllamaJudge(fileStorage),
       historyStorage,
       playIdentity: playIdentityService,
       loadCollection: async () => {
