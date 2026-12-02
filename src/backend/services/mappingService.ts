@@ -254,6 +254,50 @@ export class MappingService {
   }
 
   /**
+   * Remove artist mappings and put exact ones back (createdAt included), with
+   * one save. For undoing a change recorded elsewhere (Data Quality); normal
+   * edits use addArtistMapping.
+   */
+  async replaceArtistMappings(
+    remove: string[],
+    put: ArtistMapping[]
+  ): Promise<void> {
+    await this.loadMappings();
+    for (const historyArtist of remove) {
+      this.artistMappings.delete(this.artistKey(historyArtist));
+    }
+    for (const mapping of put) {
+      this.artistMappings.set(this.artistKey(mapping.historyArtist), {
+        ...mapping,
+      });
+    }
+    await this.saveMappings();
+  }
+
+  /**
+   * Remove album mappings and put earlier ones back (createdAt included), with
+   * one save. For undoing a recorded change (Data Quality). Mappings stay one
+   * hop deep: one put back onto an album merged since follows that merge.
+   */
+  async replaceAlbumMappings(
+    remove: Array<Pick<AlbumMapping, 'historyArtist' | 'historyAlbum'>>,
+    put: AlbumMapping[]
+  ): Promise<void> {
+    await this.loadMappings();
+    for (const m of remove) {
+      this.albumMappings.delete(this.albumKey(m.historyArtist, m.historyAlbum));
+    }
+    for (const mapping of put) {
+      this.albumMappings.set(
+        this.albumKey(mapping.historyArtist, mapping.historyAlbum),
+        { ...mapping }
+      );
+    }
+    this.normalizeAlbumMappings();
+    await this.saveMappings();
+  }
+
+  /**
    * Remove an album mapping
    */
   async removeAlbumMapping(

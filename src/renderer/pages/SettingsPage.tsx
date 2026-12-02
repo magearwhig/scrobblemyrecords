@@ -5,6 +5,7 @@ import {
   Link2,
   Music,
   Plug,
+  SearchCheck,
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 
@@ -19,6 +20,7 @@ import {
   SettingsFiltersSection,
   SettingsWishlistSection,
   SettingsBackupSection,
+  SettingsDataQualitySection,
 } from '../components/settings';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
@@ -32,6 +34,7 @@ type SettingsTab =
   | 'connections'
   | 'integrations'
   | 'mappings'
+  | 'data-quality'
   | 'filters'
   | 'wishlist'
   | 'backup';
@@ -61,6 +64,12 @@ const TABS: TabConfig[] = [
     label: 'Mappings',
     icon: <ArrowLeftRight size={16} aria-hidden='true' />,
     description: 'Artist, album & track mappings',
+  },
+  {
+    id: 'data-quality',
+    label: 'Data Quality',
+    icon: <SearchCheck size={16} aria-hidden='true' />,
+    description: 'Names counted separately that look like one',
   },
   {
     id: 'filters',
@@ -111,6 +120,7 @@ const SettingsPage: React.FC = () => {
   // Badge counts for tabs
   const [mappingsCount, setMappingsCount] = useState(0);
   const [hiddenCount, setHiddenCount] = useState(0);
+  const [dataQualityCount, setDataQualityCount] = useState(0);
 
   const api = getApiService(state.serverUrl);
 
@@ -162,12 +172,22 @@ const SettingsPage: React.FC = () => {
     loadCounts();
   }, [api, authStatus.discogs.authenticated]);
 
+  // Open Data Quality issues; a scan of the whole history, so on its own
+  useEffect(() => {
+    api
+      .getDataQuality()
+      .then(report => setDataQualityCount(report.open.length))
+      .catch(error => logger.warn('Failed to load data quality count', error));
+  }, [api]);
+
   const getBadgeCount = (tabId: SettingsTab): number | null => {
     switch (tabId) {
       case 'mappings':
         return mappingsCount > 0 ? mappingsCount : null;
       case 'filters':
         return hiddenCount > 0 ? hiddenCount : null;
+      case 'data-quality':
+        return dataQualityCount > 0 ? dataQualityCount : null;
       default:
         return null;
     }
@@ -190,6 +210,13 @@ const SettingsPage: React.FC = () => {
             <SettingsMappingsSection api={api} />
             <SettingsFilingSection api={api} />
           </>
+        );
+      case 'data-quality':
+        return (
+          <SettingsDataQualitySection
+            api={api}
+            onOpenCount={setDataQualityCount}
+          />
         );
       case 'filters':
         return <SettingsFiltersSection api={api} />;

@@ -53,6 +53,8 @@ import {
   RecordStoreFilingJobStatus,
   RecordStoreFilingStatus,
   ExclusionSuggestion,
+  DataQualityAppliedFix,
+  DataQualityReport,
   ForgottenArtist,
   ForgottenTrack,
   HiddenAlbum,
@@ -1250,6 +1252,46 @@ class ApiService {
       params: { dormantDays, minPlays },
     });
     return { artists: response.data.data, meta: response.data.meta };
+  }
+
+  // ============================================
+  // Data Quality (Settings → Data Quality)
+  // ============================================
+
+  /** Open, ignored and applied: names counted separately that look like one */
+  async getDataQuality(): Promise<DataQualityReport> {
+    const response = await this.api.get('/data-quality');
+    return response.data.data;
+  }
+
+  /** Fix an issue, keeping `targetId`'s name (the proposed one if omitted) */
+  async applyDataQualityFix(
+    issueId: string,
+    targetId?: string
+  ): Promise<DataQualityAppliedFix> {
+    const response = await this.api.post(
+      `/data-quality/issues/${encodeURIComponent(issueId)}/apply`,
+      { targetId }
+    );
+    return response.data.data;
+  }
+
+  async ignoreDataQualityIssue(issueId: string): Promise<void> {
+    await this.api.post(
+      `/data-quality/issues/${encodeURIComponent(issueId)}/ignore`
+    );
+  }
+
+  async restoreDataQualityIssue(issueId: string): Promise<void> {
+    await this.api.delete(
+      `/data-quality/issues/${encodeURIComponent(issueId)}/ignore`
+    );
+  }
+
+  async undoDataQualityFix(fixId: string): Promise<void> {
+    await this.api.post(
+      `/data-quality/fixes/${encodeURIComponent(fixId)}/undo`
+    );
   }
 
   /**

@@ -36,6 +36,10 @@ import {
   BackupSettings,
   CompoundArtistMapping,
   CompoundArtistMappingsStore,
+  DataQualityIgnoredItem,
+  DataQualityIgnoredStore,
+  DataQualityJournalEntry,
+  DataQualityJournalStore,
   DiscardPileItem,
   DiscardPileStore,
   DismissedAlbumMergesStore,
@@ -127,6 +131,8 @@ const FILE_PATHS = {
   crateSuggestions: 'collections/crate-suggestions.json',
   artistFilingOverrides: 'mappings/artist-filing-overrides.json',
   albumLabelOverrides: 'mappings/album-label-overrides.json',
+  dataQualityIgnored: 'data-quality/ignored.json',
+  dataQualityJournal: 'data-quality/journal.json',
   backupSettings: 'settings/backup-settings.json',
 } as const;
 
@@ -655,6 +661,22 @@ export class BackupService {
     return Array.isArray(store?.overrides) ? store.overrides : [];
   }
 
+  /** Data Quality issues left as they are */
+  private async loadDataQualityIgnored(): Promise<DataQualityIgnoredItem[]> {
+    const store = await this.fileStorage.readJSON<DataQualityIgnoredStore>(
+      FILE_PATHS.dataQualityIgnored
+    );
+    return Array.isArray(store?.items) ? store.items : [];
+  }
+
+  /** Data Quality fixes, with the mappings each changed (for Undo) */
+  private async loadDataQualityJournal(): Promise<DataQualityJournalEntry[]> {
+    const store = await this.fileStorage.readJSON<DataQualityJournalStore>(
+      FILE_PATHS.dataQualityJournal
+    );
+    return Array.isArray(store?.entries) ? store.entries : [];
+  }
+
   private async loadCrates(): Promise<Crate[]> {
     const store = await this.fileStorage.readJSON<CratesStore>(
       FILE_PATHS.crates
@@ -740,6 +762,8 @@ export class BackupService {
       wishlistPriorities,
       artistFilingOverrides,
       albumLabelOverrides,
+      dataQualityIgnored,
+      dataQualityJournal,
     ] = await Promise.all([
       this.loadCrates(),
       this.loadCrateSuggestions(),
@@ -747,6 +771,8 @@ export class BackupService {
       this.loadWishlistPriorities(),
       this.loadArtistFilingOverrides(),
       this.loadAlbumLabelOverrides(),
+      this.loadDataQualityIgnored(),
+      this.loadDataQualityJournal(),
     ]);
 
     return {
@@ -783,6 +809,10 @@ export class BackupService {
       wishlistPrioritiesCount: wishlistPriorities?.length ?? 0,
       artistFilingOverridesCount: artistFilingOverrides.length,
       albumLabelOverridesCount: albumLabelOverrides.length,
+      dataQualityIgnoredCount: dataQualityIgnored.length,
+      dataQualityFixesCount: dataQualityJournal.filter(
+        e => e.undoneAt === undefined
+      ).length,
     };
   }
 
@@ -866,6 +896,8 @@ export class BackupService {
     const crateSuggestions = await this.loadCrateSuggestions();
     const artistFilingOverrides = await this.loadArtistFilingOverrides();
     const albumLabelOverrides = await this.loadAlbumLabelOverrides();
+    const dataQualityIgnored = await this.loadDataQualityIgnored();
+    const dataQualityJournal = await this.loadDataQualityJournal();
 
     // Build backup data
     let backupData: BackupData = {
@@ -902,6 +934,8 @@ export class BackupService {
       crateSuggestions,
       artistFilingOverrides,
       albumLabelOverrides,
+      dataQualityIgnored,
+      dataQualityJournal,
     };
 
     // Encrypt credentials if included
@@ -1159,6 +1193,16 @@ export class BackupService {
         currentAlbumLabelOverrides,
         (o: AlbumLabelOverride) => o.key
       ),
+      dataQualityIgnored: this.compareMappings(
+        backup.data.dataQualityIgnored ?? [],
+        await this.loadDataQualityIgnored(),
+        (i: DataQualityIgnoredItem) => i.issueId
+      ),
+      dataQualityJournal: this.compareMappings(
+        backup.data.dataQualityJournal ?? [],
+        await this.loadDataQualityJournal(),
+        (e: DataQualityJournalEntry) => e.id
+      ),
       settingsWillMerge: true,
     };
 
@@ -1196,6 +1240,8 @@ export class BackupService {
       crateSuggestions: { new: 0, existing: 0 },
       artistFilingOverrides: { new: 0, existing: 0 },
       albumLabelOverrides: { new: 0, existing: 0 },
+      dataQualityIgnored: { new: 0, existing: 0 },
+      dataQualityJournal: { new: 0, existing: 0 },
       settingsWillMerge: false,
     };
   }
@@ -1922,6 +1968,60 @@ export class BackupService {
       } catch (e) {
         errors.push(
           `Album label overrides: ${e instanceof Error ? e.message : e}`
+        );
+      }
+    }
+
+    // Import Data Quality's ignored issues ({ schemaVersion, items })
+    if (data.dataQualityIgnored) {
+      try {
+        if (!merge && data.dataQualityIgnored.length === 0) {
+          // mergeAndSave skips empty lists; a replace still clears them
+          await this.fileStorage.writeJSONWithBackup(
+            FILE_PATHS.dataQualityIgnored,
+            { schemaVersion: 1, items: [] }
+          );
+        }
+        const result = await this.mergeAndSave(
+          FILE_PATHS.dataQualityIgnored,
+          data.dataQualityIgnored,
+          (i: DataQualityIgnoredItem) => i.issueId,
+          'items',
+          merge,
+          (a, b) => (a.ignoredAt > b.ignoredAt ? a : b)
+        );
+        added += result.added;
+        updated += result.updated;
+      } catch (e) {
+        errors.push(
+          `Data Quality ignored issues: ${e instanceof Error ? e.message : e}`
+        );
+      }
+    }
+
+    // Import Data Quality's applied fixes ({ schemaVersion, entries }); a fix
+    // undone on either side stays undone
+    if (data.dataQualityJournal) {
+      try {
+        if (!merge && data.dataQualityJournal.length === 0) {
+          await this.fileStorage.writeJSONWithBackup(
+            FILE_PATHS.dataQualityJournal,
+            { schemaVersion: 1, entries: [] }
+          );
+        }
+        const result = await this.mergeAndSave(
+          FILE_PATHS.dataQualityJournal,
+          data.dataQualityJournal,
+          (e: DataQualityJournalEntry) => e.id,
+          'entries',
+          merge,
+          (a, b) => ((a.undoneAt ?? 0) >= (b.undoneAt ?? 0) ? a : b)
+        );
+        added += result.added;
+        updated += result.updated;
+      } catch (e) {
+        errors.push(
+          `Data Quality fixes: ${e instanceof Error ? e.message : e}`
         );
       }
     }

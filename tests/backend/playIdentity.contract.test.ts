@@ -4,6 +4,7 @@
  * play identity (services/playIdentity). See .plan/play-identity-plan.md.
  */
 import { ArtistNameResolver } from '../../src/backend/services/artistNameResolver';
+import { DataQualityService } from '../../src/backend/services/dataQuality/dataQualityService';
 import { MappingService } from '../../src/backend/services/mappingService';
 import { RankingsService } from '../../src/backend/services/rankingsService';
 import { ScrobbleHistoryStorage } from '../../src/backend/services/scrobbleHistoryStorage';
@@ -147,6 +148,23 @@ const query = {
 const isDogProblems = (album: string | undefined) =>
   album?.toLowerCase() === 'dog problems';
 
+/** Data Quality on the same plays and rules as the stats */
+const dataQualityFor = (
+  stats: StatsService,
+  storage: ScrobbleHistoryStorage,
+  mappings: MappingService,
+  owned = collection
+) =>
+  new DataQualityService({
+    fileStorage,
+    historyStorage: storage,
+    playIdentity: stats.getPlayIdentityService(),
+    loadCollection: async () => owned,
+    mappingService: mappings,
+    trackMappingService,
+    afterRulesChange: async () => undefined,
+  });
+
 describe('play identity contract', () => {
   let stats: StatsService;
   let rankings: RankingsService;
@@ -238,6 +256,16 @@ describe('play identity contract', () => {
     expect(artists.some(a => a.artist.toLowerCase() === 'teh format')).toBe(
       false
     );
+  });
+
+  it('Data Quality finds nothing to fix: the mappings already count The Format as one', async () => {
+    const report = await dataQualityFor(
+      stats,
+      historyStorage,
+      mappingService
+    ).getReport();
+
+    expect(report.open).toEqual([]);
   });
 
   it('Rankings agree', async () => {
@@ -435,6 +463,25 @@ describe('play identity contract: spellings of one artist', () => {
 
     expect(artists).toEqual([]);
     expect(hiddenCount).toBe(1);
+  });
+
+  it('Data Quality agrees: the spellings are already one artist', async () => {
+    const storage = {
+      ...historyStorage,
+      getIndex: jest.fn().mockResolvedValue(spellingsIndex),
+    } as unknown as ScrobbleHistoryStorage;
+    const noMappings = {
+      getAllAlbumMappings: jest.fn().mockResolvedValue([]),
+    } as unknown as MappingService;
+
+    const report = await dataQualityFor(
+      stats,
+      storage,
+      noMappings,
+      []
+    ).getReport();
+
+    expect(report.open).toEqual([]);
   });
 
   it('the track page counts all 22 plays, whichever spelling it opens with', async () => {

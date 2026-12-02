@@ -190,6 +190,35 @@ export class TrackMappingService {
   }
 
   /**
+   * Remove track mappings and put exact ones back (createdAt included), with
+   * one save. For undoing a recorded change (Data Quality).
+   */
+  async replaceTrackMappings(
+    remove: Array<
+      Pick<TrackMapping, 'historyArtist' | 'historyAlbum' | 'historyTrack'>
+    >,
+    put: TrackMapping[]
+  ): Promise<void> {
+    await this.loadMappings();
+    for (const m of remove) {
+      this.trackMappings.delete(
+        this.trackKey(m.historyArtist, m.historyAlbum, m.historyTrack)
+      );
+    }
+    for (const mapping of put) {
+      this.trackMappings.set(
+        this.trackKey(
+          mapping.historyArtist,
+          mapping.historyAlbum,
+          mapping.historyTrack
+        ),
+        { ...mapping }
+      );
+    }
+    await this.saveMappings();
+  }
+
+  /**
    * Remove a track mapping.
    */
   async removeTrackMapping(

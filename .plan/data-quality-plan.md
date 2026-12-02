@@ -1,6 +1,7 @@
 # Data Quality
 
-Status: Planned, 2026-12-01. Not started. Design checked by the peer reviewer; its changes are folded in.
+Status: PR 1 built 2026-12-01 (branch feat/data-quality); PR 2 and PR 3 not started. Design checked by the peer reviewer;
+its changes are folded in.
 
 A Settings → **Data Quality** tab that finds artists, albums and tracks counted separately that are the same thing,
 and offers **Apply fix** or **Ignore** for each. Examples from real data: "The Murder City Devils" / "Murder City
@@ -78,6 +79,29 @@ Upper bounds, before mappings and play identity; many are already fixed or alrea
 
 Throughout: centralize alias rebuilding and stats invalidation for every mapping editor; bump `WARM_CACHE_VERSION`
 when grouping changes.
+
+## PR 1 as built (2026-12-01)
+
+- `services/dataQuality/detectors.ts`: one pass over resolved plays; artist spellings (leading/trailing "The", plus
+  punctuation and spacing the resolver doesn't fold: "Xiu Xiu" / "Xiuxiu"), album "- EP / - Single / [EP] / EP",
+  file-name track numbers (only on an album with two or more numbered names, never joining two different numbers),
+  part numbers. Issue ids hash kind + every source spelling, so a new spelling reopens an ignored issue.
+- `fixes.ts` builds the mappings on the server from a fresh scan: one artist alias per other name, from a spelling
+  with no alias yet (never replacing one, which could cut an artist off from its records); album mappings to the
+  kept album's most played name or its record link, and when one name is an album you own only it can be kept;
+  track mappings renaming each scrobbled spelling on its own album, or editing the mapping that already places it
+  (`PlayIdentity.trackMapping`), so a rename never moves a play.
+- `dataQualityService.ts`: scan cached by history (sync time, totals and the index's shape, which unresolved rules
+  change) + rules key; changes serialized; journal (`data-quality/journal.json`) holds before/after of each mapping
+  the fix saved, plus album mappings saving them re-pointed (one-hop flattening, reversed merges), but not other
+  edits saved meanwhile. Undo refuses if any changed since, and re-flattens album mappings. Ignore list
+  `data-quality/ignored.json`. Both are in backups.
+- UI after the peer reviewer's design pass: one row per issue, the change as the headline ("The Ramones → Ramones"
+  with plays), reasons beside it, **Count as one** / **Ignore**, and the name picker behind **Change name**.
+- Real data (scratch copy): 37 issues (28 artists, 6 albums, 3 tracks) in about 7 s cold; Apply then Undo of an
+  artist, album and track fix left all three mapping files byte-identical.
+- Not done in PR 1: a preferred display name (the kept name is shown where the app already prefers it), background
+  scan after a sync, "Apply all".
 
 ## Related
 

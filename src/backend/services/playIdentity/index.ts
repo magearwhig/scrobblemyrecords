@@ -44,6 +44,15 @@ export interface PlayIdentity {
   trackKey: string;
   /** The owned record this play is, if any */
   collectionItem?: CollectionItem;
+  /**
+   * The artist and album name the album was looked up under: as scrobbled,
+   * or where a track mapping moved the play, before album mappings. A fix
+   * that renames or merges this play's album or track starts from here.
+   * Undefined for a play with no album.
+   */
+  albumSource?: { artist: string; album: string };
+  /** The track mapping that renamed or moved this play, if any */
+  trackMapping?: TrackMapping;
 }
 
 /** What an album (no track) counts as; see PlayIdentity */
@@ -345,6 +354,8 @@ export function createPlayIdentityResolver(
         albumKey: merged.albumKey,
         trackKey: `${artistKey}|${merged.albumKey}|${trackMatchKey(target.track)}`,
         collectionItem: merged.collectionItem,
+        albumSource: { artist: target.artist, album: target.album },
+        ...(target.mapping && { trackMapping: target.mapping }),
       };
     }
     playCache.set(cacheKey, identity);

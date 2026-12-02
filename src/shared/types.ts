@@ -413,6 +413,111 @@ export interface ForgottenArtist {
   ownedCoverUrl?: string;
 }
 
+/** A Data Quality rule that found names counted separately (Settings → Data Quality) */
+export type DataQualityKind =
+  | 'artist-spelling'
+  | 'album-suffix'
+  | 'track-number'
+  | 'track-part';
+
+export type DataQualityGroup = 'artists' | 'albums' | 'tracks';
+
+/** One of the names an issue says are the same thing */
+export interface DataQualityCandidate {
+  /** Stable within the issue (its play identity key) */
+  id: string;
+  /** Artist, album or track name to show */
+  name: string;
+  plays: number;
+  /** Every spelling counted as this name, most played first */
+  spellings: Array<{ name: string; plays: number }>;
+  /** Title of the owned record this album is */
+  ownedTitle?: string;
+  /** Whether this name can be the one kept */
+  canKeep: boolean;
+}
+
+/** Artists, albums or tracks counted separately that look like one thing */
+export interface DataQualityIssue {
+  /** Same for the same names on every scan */
+  id: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  confidence: 'likely';
+  /** The artist an album or track is by */
+  artist?: string;
+  /** The album a track is on */
+  album?: string;
+  candidates: DataQualityCandidate[];
+  /** The candidate proposed as the name to keep */
+  targetId: string;
+  evidence: string[];
+  /** Plays across all candidates */
+  plays: number;
+}
+
+/** A fix that was applied, and can be undone */
+export interface DataQualityAppliedFix {
+  id: string;
+  issueId: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  /** What the fix did, in plain words */
+  summary: string;
+  appliedAt: number;
+  /** Mappings it added or changed */
+  changes: number;
+}
+
+export interface DataQualityReport {
+  open: DataQualityIssue[];
+  ignored: DataQualityIssue[];
+  applied: DataQualityAppliedFix[];
+}
+
+/** An issue the user chose to leave as it is */
+export interface DataQualityIgnoredItem {
+  issueId: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  /** The names, for reading the file */
+  label: string;
+  ignoredAt: number;
+}
+
+export interface DataQualityIgnoredStore {
+  schemaVersion: 1;
+  items: DataQualityIgnoredItem[];
+}
+
+/** One mapping a fix added, changed or removed, as it was before and after */
+export interface DataQualityMappingChange<T> {
+  key: string;
+  before: T | null;
+  after: T | null;
+}
+
+/** An applied fix with every mapping it changed, so Undo can put them back */
+export interface DataQualityJournalEntry {
+  id: string;
+  issueId: string;
+  kind: DataQualityKind;
+  group: DataQualityGroup;
+  summary: string;
+  appliedAt: number;
+  undoneAt?: number;
+  changes: {
+    artists: Array<DataQualityMappingChange<ArtistMapping>>;
+    albums: Array<DataQualityMappingChange<AlbumMapping>>;
+    tracks: Array<DataQualityMappingChange<TrackMapping>>;
+  };
+}
+
+export interface DataQualityJournalStore {
+  schemaVersion: 1;
+  entries: DataQualityJournalEntry[];
+}
+
 /**
  * Manual mapping from Last.fm album/artist names to Discogs collection items.
  * Used when automatic matching fails (e.g., different naming conventions).
@@ -2474,6 +2579,9 @@ export interface BackupData {
 
   /** Labels you set for albums you don't own (optional for older backups) */
   albumLabelOverrides?: Array<{ key: string; labels: string[]; setAt: number }>;
+  /** Data Quality: ignored issues and applied fixes (added 2026-12) */
+  dataQualityIgnored?: DataQualityIgnoredItem[];
+  dataQualityJournal?: DataQualityJournalEntry[];
 }
 
 /**
@@ -2528,6 +2636,9 @@ export interface BackupPreview {
   wishlistPrioritiesCount?: number;
   artistFilingOverridesCount?: number;
   albumLabelOverridesCount?: number;
+  dataQualityIgnoredCount?: number;
+  /** Applied fixes that have not been undone */
+  dataQualityFixesCount?: number;
 }
 
 /**
@@ -2571,6 +2682,8 @@ export interface BackupImportPreview {
     crateSuggestions?: ImportCategorySummary;
     artistFilingOverrides?: ImportCategorySummary;
     albumLabelOverrides?: ImportCategorySummary;
+    dataQualityIgnored?: ImportCategorySummary;
+    dataQualityJournal?: ImportCategorySummary;
     settingsWillMerge: boolean;
   };
 }

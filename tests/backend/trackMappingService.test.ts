@@ -161,6 +161,31 @@ describe('TrackMappingService', () => {
     });
   });
 
+  describe('replaceTrackMappings (undo)', () => {
+    it('removes and puts back exact mappings with one save', async () => {
+      await service.addTrackMapping(createMockMapping());
+      mockFileStorage.writeJSONWithBackup.mockClear();
+      const earlier: TrackMapping = {
+        ...createMockMapping({ historyTrack: 'Under the Sun' }),
+        createdAt: 42,
+      };
+
+      await service.replaceTrackMappings(
+        [
+          {
+            historyArtist: 'el-p',
+            historyAlbum: 'cancer 4 cure',
+            historyTrack: 'request denied',
+          },
+        ],
+        [earlier]
+      );
+
+      expect(await service.getAllTrackMappings()).toEqual([earlier]);
+      expect(mockFileStorage.writeJSONWithBackup).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('removeTrackMapping', () => {
     it('should remove an existing mapping and return true', async () => {
       await service.addTrackMapping(createMockMapping());
