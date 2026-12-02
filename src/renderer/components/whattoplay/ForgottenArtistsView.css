@@ -1,0 +1,142 @@
+/* Forgotten Favorites, Artists view */
+
+.forgotten-artists-owned-only {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.forgotten-artists-hidden-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.forgotten-artists-hidden-link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+/* One list surface, rows split by dividers */
+.forgotten-artists-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+/* Picture, then your listening (left) and what to put on (right) */
+.forgotten-artist {
+  display: grid;
+  grid-template-columns: 56px minmax(240px, 1fr) minmax(300px, 1.2fr);
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.forgotten-artist:last-child {
+  border-bottom: none;
+}
+
+.forgotten-artist-picture {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+}
+
+.forgotten-artist-picture--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.forgotten-artist-history,
+.forgotten-artist-picks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.forgotten-artist-picks {
+  gap: var(--space-3);
+}
+
+.forgotten-artist-name {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.forgotten-artist-meta {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.forgotten-artist-meta--main {
+  color: var(--text-primary);
+}
+
+.forgotten-artist-actions,
+.forgotten-artist-shelf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.forgotten-artist-actions {
+  margin-top: var(--space-1);
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.forgotten-artist-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.forgotten-artist-pick-label {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.forgotten-artist-pick-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+
+.forgotten-artist-owned-count {
+  color: var(--text-secondary);
+}
+
+/* Narrow: what to put on goes under your listening */
+@media (max-width: 900px) {
+  .forgotten-artist {
+    grid-template-columns: 56px 1fr;
+    gap: var(--space-3);
+  }
+
+  .forgotten-artist-picks {
+    grid-column: 2;
+  }
+}

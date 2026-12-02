@@ -19,6 +19,7 @@ import {
   DateAlbumsResult,
   DayOfWeekDistributionResult,
   DustyCornerAlbum,
+  ForgottenArtist,
   ForgottenTrack,
   HistoryAlbumRow,
   HistoryArtistRow,
@@ -72,6 +73,11 @@ import { AlbumLabelCandidate, AlbumLabelService } from './albumLabelService';
 import { artistMappingService } from './artistMappingService';
 import { ArtistNameResolver } from './artistNameResolver';
 import { CompoundArtistMappingServiceLike } from './compoundArtistMappingService';
+import {
+  ForgottenArtistRow,
+  findForgottenArtists,
+  withoutSpellings,
+} from './forgottenArtists';
 import { MappingService } from './mappingService';
 import { loadAlbumMappings } from './mergedAlbumHistory';
 import { PlayIdentityResolver } from './playIdentity';
@@ -163,6 +169,12 @@ export class StatsService {
     timestamp: number;
   } | null = null;
   private readonly FORGOTTEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+  // Forgotten artists, before hidden ones are left out (same TTL)
+  private forgottenArtistsCache: {
+    data: ForgottenArtistRow[];
+    params: string;
+    timestamp: number;
+  } | null = null;
 
   constructor(
     fileStorage: FileStorage,
@@ -2450,6 +2462,79 @@ export class StatsService {
       tracks: forgottenTracks.slice(0, cappedLimit),
       totalMatching: forgottenTracks.length,
     };
+  }
+
+  /**
+   * Artists with at least `minPlayCount` scrobbles and none in the last
+   * `dormantPeriodDays`, most played first (Forgotten Favorites, Artists).
+   * Counted by play identity. Artists whose name (any spelling) is in
+   * `hiddenArtists` are left out and counted in `hiddenCount`.
+   * Cached for 5 minutes, like forgotten tracks.
+   */
+  async getForgottenArtists(
+    dormantPeriodDays: number = 365,
+    minPlayCount: number = 50,
+    collection: CollectionItem[] = [],
+    hiddenArtists: string[] = []
+  ): Promise<{
+    artists: ForgottenArtist[];
+    totalMatching: number;
+    hiddenCount: number;
+  }> {
+    const index = await this.historyStorage.getIndex();
+    // A sync changes who is forgotten, so the history is part of the key
+    const cacheKey = JSON.stringify({
+      dormantPeriodDays,
+      minPlayCount,
+      history: [index?.lastSyncTimestamp, index?.totalScrobbles],
+      rules: await this.playIdentityKey(collection),
+    });
+    const identity = await this.createPlayIdentity(collection);
+    let rows: ForgottenArtistRow[];
+    if (
+      this.forgottenArtistsCache &&
+      this.forgottenArtistsCache.params === cacheKey &&
+      Date.now() - this.forgottenArtistsCache.timestamp <
+        this.FORGOTTEN_CACHE_TTL_MS
+    ) {
+      rows = this.forgottenArtistsCache.data;
+    } else {
+      rows = index
+        ? findForgottenArtists(listeningEntries(index), identity, {
+            dormantDays: dormantPeriodDays,
+            minPlays: minPlayCount,
+            now: Math.floor(Date.now() / 1000),
+            display: name => this.capitalizeArtist(name),
+          })
+        : [];
+      this.forgottenArtistsCache = {
+        data: rows,
+        params: cacheKey,
+        timestamp: Date.now(),
+      };
+    }
+
+    // Hidden by any spelling, or by a name play identity counts as the
+    // same artist
+    const hidden = new Set(hiddenArtists.map(a => a.toLowerCase().trim()));
+    const hiddenKeys = new Set(
+      hiddenArtists.map(a => identity.play(a.trim(), null, '').artistKey)
+    );
+    const isHidden = (row: ForgottenArtistRow) =>
+      hiddenKeys.has(row.artistKey) ||
+      [row.artist, ...row.spellings].some(name =>
+        hidden.has(name.toLowerCase().trim())
+      );
+    const artists: ForgottenArtist[] = [];
+    let hiddenCount = 0;
+    for (const row of rows) {
+      if (isHidden(row)) {
+        hiddenCount++;
+        continue;
+      }
+      artists.push(withoutSpellings(row));
+    }
+    return { artists, totalMatching: artists.length, hiddenCount };
   }
 
   /**

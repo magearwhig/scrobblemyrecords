@@ -70,6 +70,21 @@ describe('ArtistLink', () => {
     );
   });
 
+  it("remembers the page's own address, so back returns to the same tab", async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#what-to-play?tab=forgotten&view=artists';
+    render(<ArtistLink artist='Radiohead' />);
+
+    await user.click(screen.getByText('Radiohead'));
+
+    const params = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect(window.location.hash.startsWith('#artist?')).toBe(true);
+    expect(params.get('from')).toBe('what-to-play');
+    expect(params.get('returnTo')).toBe(
+      'what-to-play?tab=forgotten&view=artists'
+    );
+  });
+
   it('should navigate to artist detail page on click', async () => {
     // Arrange
     const user = userEvent.setup();

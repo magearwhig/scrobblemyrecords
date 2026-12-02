@@ -995,7 +995,8 @@ async function startServer() {
         mappingService,
         historyIndexMergeService,
         imageService,
-        genreAnalysisService
+        genreAnalysisService,
+        hiddenItemService
       )
     );
 

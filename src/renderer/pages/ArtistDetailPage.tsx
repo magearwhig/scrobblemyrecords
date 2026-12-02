@@ -20,24 +20,11 @@ import { getApiService } from '../services/api';
 import { statsApi, imagesApi } from '../services/statsApi';
 import { lookUpMissingCovers } from '../utils/albumCovers';
 import { formatLocalDateOnly, formatRelativeTime } from '../utils/dateUtils';
+import { backLink } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
 import { playAlbumOnSpotify, playTrackOnSpotify } from '../utils/spotifyUtils';
 
 const logger = createLogger('ArtistDetailPage');
-
-/** Page name mapping for back navigation label */
-const PAGE_NAMES: Record<string, string> = {
-  [ROUTES.ALBUM_DETAIL]: 'Album',
-  [ROUTES.HOME]: 'Dashboard',
-  [ROUTES.STATS]: 'Stats',
-  [ROUTES.HISTORY]: 'History',
-  [ROUTES.COLLECTION]: 'Collection',
-  [ROUTES.DISCOVERY]: 'Discovery',
-  [ROUTES.DISCARD_PILE]: 'Discard Pile',
-  [ROUTES.WHAT_TO_PLAY]: 'What to Play',
-  [ROUTES.WRAPPED]: 'Wrapped',
-  [ROUTES.TRACK_DETAIL]: 'Track',
-};
 
 /**
  * Strip Discogs disambiguation suffix like " (2)" from artist names
@@ -117,12 +104,8 @@ const ArtistDetailPage: React.FC = () => {
   // Albums list: everything, or only the records in your collection
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [merging, setMerging] = useState(false);
-  /** The page to navigate back to — derived from `?from=` URL param. */
-  const previousPage = useMemo<string>(() => {
-    const hash = window.location.hash.replace('#', '');
-    const query = hash.includes('?') ? hash.split('?')[1] : '';
-    return new URLSearchParams(query).get('from') || ROUTES.STATS;
-  }, []);
+  /** Where Back goes: the page (and its tab) the artist was opened from */
+  const back = useMemo(() => backLink(ROUTES.STATS), []);
 
   const fetchArtistData = useCallback(
     async (name: string, period: 'month' | 'week', signal: AbortSignal) => {
@@ -225,8 +208,8 @@ const ArtistDetailPage: React.FC = () => {
   );
 
   const handleBackClick = useCallback(() => {
-    navigate(previousPage);
-  }, [previousPage]);
+    navigate(back.target);
+  }, [back]);
 
   /** Alias every history name in the merge source to the target album. */
   const handleMergeInto = useCallback(
@@ -269,10 +252,7 @@ const ArtistDetailPage: React.FC = () => {
     ]
   );
 
-  const backLabel = useMemo(() => {
-    const pageName = PAGE_NAMES[previousPage] || 'Stats';
-    return `Back to ${pageName}`;
-  }, [previousPage]);
+  const backLabel = back.label;
 
   const firstPlayedDisplay = useMemo(() => {
     if (!data?.firstPlayed) return null;

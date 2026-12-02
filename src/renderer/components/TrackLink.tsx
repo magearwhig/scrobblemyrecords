@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 
 import { ROUTES, navigate } from '../routes';
+import { currentPage } from '../utils/detailLinks';
 
 interface TrackLinkProps {
   artist: string;
@@ -28,12 +29,11 @@ const TrackLink: React.FC<TrackLinkProps> = ({
     (e: React.MouseEvent) => {
       e.stopPropagation();
       e.preventDefault();
-      const currentPage = window.location.hash.replace('#', '').split('?')[0];
       localStorage.setItem(
         'selectedTrack',
         JSON.stringify({ artist, track, album })
       );
-      navigate(ROUTES.TRACK_DETAIL, { from: currentPage });
+      navigate(ROUTES.TRACK_DETAIL, { ...currentPage() });
     },
     [artist, track, album]
   );
@@ -43,12 +43,11 @@ const TrackLink: React.FC<TrackLinkProps> = ({
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         e.stopPropagation();
-        const currentPage = window.location.hash.replace('#', '').split('?')[0];
         localStorage.setItem(
           'selectedTrack',
           JSON.stringify({ artist, track, album })
         );
-        navigate(ROUTES.TRACK_DETAIL, { from: currentPage });
+        navigate(ROUTES.TRACK_DETAIL, { ...currentPage() });
       }
     },
     [artist, track, album]

@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 
 import { ROUTES, navigate } from '../routes';
+import { currentPage } from '../utils/detailLinks';
 
 interface ArtistLinkProps {
   artist: string;
@@ -23,9 +24,8 @@ const ArtistLink: React.FC<ArtistLinkProps> = ({
     (e: React.MouseEvent) => {
       e.stopPropagation();
       e.preventDefault();
-      const currentPage = window.location.hash.replace('#', '').split('?')[0];
       localStorage.setItem('selectedArtist', artist);
-      navigate(ROUTES.ARTIST_DETAIL, { from: currentPage });
+      navigate(ROUTES.ARTIST_DETAIL, { ...currentPage() });
     },
     [artist]
   );
@@ -35,9 +35,8 @@ const ArtistLink: React.FC<ArtistLinkProps> = ({
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         e.stopPropagation();
-        const currentPage = window.location.hash.replace('#', '').split('?')[0];
         localStorage.setItem('selectedArtist', artist);
-        navigate(ROUTES.ARTIST_DETAIL, { from: currentPage });
+        navigate(ROUTES.ARTIST_DETAIL, { ...currentPage() });
       }
     },
     [artist]

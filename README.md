@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7680%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7719%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -372,7 +372,7 @@ Intelligent album recommendations based on 9 weighted factors:
 - "Why this suggestion?" breakdown
 
 #### Forgotten Favorites
-Surface tracks with high all-time play counts that you haven't listened to recently:
+Surface tracks, or artists, with high all-time play counts that you haven't listened to recently:
 
 - **Configurable Dormant Period**: Set how long "forgotten" means (3 months to 3 years)
 - **Configurable Min Plays**: Filter by minimum play count (5 to 100+)
@@ -383,6 +383,7 @@ Surface tracks with high all-time play counts that you haven't listened to recen
 - **Spotify Integration**: Play button for each track
 - **Track Mapping Support**: Manual track mappings ensure accurate matching
 - **Album versions count as one album**: a track played recently on any version joined by an album mapping (e.g. "Dog Problems (Bonus Track Version)") isn't forgotten
+- **Artists**: switch to Artists for artists you scrobbled a lot but not lately (default: 50+ scrobbles, none in a year). Each shows scrobbles and the last one, listening days across years, peak years and rank that year ("top 10 in 2007"), where to start (most-played album and track), and the record to pull from your shelf with Open record and Add to crate. Filter to artists you own; sort by plays, longest forgotten, listening days or records owned. **Hide** shares Discovery's hidden artists (podcasts and the like; unhide in Settings → Filters). Counted by play identity, so aliases and collaborations count as the artist
 
 #### Dusty Corners
 Albums in your collection you haven't played in 6+ months:

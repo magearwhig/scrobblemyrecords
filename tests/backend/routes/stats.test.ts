@@ -845,6 +845,117 @@ describe('Stats Routes', () => {
     });
   });
 
+  describe('GET /api/v1/stats/forgotten-artists', () => {
+    const row = {
+      artist: 'The Long Winters',
+      allTimePlayCount: 248,
+      lastPlayed: 1577836800,
+      firstPlayed: 1136073600,
+      daysSincePlay: 1800,
+      listeningDays: 90,
+      yearsPlayed: 6,
+      peak: { year: 2007, from: 2006, to: 2008, plays: 120, rank: 4 },
+      ownedCount: 4,
+    };
+    let appWithHidden: express.Application;
+    const hiddenItemService = {
+      getAllHiddenArtists: jest
+        .fn()
+        .mockResolvedValue([{ artist: 'Marc Maron', hiddenAt: 1 }]),
+    };
+
+    beforeEach(() => {
+      mockStatsService.getForgottenArtists = jest.fn().mockResolvedValue({
+        artists: [row],
+        totalMatching: 1,
+        hiddenCount: 1,
+      });
+      appWithHidden = express();
+      appWithHidden.use(express.json());
+      appWithHidden.use(
+        '/api/v1/stats',
+        createStatsRouter(
+          mockFileStorage,
+          mockAuthService,
+          mockStatsService,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          hiddenItemService as any
+        )
+      );
+    });
+
+    it('defaults to a year dormant and 50 plays, leaving out hidden artists', async () => {
+      const response = await request(appWithHidden).get(
+        '/api/v1/stats/forgotten-artists'
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toEqual([row]);
+      expect(response.body.meta).toEqual({
+        dormantDays: 365,
+        minPlays: 50,
+        totalMatching: 1,
+        hiddenCount: 1,
+      });
+      expect(mockStatsService.getForgottenArtists).toHaveBeenCalledWith(
+        365,
+        50,
+        expect.any(Array),
+        ['Marc Maron']
+      );
+    });
+
+    it('takes the dormant period and minimum plays from the query', async () => {
+      const response = await request(appWithHidden).get(
+        '/api/v1/stats/forgotten-artists?dormantDays=730&minPlays=100'
+      );
+
+      expect(response.body.meta.dormantDays).toBe(730);
+      expect(response.body.meta.minPlays).toBe(100);
+      expect(mockStatsService.getForgottenArtists).toHaveBeenCalledWith(
+        730,
+        100,
+        expect.any(Array),
+        ['Marc Maron']
+      );
+    });
+
+    it('works without the hidden list', async () => {
+      const response = await request(app).get(
+        '/api/v1/stats/forgotten-artists'
+      );
+
+      expect(response.status).toBe(200);
+      expect(mockStatsService.getForgottenArtists).toHaveBeenCalledWith(
+        365,
+        50,
+        expect.any(Array),
+        []
+      );
+    });
+
+    it('returns 500 when the artists cannot be worked out', async () => {
+      mockStatsService.getForgottenArtists = jest
+        .fn()
+        .mockRejectedValue(new Error('boom'));
+
+      const response = await request(appWithHidden).get(
+        '/api/v1/stats/forgotten-artists'
+      );
+
+      expect(response.status).toBe(500);
+      expect(response.body.success).toBe(false);
+    });
+  });
+
   describe('GET /api/v1/stats/forgotten-favorites', () => {
     beforeEach(() => {
       mockStatsService.getForgottenFavorites = jest.fn().mockResolvedValue({
