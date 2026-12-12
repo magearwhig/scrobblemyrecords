@@ -243,6 +243,45 @@ describe('play identity contract', () => {
     );
   });
 
+  it('Emerging Favorites agrees: recent plays joined to an old album are neither new nor rising', async () => {
+    const result = await stats.getEmergingFavorites({
+      windowDays: 90,
+      collection,
+      minPlays: { artists: 1, albums: 1, tracks: 1 },
+    });
+    const rows = [
+      ...result.artists.new,
+      ...result.artists.rising,
+      ...result.albums.new,
+      ...result.albums.rising,
+      ...result.tracks.new,
+      ...result.tracks.rising,
+    ];
+
+    // Not "teh format", "b-sides" or the bonus-track version on their own
+    expect(rows).toEqual([]);
+  });
+
+  it('Emerging Favorites counts The Format like History, with its record', async () => {
+    const result = await stats.getEmergingFavorites({
+      windowDays: 2000,
+      collection,
+      minPlays: { artists: 1, albums: 1, tracks: 1 },
+    });
+
+    expect(
+      result.artists.new.map(a => [a.artist.toLowerCase(), a.plays])
+    ).toEqual([['the format', 8]]);
+    expect(result.artists.new[0].ownedCount).toBe(1);
+    const albums = result.albums.new.filter(a => isDogProblems(a.album ?? ''));
+    expect(albums.map(a => a.plays)).toEqual([6]);
+    expect(albums[0].ownedRecord?.id).toBe(5403896);
+    const timeBomb = result.tracks.new.filter(
+      t => t.track === 'Time Bomb' && isDogProblems(t.album ?? '')
+    );
+    expect(timeBomb.map(t => t.plays)).toEqual([6]);
+  });
+
   it('Forgotten Artists counts The Format like History, with its record', async () => {
     const { artists } = await stats.getForgottenArtists(0, 1, collection);
     const format = artists.find(a => a.artist.toLowerCase() === 'the format');

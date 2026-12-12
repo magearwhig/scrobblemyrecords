@@ -57,6 +57,20 @@ describe('statsApi', () => {
     });
   });
 
+  describe('getEmergingFavorites', () => {
+    it('fetches the lists for a window', async () => {
+      const mockData = { success: true, data: { windowDays: 30 } };
+      mockJsonResponse(mockData);
+
+      const result = await statsApi.getEmergingFavorites(30);
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/stats/emerging-favorites?windowDays=30')
+      );
+      expect(result).toEqual(mockData);
+    });
+  });
+
   describe('getStreaks', () => {
     it('should fetch streaks data', async () => {
       const mockData = {

@@ -45,7 +45,10 @@ export default function createStatsRouter(
   historyIndexMergeService?: HistoryIndexMergeService,
   imageService?: ImageService,
   genreAnalysisService?: GenreAnalysisService,
-  hiddenItemService?: Pick<HiddenItemService, 'getAllHiddenArtists'>
+  hiddenItemService?: Pick<
+    HiddenItemService,
+    'getAllHiddenArtists' | 'getAllHiddenAlbums'
+  >
 ) {
   const router = express.Router();
   const logger = createLogger('StatsRoutes');
@@ -846,6 +849,47 @@ export default function createStatsRouter(
       });
     } catch (error) {
       logger.error('Error getting forgotten artists', error);
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  });
+
+  /**
+   * GET /api/v1/stats/emerging-favorites
+   * Artists, albums and tracks first scrobbled in the window (New) or barely
+   * scrobbled before it (Rising), most played first. Artists and albums
+   * hidden in Discovery are left out.
+   * Query params:
+   *   windowDays: number (default: 90, 7 to 3650)
+   */
+  router.get('/emerging-favorites', async (req: Request, res: Response) => {
+    try {
+      const windowDays = Math.min(
+        3650,
+        Math.max(7, parseInt(req.query.windowDays as string) || 90)
+      );
+      const settings = await authService.getUserSettings();
+      const username = settings.discogs.username;
+      const [hiddenArtists, hiddenAlbums] = hiddenItemService
+        ? await Promise.all([
+            hiddenItemService.getAllHiddenArtists(),
+            hiddenItemService.getAllHiddenAlbums(),
+          ])
+        : [[], []];
+      const data = await statsService.getEmergingFavorites({
+        windowDays,
+        collection: username ? await loadCollection(username) : [],
+        hiddenArtists: hiddenArtists.map(a => a.artist),
+        hiddenAlbums: hiddenAlbums.map(a => ({
+          artist: a.artist,
+          album: a.album,
+        })),
+      });
+      res.json({ success: true, data });
+    } catch (error) {
+      logger.error('Error getting emerging favorites', error);
       res.status(500).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

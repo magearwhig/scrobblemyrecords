@@ -4,7 +4,7 @@ Active plans and feature specs. Completed plans are in `done/`. Cancelled plans 
 
 | Plan | Status |
 |------|--------|
-| done/data-quality-plan.md | Complete -- 2026-12-02; Settings Data Quality tab: names counted separately, album editions (replacing Suggested Album Merges), records with no plays, broken record links, near matches with an Ollama opinion, bulk Count as one / Ignore / Restore / Undo; PRs 1-2 merged (#40), PR 3 on feat/data-quality-3; follow-ups listed in the plan |
+| done/data-quality-plan.md | Complete -- 2026-12-02; Settings Data Quality tab: names counted separately, album editions (replacing Suggested Album Merges), records with no plays, broken record links, near matches with an Ollama opinion, bulk Count as one / Ignore / Restore / Undo; PRs 1-2 merged (#40), PR 3 merged (#41); follow-ups listed in the plan |
 | done/collection-analytics-plan.md | Complete -- Feature 13, all 5 phases implemented |
 | done/listening-pattern-visualizations-plan.md | Complete -- Feature 14, all 6 capabilities implemented |
 | done/button-system-consolidation.md | Complete -- all 4 phases, 54 files migrated, legacy .btn CSS removed |
@@ -13,8 +13,8 @@ Active plans and feature specs. Completed plans are in `done/`. Cancelled plans 
 | discogs-pressings-catalogue-plan.md | In progress -- 2026-11-14; one Discogs pressings catalogue replacing the versions cache, seller release-matching cache and known-pressings baseline; PR 1 (catalogue, single fetch path, migration) and PR 2 (wishlist reads from it, full fetch when no vinyl or monthly) implemented, uncommitted |
 | play-identity-plan.md | Complete -- 2026-11-25; one shared play identity service: what a play counts as, whether it's owned, and a record's plays, used by every page; PRs 1-4 merged (#33, #34), PR 5 (record-to-plays) merged (#35); lint allowlist empty since Data Quality PR 2 |
 | done/album-pages-plan.md | Complete -- 2026-11-25; one album overview, one per-record scrobble screen, one artist page for collection and listening; step 1 (owned unplayed records on the artist page) merged (#37), step 2 (album page lists your records) and step 3 (album and record links in the URL, exact back links, server-side ownership by release) in the next PR |
-| forgotten-artists-plan.md | Built 2026-12-01 (branch feat/forgotten-artists), not merged; Forgotten Favorites Artists view; 6 follow-up ideas open |
-| emerging-favorites-plan.md | Idea -- 2026-12-01; new artists, albums and tracks you've started playing a lot (New and Rising); 3 open questions for the owner |
+| done/forgotten-artists-plan.md | Complete -- 2026-12-01, merged (#39); Forgotten Favorites Artists view; 6 follow-up ideas open |
+| done/emerging-favorites-plan.md | Complete -- 2026-12-03 (branch feat/emerging-favorites); Stats section: new and rising artists, albums and tracks, 90 days by default; follow-ups listed in the plan |
 | tech-debt.md | Active -- 20 open (0 P1, 6 P2, 14 P3), 47 completed; P1 quick wins, M31 and backup mapping files fixed 2026-10-11; dev-tool audit findings added 2026-11-01 |
 | done/wishlist-enhancements-plan.md | Complete -- all 4 enhancements implemented, tested, verified |
 | cancelled/spotify-integration-plan.md | Cancelled -- Spotify genre enrichment for embeddings |

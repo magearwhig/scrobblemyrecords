@@ -179,6 +179,6 @@ when grouping changes.
 
 ## Related
 
-- emerging-favorites-plan.md: spelling splits undercount new artists (Murder City Devils).
+- done/emerging-favorites-plan.md: spelling splits undercount new artists (Murder City Devils).
 - Earlier one-off fixes this replaces: Cerulean Salt numbered tracks, Trail of Dead album names, "- EP" duplicates,
   stale compound mappings, apostrophe capitalization (display only: needs a display-name override, not a merge).

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7860%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-7890%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -281,6 +281,7 @@ Comprehensive listening statistics and visualizations, most-used first:
   - **Top Labels** count like the label page: albums you own by your copies' labels, others by their looked-up label. Each opens its label page
   - **Rankings over time** (the animated race) sit behind a button and load only when opened. Track rankings count tracks the same way Top Tracks does: per album, after track mappings and merged album versions, with plays that have no album as their own rows. Two tracks with the same name show the album in their label
   - **Plays without album info**: a note links to the Unresolved tab to fix them
+- **Emerging Favorites**: artists, albums or tracks you've started scrobbling a lot. **New**: first scrobbled in the last 30 days, 90 days (the default), 6 months or year, with 10+ scrobbles (5+ for tracks). **Rising**: scrobbled before, but at least three times as much in the window as ever before it. Each row says when you first scrobbled it, how many days and weeks you came back (with a weekly sparkline), where to start, and the record on your shelf with when you added it; an album you don't own can be monitored for vinyl. New albums and tracks say whether the artist is new to you. Hide (artists) shares Discovery's hidden list. Counted by play identity, so your Data Quality fixes count here too
 - **Listening Timeline** and **Calendar Heatmap** (daily activity by year, click a day for its albums; on a narrow screen it opens on this week), beside **On This Day**: the two latest years with plays on this date, with "Show all" for the rest. Covers load after the text
 - **Listening Patterns**: hourly polar chart and day-of-week bar chart with personalized insights ("You're an evening listener")
 - **Taste**: genre share from your most played artists' Last.fm tags (Music DNA), or how it changed by quarter (Taste Drift)

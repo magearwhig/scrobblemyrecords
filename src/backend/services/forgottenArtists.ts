@@ -60,7 +60,7 @@ export interface ForgottenArtistsOptions {
 }
 
 /** The entry with the most plays; ties go to the first one seen */
-function mostPlayed<T extends { count: number }>(
+export function mostPlayed<T extends { count: number }>(
   items: Iterable<T>,
   accept: (item: T) => boolean = () => true
 ): T | undefined {

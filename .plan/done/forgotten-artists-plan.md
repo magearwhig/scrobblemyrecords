@@ -1,6 +1,6 @@
 # Forgotten Artists
 
-Status: Built 2026-12-01 (branch `feat/forgotten-artists`), not merged. Follow-up ideas below are open.
+Status: Built 2026-12-01, merged (#39). Follow-up ideas below are open.
 
 ## What shipped
 
