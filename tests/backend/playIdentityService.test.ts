@@ -338,3 +338,68 @@ describe('a name whose plays all moved away', () => {
     expect(model.discogsAlbumPlays('Band', 'Target').playCount).toBe(3);
   });
 });
+
+describe('a merged album owned through a respelled version', () => {
+  it("counts every version's plays toward the record, as History counts them", async () => {
+    const makeOut = item(1790117, 'The Rosebuds', 'The Rosebuds Make Out');
+    const service = new PlayIdentityService({
+      getIndex: jest.fn().mockResolvedValue({
+        ...index,
+        albums: {
+          'the rosebuds|therosebudsmakeout': {
+            lastPlayed: 20,
+            playCount: 2,
+            plays: [
+              { timestamp: 20, track: 'Back to Boston' },
+              { timestamp: 10, track: 'Kicks in the Schoolyard' },
+            ],
+          },
+          'the rosebuds|make out': {
+            lastPlayed: 30,
+            playCount: 1,
+            plays: [{ timestamp: 30, track: 'Back to Boston' }],
+          },
+          'the rosebuds|the rosebuds make out': {
+            lastPlayed: 40,
+            playCount: 1,
+            plays: [{ timestamp: 40, track: 'Make Out Song' }],
+          },
+        },
+        unresolved: {},
+      }),
+      // Spelling-tolerant, as the real one: spacing doesn't count
+      fuzzyNormalizeKey: (artist: string, album: string) =>
+        `${artist.toLowerCase()}|${album.toLowerCase().replace(/\s+/g, '')}`,
+    } as unknown as ScrobbleHistoryStorage);
+    service.setMappingService({
+      getAllAlbumMappings: jest.fn().mockResolvedValue([
+        {
+          historyArtist: 'the rosebuds',
+          historyAlbum: 'therosebudsmakeout',
+          collectionArtist: 'the rosebuds',
+          collectionAlbum: 'make out',
+          collectionId: 0,
+          createdAt: 1,
+        },
+      ]),
+    });
+    const model = await service.readModel([makeOut]);
+
+    // History's row for the merged album: 3 plays, owned
+    const merged = model
+      .albums()
+      .find(
+        a =>
+          a.albumKey ===
+          model.identity.album('the rosebuds', 'make out').albumKey
+      );
+    expect(merged?.playCount).toBe(3);
+    expect(merged?.plays.every(p => p.collectionItem === makeOut)).toBe(true);
+    // The merged album's 3 plus the record's own name's 1
+    expect(model.recordPlays(makeOut).entry?.playCount).toBe(4);
+    expect(model.albumPlays('the rosebuds', 'make out')?.playCount).toBe(4);
+    expect(
+      model.discogsAlbumPlayList('The Rosebuds', 'The Rosebuds Make Out').plays
+    ).toHaveLength(4);
+  });
+});

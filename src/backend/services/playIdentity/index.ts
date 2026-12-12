@@ -4,6 +4,7 @@ import {
   TrackMapping,
 } from '../../../shared/types';
 import {
+  albumGroupKey,
   albumNameKey,
   createAlbumCanonicalizer,
   createCollectionNameResolver,
@@ -236,6 +237,53 @@ export function createPlayIdentityResolver(
     }
   }
 
+  // A record's own name only: a mapping from that name to another record
+  // must not make the two one record
+  const ownCanonicalize = createAlbumCanonicalizer([], resolveArtist);
+  const recordKey = (item: CollectionItem) =>
+    ownCanonicalize(
+      stripDiscogsSuffixes(item.release.artist),
+      item.release.title
+    ).key;
+
+  // A merged album whose versions, spelled the way the records are (case,
+  // accents, punctuation and spacing only; edition words count), name exactly
+  // one record: every version shares it, e.g. "therosebudsmakeout" merged
+  // into "make out" owns "The Rosebuds Make Out" for both. Only records' own
+  // titles count; when they name two different records, this rule picks
+  // neither (the other tiers still apply).
+  const recordsBySpelling = new Map<string, CollectionItem[]>();
+  for (const item of collection) {
+    for (const artist of recordArtists(item)) {
+      const key = albumGroupKey(artist, item.release.title);
+      const items = recordsBySpelling.get(key) ?? [];
+      if (!items.includes(item)) items.push(item);
+      recordsBySpelling.set(key, items);
+    }
+  }
+  const versionsByAlbumKey = new Map<string, Set<string>>();
+  for (const m of albumMappings) {
+    const { key } = canonicalize(m.historyArtist, m.historyAlbum);
+    const versions = versionsByAlbumKey.get(key) ?? new Set<string>();
+    versions.add(albumGroupKey(m.historyArtist, m.historyAlbum));
+    versions.add(albumGroupKey(m.collectionArtist, m.collectionAlbum));
+    versionsByAlbumKey.set(key, versions);
+  }
+  const bySpelledVersion = new Map<string, CollectionItem>();
+  for (const [albumKey, versions] of versionsByAlbumKey) {
+    const matches = new Set<CollectionItem>();
+    for (const version of versions) {
+      for (const item of recordsBySpelling.get(version) ?? []) {
+        matches.add(item);
+      }
+    }
+    // Copies of one record are one owner: the first in the collection
+    const owners = collection.filter(item => matches.has(item));
+    if (owners.length > 0 && new Set(owners.map(recordKey)).size === 1) {
+      bySpelledVersion.set(albumKey, owners[0]);
+    }
+  }
+
   const ownedRecord = (
     artist: string,
     album: string,
@@ -249,6 +297,7 @@ export function createPlayIdentityResolver(
       byExactKey.get(albumNameKey(artist, album)) ??
       byExactKey.get(albumNameKey(mergedArtist, mergedAlbum)) ??
       byAlbumKey.get(albumKey) ??
+      bySpelledVersion.get(albumKey) ??
       byFuzzyKey.get(fuzzyKey(artist, album)) ??
       byFuzzyKey.get(fuzzyKey(mergedArtist, mergedAlbum)) ??
       byCreditKey.get(fuzzyKey(artist, album))
@@ -409,14 +458,6 @@ export function createPlayIdentityResolver(
         sourceAlbums.has(canonicalize(artist, albumName).key));
   };
 
-  // A record's own name only: a mapping from that name to another record
-  // must not make the two one record
-  const ownCanonicalize = createAlbumCanonicalizer([], resolveArtist);
-  const recordKey = (item: CollectionItem) =>
-    ownCanonicalize(
-      stripDiscogsSuffixes(item.release.artist),
-      item.release.title
-    ).key;
   // Every record of a merged album: by its own name (any spelling of its
   // artist) and by album mappings linked to it
   const copiesByAlbumKey = new Map<string, CollectionItem[]>();
