@@ -674,3 +674,161 @@ describe('ownedCopies (every record you own of an album)', () => {
     ]);
   });
 });
+
+describe('merged album owned through a respelled version', () => {
+  const makeOut = item(1790117, 'The Rosebuds', 'The Rosebuds Make Out');
+  // Exact names only, so only the merged album can tie the versions to the
+  // record
+  const resolverFor = (
+    albumMappings: AlbumMapping[],
+    collection: CollectionItem[]
+  ) =>
+    createPlayIdentityResolver({
+      albumMappings,
+      mapTrack: trackMapperFrom([]),
+      resolveArtist: name => name.toLowerCase(),
+      collection,
+      fuzzyKey: (artist, album) =>
+        `${artist.toLowerCase()}|${album.toLowerCase()}`,
+    });
+
+  it('every version shares the record one version spells differently', () => {
+    const resolve = resolverFor(
+      [
+        albumMapping(
+          'the rosebuds',
+          'therosebudsmakeout',
+          'the rosebuds',
+          'make out',
+          0
+        ),
+      ],
+      [makeOut]
+    );
+
+    expect(
+      resolve.play('the rosebuds', 'therosebudsmakeout', 'Back to Boston')
+        .collectionItem
+    ).toBe(makeOut);
+    expect(
+      resolve.play('the rosebuds', 'make out', 'Back to Boston').collectionItem
+    ).toBe(makeOut);
+  });
+
+  it('two copies of the same record still count as one owner', () => {
+    const second = item(2, 'The Rosebuds', 'The Rosebuds Make Out');
+    const resolve = resolverFor(
+      [
+        albumMapping(
+          'the rosebuds',
+          'therosebudsmakeout',
+          'the rosebuds',
+          'make out',
+          0
+        ),
+      ],
+      [makeOut, second]
+    );
+
+    expect(
+      resolve.play('the rosebuds', 'make out', 'Back to Boston').collectionItem
+    ).toBe(makeOut);
+  });
+
+  it('picks no owner from versions that spell out two different records', () => {
+    const alpha = item(1, 'Band', 'Alpha Beta');
+    const gamma = item(2, 'Band', 'Gamma Delta');
+    const mappings = [
+      albumMapping('band', 'alphabeta', 'band', 'other', 0),
+      albumMapping('band', 'gammadelta', 'band', 'other', 0),
+    ];
+
+    for (const resolve of [
+      resolverFor(mappings, [alpha, gamma]),
+      resolverFor([...mappings].reverse(), [gamma, alpha]),
+    ]) {
+      expect(
+        resolve.play('band', 'other', 'Song').collectionItem
+      ).toBeUndefined();
+    }
+  });
+
+  it('keeps edition words: a remaster merged into an album is not the deluxe record', () => {
+    const deluxe = item(3, 'Band', 'Album (Deluxe Edition)');
+    const resolve = resolverFor(
+      [albumMapping('band', 'album remastered', 'band', 'album', 0)],
+      [deluxe]
+    );
+
+    expect(
+      resolve.play('band', 'album', 'Song').collectionItem
+    ).toBeUndefined();
+    expect(
+      resolve.play('band', 'album remastered', 'Song').collectionItem
+    ).toBeUndefined();
+  });
+
+  it("a version's own exact name still finds its own record", () => {
+    const plain = item(4, 'The Rosebuds', 'Make Out');
+    const resolve = resolverFor(
+      [
+        albumMapping(
+          'the rosebuds',
+          'therosebudsmakeout',
+          'the rosebuds',
+          'make out',
+          0
+        ),
+      ],
+      [makeOut, plain]
+    );
+
+    expect(
+      resolve.play('the rosebuds', 'make out', 'Back to Boston').collectionItem
+    ).toBe(plain);
+  });
+
+  it('the shared owner beats a loose spelling match of one version', () => {
+    const remaster = item(5, 'The Rosebuds', 'Make Out (Remastered)');
+    const resolve = createPlayIdentityResolver({
+      albumMappings: [
+        albumMapping(
+          'the rosebuds',
+          'therosebudsmakeout',
+          'the rosebuds',
+          'make out',
+          0
+        ),
+      ],
+      mapTrack: trackMapperFrom([]),
+      resolveArtist: name => name.toLowerCase(),
+      collection: [remaster, makeOut],
+      // Loose, like the real one: drops edition words
+      fuzzyKey: (artist, album) =>
+        `${artist.toLowerCase()}|${album.toLowerCase().replace(/\s*\(remastered\)$/, '')}`,
+    });
+
+    expect(
+      resolve.play('the rosebuds', 'make out', 'Back to Boston').collectionItem
+    ).toBe(makeOut);
+  });
+
+  it('never owns a play with no album', () => {
+    const resolve = resolverFor(
+      [
+        albumMapping(
+          'the rosebuds',
+          'therosebudsmakeout',
+          'the rosebuds',
+          'make out',
+          0
+        ),
+      ],
+      [makeOut]
+    );
+
+    expect(
+      resolve.play('the rosebuds', null, 'Back to Boston').collectionItem
+    ).toBeUndefined();
+  });
+});
