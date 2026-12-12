@@ -413,6 +413,62 @@ export interface ForgottenArtist {
   ownedCoverUrl?: string;
 }
 
+/** Stats → Emerging Favorites: what the list counts */
+export type EmergingFavoriteKind = 'artists' | 'albums' | 'tracks';
+
+/**
+ * An artist, album or track you started scrobbling a lot in the window
+ * (New), or barely scrobbled before it and a lot in it (Rising)
+ */
+export interface EmergingFavorite {
+  artist: string;
+  /** Albums: the album. Tracks: the album it's on (null: no album) */
+  album?: string | null;
+  /** Tracks only */
+  track?: string;
+  /** Scrobbles in the window */
+  plays: number;
+  /** Scrobbles before the window */
+  playsBefore: number;
+  firstPlayed: number;
+  lastPlayed: number;
+  /** Days in the window with at least one scrobble */
+  listeningDays: number;
+  /** Scrobbles per week in the window, oldest first, the last ending now */
+  weeks: number[];
+  /** Albums and tracks: the artist was scrobbled before the window */
+  knownArtist?: boolean;
+  /** Artists: where to start (the most scrobbled in the window) */
+  topAlbum?: { artist: string; album: string; plays: number };
+  /** Artists and albums: the most scrobbled track in the window */
+  topTrack?: {
+    artist: string;
+    album: string | null;
+    track: string;
+    plays: number;
+  };
+  /** The record you own: the one scrobbled most, or any by the artist */
+  ownedRecord?: CollectionItem;
+  /** Artists: records you own by them (play identity) */
+  ownedCount?: number;
+}
+
+export interface EmergingFavoritesLists {
+  new: EmergingFavorite[];
+  rising: EmergingFavorite[];
+}
+
+export interface EmergingFavoritesResult {
+  windowDays: number;
+  artists: EmergingFavoritesLists;
+  albums: EmergingFavoritesLists;
+  tracks: EmergingFavoritesLists;
+  /** The fewest scrobbles in the window to be listed */
+  minPlays: Record<EmergingFavoriteKind, number>;
+  /** Rows left out because the artist (or album) is hidden in Discovery */
+  hiddenCount: number;
+}
+
 /** A Data Quality rule that found names counted separately (Settings → Data Quality) */
 export type DataQualityKind =
   | 'artist-spelling'

@@ -17,6 +17,7 @@ import {
   DayOfWeekDistributionResult,
   DecadeHistogram,
   DustyCornerAlbum,
+  EmergingFavoritesResult,
   FormatBreakdown,
   GenreDistributionResult,
   GrowthTimeline,
@@ -248,6 +249,18 @@ export const statsApi = {
   ): Promise<ApiResponse<DustyCornerAlbum[]>> {
     const response = await authedFetch(
       `${API_BASE}/stats/dusty-corners?limit=${limit}`
+    );
+    return response.json();
+  },
+
+  /**
+   * Emerging Favorites: artists, albums and tracks new or rising in the window
+   */
+  async getEmergingFavorites(
+    windowDays: number = 90
+  ): Promise<ApiResponse<EmergingFavoritesResult>> {
+    const response = await authedFetch(
+      `${API_BASE}/stats/emerging-favorites?windowDays=${windowDays}`
     );
     return response.json();
   },

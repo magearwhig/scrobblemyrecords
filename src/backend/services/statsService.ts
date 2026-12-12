@@ -19,6 +19,8 @@ import {
   DateAlbumsResult,
   DayOfWeekDistributionResult,
   DustyCornerAlbum,
+  EmergingFavoriteKind,
+  EmergingFavoritesResult,
   ForgottenArtist,
   ForgottenTrack,
   HistoryAlbumRow,
@@ -73,6 +75,14 @@ import { AlbumLabelCandidate, AlbumLabelService } from './albumLabelService';
 import { artistMappingService } from './artistMappingService';
 import { ArtistNameResolver } from './artistNameResolver';
 import { CompoundArtistMappingServiceLike } from './compoundArtistMappingService';
+import {
+  EMERGING_LIST_LIMIT,
+  EMERGING_MIN_PLAYS,
+  EmergingFavoriteRow,
+  EmergingFavoritesRows,
+  findEmergingFavorites,
+  withoutHideKeys,
+} from './emergingFavorites';
 import {
   ForgottenArtistRow,
   findForgottenArtists,
@@ -173,6 +183,14 @@ export class StatsService {
   private forgottenArtistsCache: {
     data: ForgottenArtistRow[];
     params: string;
+    timestamp: number;
+  } | null = null;
+  // Emerging favorites, before hidden ones are left out (same TTL)
+  private emergingFavoritesCache: {
+    data: EmergingFavoritesRows;
+    params: string;
+    /** The history it counted: a new index (e.g. Unresolved rules) is new */
+    index: ScrobbleHistoryIndex | null;
     timestamp: number;
   } | null = null;
 
@@ -2535,6 +2553,107 @@ export class StatsService {
       artists.push(withoutSpellings(row));
     }
     return { artists, totalMatching: artists.length, hiddenCount };
+  }
+
+  /**
+   * Stats → Emerging Favorites: artists, albums and tracks first scrobbled in
+   * the last `windowDays` (New), or scrobbled many times more in it than
+   * ever before (Rising), most played first. Counted by play identity.
+   * Hidden artists (Discovery) are left out everywhere, hidden albums from
+   * the albums.
+   */
+  async getEmergingFavorites(options: {
+    windowDays: number;
+    collection?: CollectionItem[];
+    hiddenArtists?: string[];
+    hiddenAlbums?: Array<{ artist: string; album: string }>;
+    /** The fewest scrobbles to be listed, if not EMERGING_MIN_PLAYS */
+    minPlays?: Partial<Record<EmergingFavoriteKind, number>>;
+  }): Promise<EmergingFavoritesResult> {
+    const {
+      windowDays,
+      collection = [],
+      hiddenArtists = [],
+      hiddenAlbums = [],
+    } = options;
+    const minPlays = { ...EMERGING_MIN_PLAYS, ...options.minPlays };
+    const index = await this.historyStorage.getIndex();
+    // A sync changes who is new, so the history is part of the key
+    const cacheKey = JSON.stringify({
+      windowDays,
+      minPlays,
+      history: [index?.lastSyncTimestamp, index?.totalScrobbles],
+      rules: await this.playIdentityKey(collection),
+    });
+    const identity = await this.createPlayIdentity(collection);
+    let rows: EmergingFavoritesRows;
+    if (
+      this.emergingFavoritesCache &&
+      this.emergingFavoritesCache.params === cacheKey &&
+      this.emergingFavoritesCache.index === index &&
+      Date.now() - this.emergingFavoritesCache.timestamp <
+        this.FORGOTTEN_CACHE_TTL_MS
+    ) {
+      rows = this.emergingFavoritesCache.data;
+    } else {
+      const empty = () => ({ new: [], rising: [] });
+      rows = index
+        ? findEmergingFavorites(listeningEntries(index), identity, {
+            windowDays,
+            minPlays,
+            now: Math.floor(Date.now() / 1000),
+            display: name => this.capitalizeArtist(name),
+          })
+        : { artists: empty(), albums: empty(), tracks: empty() };
+      this.emergingFavoritesCache = {
+        data: rows,
+        params: cacheKey,
+        index,
+        timestamp: Date.now(),
+      };
+    }
+
+    // Hidden by any spelling, or by a name play identity counts as the same
+    const hidden = new Set(hiddenArtists.map(a => a.toLowerCase().trim()));
+    const hiddenKeys = new Set(
+      hiddenArtists.map(a => identity.play(a.trim(), null, '').artistKey)
+    );
+    const hiddenAlbumKeys = new Set(
+      hiddenAlbums.map(
+        h => identity.play(h.artist.trim(), h.album.trim(), '').albumKey
+      )
+    );
+    const isHidden = (kind: EmergingFavoriteKind, row: EmergingFavoriteRow) =>
+      hiddenKeys.has(row.artistKey) ||
+      [row.artist, ...row.spellings].some(name =>
+        hidden.has(name.toLowerCase().trim())
+      ) ||
+      (kind === 'albums' &&
+        row.albumKey !== undefined &&
+        hiddenAlbumKeys.has(row.albumKey));
+
+    let hiddenCount = 0;
+    const shown = (kind: EmergingFavoriteKind, list: EmergingFavoriteRow[]) => {
+      const kept = list.filter(row => {
+        if (!isHidden(kind, row)) return true;
+        hiddenCount++;
+        return false;
+      });
+      return kept.slice(0, EMERGING_LIST_LIMIT).map(withoutHideKeys);
+    };
+    const listsOf = (kind: EmergingFavoriteKind) => ({
+      new: shown(kind, rows[kind].new),
+      rising: shown(kind, rows[kind].rising),
+    });
+
+    return {
+      windowDays,
+      artists: listsOf('artists'),
+      albums: listsOf('albums'),
+      tracks: listsOf('tracks'),
+      minPlays,
+      hiddenCount,
+    };
   }
 
   /**
