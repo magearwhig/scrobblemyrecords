@@ -26,6 +26,7 @@ jest.mock('../../../src/renderer/services/statsApi', () => ({
     getTopTracks: jest.fn(),
     getTopLabels: jest.fn(),
     getDustyCorners: jest.fn(),
+    getEmergingFavorites: jest.fn(),
     getSourceBreakdown: jest.fn(),
     getTimeline: jest.fn(),
     getNewArtists: jest.fn(),
@@ -49,6 +50,8 @@ const mockGetUnresolvedHistorySummary = jest.fn();
 jest.mock('../../../src/renderer/services/api', () => ({
   getApiService: () => ({
     getUnresolvedHistorySummary: mockGetUnresolvedHistorySummary,
+    getLocalWantList: jest.fn().mockResolvedValue([]),
+    getWishlist: jest.fn().mockResolvedValue([]),
   }),
 }));
 
@@ -231,6 +234,17 @@ describe('StatsPage', () => {
     mockStatsApi.getDustyCorners.mockResolvedValue({
       success: true,
       data: defaultMockData.dustyCorners,
+    });
+    mockStatsApi.getEmergingFavorites.mockResolvedValue({
+      success: true,
+      data: {
+        windowDays: 90,
+        artists: { new: [], rising: [] },
+        albums: { new: [], rising: [] },
+        tracks: { new: [], rising: [] },
+        minPlays: { artists: 10, albums: 10, tracks: 5 },
+        hiddenCount: 0,
+      },
     });
     mockStatsApi.getSourceBreakdown.mockResolvedValue({
       success: true,
@@ -512,6 +526,19 @@ describe('StatsPage', () => {
         screen.queryByLabelText('Collection ROI leaderboard')
       ).not.toBeInTheDocument();
       expect(mockStatsApi.getCollectionROI).not.toHaveBeenCalled();
+    });
+
+    it('shows Emerging Favorites after the rankings', async () => {
+      render(<StatsPage />);
+      const rankings = await screen.findByRole('heading', { name: 'Rankings' });
+      const emerging = screen.getByRole('heading', {
+        name: 'Emerging Favorites',
+      });
+
+      expect(
+        rankings.compareDocumentPosition(emerging) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
     });
 
     it('asks for a four-record Dusty Corners teaser', async () => {

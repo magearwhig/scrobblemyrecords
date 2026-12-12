@@ -22,6 +22,7 @@ import {
 import { CalendarHeatmap } from '../components/stats/CalendarHeatmap';
 import { DayOfWeekChart } from '../components/stats/DayOfWeekChart';
 import { DustyCornersSection } from '../components/stats/DustyCornersSection';
+import { EmergingFavoritesSection } from '../components/stats/EmergingFavoritesSection';
 import { HeatmapDayDetail } from '../components/stats/HeatmapDayDetail';
 import { HourlyPolarChart } from '../components/stats/HourlyPolarChart';
 import { ListeningTimeline } from '../components/stats/ListeningTimeline';
@@ -486,6 +487,9 @@ export const StatsPage: React.FC = () => {
 
       {/* Rankings: top albums, labels, artists and tracks */}
       <StatsRankings />
+
+      {/* New and rising artists, albums and tracks (lazy loaded on scroll) */}
+      <EmergingFavoritesSection />
 
       {/* Activity: the timeline and the year's calendar, beside this day in
           past years */}

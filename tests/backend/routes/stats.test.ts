@@ -956,6 +956,108 @@ describe('Stats Routes', () => {
     });
   });
 
+  describe('GET /api/v1/stats/emerging-favorites', () => {
+    const empty = { new: [], rising: [] };
+    const result = {
+      windowDays: 90,
+      artists: empty,
+      albums: empty,
+      tracks: empty,
+      minPlays: { artists: 10, albums: 10, tracks: 5 },
+      hiddenCount: 2,
+    };
+    let appWithHidden: express.Application;
+    const hiddenItemService = {
+      getAllHiddenArtists: jest
+        .fn()
+        .mockResolvedValue([{ artist: 'Marc Maron', hiddenAt: 1 }]),
+      getAllHiddenAlbums: jest
+        .fn()
+        .mockResolvedValue([{ artist: 'Band', album: 'Skit', hiddenAt: 1 }]),
+    };
+
+    beforeEach(() => {
+      mockStatsService.getEmergingFavorites = jest
+        .fn()
+        .mockResolvedValue(result);
+      appWithHidden = express();
+      appWithHidden.use(express.json());
+      appWithHidden.use(
+        '/api/v1/stats',
+        createStatsRouter(
+          mockFileStorage,
+          mockAuthService,
+          mockStatsService,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          hiddenItemService as any
+        )
+      );
+    });
+
+    it('defaults to 90 days, leaving out hidden artists and albums', async () => {
+      const response = await request(appWithHidden).get(
+        '/api/v1/stats/emerging-favorites'
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toEqual(result);
+      expect(mockStatsService.getEmergingFavorites).toHaveBeenCalledWith({
+        windowDays: 90,
+        collection: expect.any(Array),
+        hiddenArtists: ['Marc Maron'],
+        hiddenAlbums: [{ artist: 'Band', album: 'Skit' }],
+      });
+    });
+
+    it('takes the window from the query, kept between a week and 10 years', async () => {
+      await request(appWithHidden).get(
+        '/api/v1/stats/emerging-favorites?windowDays=30'
+      );
+      await request(appWithHidden).get(
+        '/api/v1/stats/emerging-favorites?windowDays=2'
+      );
+      await request(appWithHidden).get(
+        '/api/v1/stats/emerging-favorites?windowDays=99999'
+      );
+
+      const calls = (mockStatsService.getEmergingFavorites as jest.Mock).mock
+        .calls;
+      expect(calls.map(([o]) => o.windowDays)).toEqual([30, 7, 3650]);
+    });
+
+    it('works without the hidden lists', async () => {
+      const response = await request(app).get(
+        '/api/v1/stats/emerging-favorites'
+      );
+
+      expect(response.status).toBe(200);
+      expect(mockStatsService.getEmergingFavorites).toHaveBeenCalledWith(
+        expect.objectContaining({ hiddenArtists: [], hiddenAlbums: [] })
+      );
+    });
+
+    it('returns 500 when the lists cannot be worked out', async () => {
+      mockStatsService.getEmergingFavorites = jest
+        .fn()
+        .mockRejectedValue(new Error('boom'));
+
+      const response = await request(appWithHidden).get(
+        '/api/v1/stats/emerging-favorites'
+      );
+
+      expect(response.status).toBe(500);
+      expect(response.body.success).toBe(false);
+    });
+  });
+
   describe('GET /api/v1/stats/forgotten-favorites', () => {
     beforeEach(() => {
       mockStatsService.getForgottenFavorites = jest.fn().mockResolvedValue({
