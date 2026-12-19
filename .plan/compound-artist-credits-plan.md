@@ -243,7 +243,8 @@ None. All decided 2026-12-18 (see "Decisions").
 - Marked the jens lekman and annika norlin links to *Correspondence* as different artists.
 - Split, keeping the artist mapping ("Both"): Aesop Rock / Blockhead, Billy Woods / Kenny Segal, Open Mike Eagle / Kenny Segal, Homeboy Sandman / Edan, / Jack Splash, / SonnyJim, MC Breed / DFC, Screaming Females / Swearin' / Upset / Waxahatchee, David Bazan / Sean Lane, Jens Lekman / Annika Norlin.
 - Don't split: The Genius / GZA, RZA / Bobby Digital, Terence Trent D'Arby / Sananda Maitreya, Prince / The New Power Generation, Max Romeo / The Upsetters, Mos Def / Talib Kweli / Black Star.
-- Holst left alone at the owner's request. 24 suggested collaborations left for the owner to tick.
+- 24 suggested collaborations left for the owner to tick.
+- Holst, after Part 6 (owner's OK, 2026-12-18): the John Williams/Boston Pops link marked different artists, and the "Gustav Holst – Holst: The Planets" (19) and "London Symphony Orchestra – The Planets" (38) plays linked to the LSO record as different artists. The record has 115 plays; Gustav Holst, John Williams/Boston Pops and the LSO are separate artists again. The one play of a Planets / Close Encounters disc was left out.
 - Result: totals unchanged; Blockhead 399 plays (#24 all time), Kenny Segal 201 (#77); Margot one artist (138); Jens Lekman 524 and Annika Norlin 58; solo Ted Leo 0 (the band's plays count as the band).
 
 **Verification workflow (7 agents, 2026-12-18)**: a double-counting audit, a UI review, a second code review (each finding checked by a skeptic) and a dry run of the decisions on a data copy (totals identical, 67,092; unique artists 2,752 → 2,750, no credit as a third artist). Confirmed and fixed with tests (by two agents in parallel, backend and frontend):
