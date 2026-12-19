@@ -57,6 +57,11 @@ export interface ForgottenArtistsOptions {
   now: number;
   /** Display casing for lowercased history names */
   display: (name: string) => string;
+  /**
+   * The name of an artist a split credit counts for (an artist key, see
+   * PlayIdentity.artistKeys); the key itself when not given
+   */
+  artistName?: (artistKey: string) => string;
 }
 
 /** The entry with the most plays; ties go to the first one seen */
@@ -108,69 +113,79 @@ export function findForgottenArtists(
   options: ForgottenArtistsOptions
 ): ForgottenArtistRow[] {
   const { dormantDays, minPlays, now, display } = options;
+  const artistName = options.artistName ?? ((key: string) => key);
   const cutoff = now - dormantDays * DAY;
   const artists = new Map<string, ArtistTally>();
 
   for (const { artist, album, entry } of entries) {
     for (const play of entry.plays) {
       const p = identity.play(artist, album, play.track ?? '');
-      let tally = artists.get(p.artistKey);
-      if (!tally) {
-        tally = {
-          names: new TrackSpellings(),
-          count: 0,
-          lastPlayed: play.timestamp,
-          firstPlayed: play.timestamp,
-          days: new Set(),
-          years: new Map(),
-          albums: new Map(),
-          tracks: new Map(),
-          owned: new Map(),
-        };
-        artists.set(p.artistKey, tally);
-      }
-      tally.names.add(p.artist);
-      tally.count++;
-      tally.lastPlayed = Math.max(tally.lastPlayed, play.timestamp);
-      tally.firstPlayed = Math.min(tally.firstPlayed, play.timestamp);
-
-      const date = new Date(play.timestamp * 1000);
-      const year = date.getFullYear();
-      tally.days.add(`${year}-${date.getMonth()}-${date.getDate()}`);
-      tally.years.set(year, (tally.years.get(year) ?? 0) + 1);
-      if (p.collectionItem)
-        tally.owned.set(p.collectionItem.id, p.collectionItem);
-
-      if (p.album !== null && p.albumKey !== null) {
-        let albumTally = tally.albums.get(p.albumKey);
-        if (!albumTally) {
-          albumTally = {
-            artists: new TrackSpellings(),
+      // Each artist the play counts for (a split credit or record)
+      for (const key of p.artistKeys) {
+        let tally = artists.get(key);
+        if (!tally) {
+          tally = {
             names: new TrackSpellings(),
             count: 0,
+            lastPlayed: play.timestamp,
+            firstPlayed: play.timestamp,
+            days: new Set(),
+            years: new Map(),
+            albums: new Map(),
+            tracks: new Map(),
+            owned: new Map(),
           };
-          tally.albums.set(p.albumKey, albumTally);
+          artists.set(key, tally);
         }
-        albumTally.artists.add(p.artist);
-        albumTally.names.add(p.album);
-        albumTally.count++;
-        albumTally.collectionItem ??= p.collectionItem;
-      }
+        // As scrobbled only when the play counts for that one artist: a split
+        // credit can also be another name for one of its artists
+        tally.names.add(
+          p.artistKeys.length === 1 && key === p.artistKey
+            ? p.artist
+            : artistName(key)
+        );
+        tally.count++;
+        tally.lastPlayed = Math.max(tally.lastPlayed, play.timestamp);
+        tally.firstPlayed = Math.min(tally.firstPlayed, play.timestamp);
 
-      if (play.track) {
-        let trackTally = tally.tracks.get(p.trackKey);
-        if (!trackTally) {
-          trackTally = {
-            artists: new TrackSpellings(),
-            album: p.album,
-            names: new TrackSpellings(),
-            count: 0,
-          };
-          tally.tracks.set(p.trackKey, trackTally);
+        const date = new Date(play.timestamp * 1000);
+        const year = date.getFullYear();
+        tally.days.add(`${year}-${date.getMonth()}-${date.getDate()}`);
+        tally.years.set(year, (tally.years.get(year) ?? 0) + 1);
+        if (p.collectionItem)
+          tally.owned.set(p.collectionItem.id, p.collectionItem);
+
+        if (p.album !== null && p.albumKey !== null) {
+          let albumTally = tally.albums.get(p.albumKey);
+          if (!albumTally) {
+            albumTally = {
+              artists: new TrackSpellings(),
+              names: new TrackSpellings(),
+              count: 0,
+            };
+            tally.albums.set(p.albumKey, albumTally);
+          }
+          albumTally.artists.add(p.artist);
+          albumTally.names.add(p.album);
+          albumTally.count++;
+          albumTally.collectionItem ??= p.collectionItem;
         }
-        trackTally.artists.add(p.artist);
-        trackTally.names.add(p.track);
-        trackTally.count++;
+
+        if (play.track) {
+          let trackTally = tally.tracks.get(p.trackKey);
+          if (!trackTally) {
+            trackTally = {
+              artists: new TrackSpellings(),
+              album: p.album,
+              names: new TrackSpellings(),
+              count: 0,
+            };
+            tally.tracks.set(p.trackKey, trackTally);
+          }
+          trackTally.artists.add(p.artist);
+          trackTally.names.add(p.track);
+          trackTally.count++;
+        }
       }
     }
   }

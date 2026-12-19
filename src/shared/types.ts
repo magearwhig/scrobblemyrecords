@@ -687,6 +687,13 @@ export interface AlbumMapping {
   collectionId: number; // CollectionItem.id, or 0 when not linked to the collection
   collectionArtist: string;
   collectionAlbum: string;
+  /**
+   * false: the plays' artist and the record's are different artists (e.g.
+   * another orchestra's recording of a piece), so the link only counts the
+   * plays toward the record and never makes the two names one artist.
+   * Missing (or true): the same artist under another spelling.
+   */
+  sameArtist?: boolean;
   // Metadata
   createdAt: number;
 }
@@ -1430,6 +1437,8 @@ export interface StatsCache {
     version?: number;
     /** ArtistNameResolver fingerprint at warm time; artist alias changes invalidate */
     artistAliasFingerprint?: string;
+    /** Collection and play identity rules ('' with no collection): split records credit their artists */
+    collectionFingerprint?: string;
     /** Album mappings fingerprint at warm time; mapping changes invalidate */
     albumMappingFingerprint?: string;
     /** Track mappings fingerprint at warm time; merged tracks invalidate */
@@ -2407,6 +2416,19 @@ export interface CompoundArtistMapping {
   components: string[];
   autoDetected: boolean;
   createdAt: number;
+}
+
+/** A credit of several artists you could split (Settings → Mappings) */
+export interface CompoundArtistCandidate {
+  compoundName: string;
+  /** The artists it would split into, without Discogs "(N)" suffixes */
+  components: string[];
+  /** Titles of your records with this credit */
+  records: string[];
+  /** The name it scrobbles under (an artist mapping), or null */
+  scrobblesAs: string | null;
+  /** Every part is one artist under two names: don't split, alias them */
+  oneArtist: boolean;
 }
 
 /**

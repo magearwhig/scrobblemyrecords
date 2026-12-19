@@ -83,6 +83,17 @@
   color: var(--text-secondary);
 }
 
+/* "counts for A and B": opens Settings → Mappings */
+.release-details-artist-mapping a {
+  color: var(--accent-primary);
+}
+
+/* "Count for each artist" next to a collaboration's credit */
+.release-details-split-credit {
+  margin-left: var(--space-2);
+  vertical-align: middle;
+}
+
 /* Discard pile indicator */
 .release-details-discard-indicator {
   display: inline-flex;

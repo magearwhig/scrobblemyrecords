@@ -427,9 +427,16 @@ const suggestionService = new SuggestionService(
   historyStorage
 );
 suggestionService.setMappingService(mappingService);
+/** The cached collection; empty when Discogs isn't connected */
+const loadOwnedCollection = async () => {
+  const username = (await authService.getUserSettings()).discogs.username;
+  return username ? getAllCachedCollectionItems(username, fileStorage) : [];
+};
 const statsService = new StatsService(fileStorage, historyStorage);
 statsService.setTrackMappingService(trackMappingService);
 statsService.setMappingService(mappingService);
+// Lists by artist credit each artist of a split record
+statsService.setCollectionLoader(loadOwnedCollection);
 // One play identity service for the whole app: every service counts plays
 // and finds a record's plays the same way (see AGENTS.md)
 const playIdentityService = statsService.getPlayIdentityService();
@@ -442,6 +449,7 @@ syncService.setStatsWarmer(statsService);
 const rankingsService = new RankingsService(historyStorage);
 rankingsService.setMappingService(mappingService);
 rankingsService.setTrackMappingService(trackMappingService);
+rankingsService.setPlayIdentity(playIdentityService, loadOwnedCollection);
 const imageService = new ImageService(fileStorage, lastfmService);
 imageService.setMappingService(mappingService);
 imageService.setPlayIdentityService(playIdentityService);
@@ -773,30 +781,11 @@ async function startServer() {
     );
     await artistNameResolver.rebuild(playCountMap);
 
-    // Auto-detect and create missing artist mappings from album mappings
-    const missingMappings =
-      await artistNameResolver.detectMissingScrobbleMappings();
-    if (missingMappings.length > 0) {
-      for (const missing of missingMappings) {
-        artistMappingService.setMapping(
-          missing.discogsName,
-          missing.lastfmName
-        );
-      }
-      log.info(
-        `Auto-created ${missingMappings.length} missing artist mappings`
-      );
-    }
+    // Linking plays to a record (an album mapping) never changes what it
+    // scrobbles as: artist mappings are only made by hand
 
-    // Auto-detect compound artist mappings from album mappings
-    const albumMappings = await mappingService.getAllAlbumMappings();
-    const detectedCompounds =
-      await compoundMappingService.autoDetectFromAlbumMappings(albumMappings);
-
-    // Rebuild if any new mappings were detected
-    if (missingMappings.length > 0 || detectedCompounds > 0) {
-      await artistNameResolver.rebuild();
-    }
+    // Collaborations are split only when you choose (Settings → Mappings →
+    // Compound Artist Mappings lists the ones you could split)
 
     // A sync can bring new spellings of an artist ("Bobby Bare Jr." for
     // "Bobby Bare, Jr."): rebuild so they count as the same artist
@@ -819,7 +808,16 @@ async function startServer() {
       createCompoundArtistRouter(
         compoundMappingService,
         mappingService,
-        artistNameResolver
+        artistNameResolver,
+        {
+          loadCollection: loadOwnedCollection,
+          scrobbleNameOf: credit =>
+            artistMappingService.hasMapping(credit)
+              ? artistMappingService.getLastfmName(credit)
+              : null,
+          // Excluded artists are matched through splits and aliases
+          onChange: () => historyStorage.invalidateCache(),
+        }
       )
     );
 
@@ -849,12 +847,7 @@ async function startServer() {
       judge: createOllamaJudge(fileStorage),
       historyStorage,
       playIdentity: playIdentityService,
-      loadCollection: async () => {
-        const username = (await authService.getUserSettings()).discogs.username;
-        return username
-          ? getAllCachedCollectionItems(username, fileStorage)
-          : [];
-      },
+      loadCollection: loadOwnedCollection,
       mappingService,
       trackMappingService,
       afterRulesChange: async () => {

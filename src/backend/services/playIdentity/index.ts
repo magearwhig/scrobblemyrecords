@@ -39,6 +39,15 @@ export interface PlayIdentity {
   track: string;
   /** Groups artist aliases ("The Afghan Whigs" = "Afghan Whigs") */
   artistKey: string;
+  /**
+   * Every artist the play counts for in lists by artist (Top Artists, an
+   * artist's page, rankings): the artists of a split credit (compound artist
+   * mappings), else [artistKey]. A play that lands on an owned record whose
+   * credit is split counts for that record's artists, whatever name it was
+   * scrobbled under. Totals count the play once; only lists by artist use
+   * these. Two names of one artist count once.
+   */
+  artistKeys: readonly string[];
   /** Groups album spellings and versions joined by album mappings; null when unresolved */
   albumKey: string | null;
   /** Groups spellings of one track on one album by one artist */
@@ -59,7 +68,7 @@ export interface PlayIdentity {
 /** What an album (no track) counts as; see PlayIdentity */
 export type AlbumIdentity = Pick<
   PlayIdentity,
-  'artist' | 'artistKey' | 'collectionItem'
+  'artist' | 'artistKey' | 'artistKeys' | 'collectionItem'
 > & {
   album: string;
   albumKey: string;
@@ -81,6 +90,11 @@ export interface PlayIdentityInputs {
    * also found under the name its plays are scrobbled with
    */
   lastfmArtistOf?: (discogsArtist: string) => string;
+  /**
+   * The artist keys a credit is split into by a compound artist mapping
+   * (ArtistNameResolver.splitCredit), or undefined when it isn't split
+   */
+  splitCredit?: (credit: string) => readonly string[] | undefined;
 }
 
 export interface PlayIdentityResolver {
@@ -102,6 +116,20 @@ export interface PlayIdentityResolver {
    * (e.g. "Aesop Rock, Blockhead" for Aesop Rock's Garbology)
    */
   ownedByArtist(artist: string): CollectionItem[];
+  /**
+   * For pages that skip other artists' albums: whether plays of this history
+   * album could count for the artist key (see PlayIdentity.artistKeys): it
+   * resolves to an album credited to them, or a track mapping could move
+   * plays onto one. A quick filter; check each resolved play's artistKeys.
+   */
+  mayCredit(
+    artistKey: string
+  ): (artist: string, album: string | null) => boolean;
+  /**
+   * The artistKeys of a play by this credit that has no album (and no
+   * track to resolve): its split, else its own artist key
+   */
+  artistKeysOf(artist: string): readonly string[];
   /**
    * Every record you own of an album (each pressing once): the owner
    * `album()` gives first, then records whose own name, or a mapping linked
@@ -157,6 +185,25 @@ export function createPlayIdentityResolver(
     return true;
   });
   const canonicalize = createAlbumCanonicalizer(albumMappings, resolveArtist);
+
+  // Compound credits: the artists a credit counts for, and a record's split
+  const splitOf = (credit: string): readonly string[] | undefined => {
+    const split =
+      inputs.splitCredit?.(credit) ??
+      inputs.splitCredit?.(stripDiscogsSuffixes(credit));
+    return split && split.length > 0
+      ? split.map(key => key.toLowerCase())
+      : undefined;
+  };
+  const creditCache = new Map<string, readonly string[]>();
+  const creditKeys = (artist: string): readonly string[] => {
+    let keys = creditCache.get(artist);
+    if (!keys) {
+      keys = splitOf(artist) ?? [resolveArtist(artist).toLowerCase()];
+      creditCache.set(artist, keys);
+    }
+    return keys;
+  };
 
   // A record's artist as credited, without Discogs suffixes on every artist
   // of a collaboration ("A (2), B (3)"), and as its plays are scrobbled
@@ -318,18 +365,23 @@ export function createPlayIdentityResolver(
     const cached = albumCache.get(cacheKey);
     if (cached) return cached;
     const canonical = canonicalize(artist, albumName);
+    const collectionItem = ownedRecord(
+      artist,
+      albumName,
+      canonical.artist,
+      canonical.album,
+      canonical.key
+    );
     const identity: AlbumIdentity = {
       artist,
       artistKey: resolveArtist(artist).toLowerCase(),
+      // A split record's artists replace the scrobbled one
+      artistKeys:
+        (collectionItem && splitOf(collectionItem.release.artist)) ??
+        creditKeys(artist),
       album: nameByAlbumKey.get(canonical.key) ?? albumName,
       albumKey: canonical.key,
-      collectionItem: ownedRecord(
-        artist,
-        albumName,
-        canonical.artist,
-        canonical.album,
-        canonical.key
-      ),
+      collectionItem,
     };
     albumCache.set(cacheKey, identity);
     return identity;
@@ -390,6 +442,7 @@ export function createPlayIdentityResolver(
         album: null,
         track: target.track,
         artistKey,
+        artistKeys: creditKeys(target.artist),
         albumKey: null,
         trackKey: `${UNRESOLVED_PREFIX}${artistKey}|${trackMatchKey(target.track)}`,
       };
@@ -400,6 +453,7 @@ export function createPlayIdentityResolver(
         album: merged.album,
         track: target.track,
         artistKey,
+        artistKeys: merged.artistKeys,
         albumKey: merged.albumKey,
         trackKey: `${artistKey}|${merged.albumKey}|${trackMatchKey(target.track)}`,
         collectionItem: merged.collectionItem,
@@ -420,13 +474,20 @@ export function createPlayIdentityResolver(
       : resolved;
   };
   const ownedByKey = new Map<string, CollectionItem[]>();
-  const addOwned = (artist: string, item: CollectionItem) => {
-    const key = artistKeyOf(artist);
+  const addOwnedKey = (key: string, item: CollectionItem) => {
     const items = ownedByKey.get(key) ?? [];
     if (!items.includes(item)) items.push(item);
     ownedByKey.set(key, items);
   };
-  for (const item of collection) addOwned(item.release.artist, item);
+  const addOwned = (artist: string, item: CollectionItem) =>
+    addOwnedKey(artistKeyOf(artist), item);
+  for (const item of collection) {
+    addOwned(item.release.artist, item);
+    // A split record is owned by each of its artists
+    for (const key of splitOf(item.release.artist) ?? []) {
+      addOwnedKey(key, item);
+    }
+  }
   for (const m of albumMappings) {
     const item = isCollectionLinked(m)
       ? itemsById.get(m.collectionId)
@@ -439,10 +500,8 @@ export function createPlayIdentityResolver(
   // Track mappings are looked up by trackMatchKey'd names, under the
   // scrobbled album and then the album an album mapping merges it into
   const plainCanonicalize = createAlbumCanonicalizer(albumMappings);
-  const movesPlaysTo = (isTarget: (artist: string) => boolean) => {
-    const moving = (inputs.trackMappings ?? []).filter(
-      m => isTarget(m.cacheArtist) && !isTarget(m.historyArtist)
-    );
+  const movesPlaysWhere = (moves: (m: TrackMapping) => boolean) => {
+    const moving = (inputs.trackMappings ?? []).filter(moves);
     const sources = new Set(moving.map(m => trackMatchKey(m.historyArtist)));
     // A mapping saved on one version applies to every version of the album
     const sourceAlbums = new Set(
@@ -456,6 +515,19 @@ export function createPlayIdentityResolver(
           trackMatchKey(plainCanonicalize(artist, albumName).artist)
         ) ||
         sourceAlbums.has(canonicalize(artist, albumName).key));
+  };
+  const movesPlaysTo = (isTarget: (artist: string) => boolean) =>
+    movesPlaysWhere(m => isTarget(m.cacheArtist) && !isTarget(m.historyArtist));
+  const mayCredit = (artistKey: string) => {
+    const key = artistKey.toLowerCase();
+    const moves = movesPlaysWhere(m =>
+      album(m.cacheArtist, m.cacheAlbum).artistKeys.includes(key)
+    );
+    return (artist: string, albumName: string | null) =>
+      albumName === null
+        ? creditKeys(artist).includes(key)
+        : album(artist, albumName).artistKeys.includes(key) ||
+          moves(artist, albumName);
   };
 
   // Every record of a merged album: by its own name (any spelling of its
@@ -520,6 +592,8 @@ export function createPlayIdentityResolver(
     album,
     movesPlaysTo,
     ownedByArtist,
+    mayCredit,
+    artistKeysOf: creditKeys,
     ownedCopies,
     recordKey,
     isOwnName,
@@ -542,6 +616,7 @@ export async function buildPlayIdentityResolver(deps: {
   historyStorage: Pick<ScrobbleHistoryStorage, 'fuzzyNormalizeKey'>;
   collection?: CollectionItem[];
   lastfmArtistOf?: (discogsArtist: string) => string;
+  splitCredit?: (credit: string) => readonly string[] | undefined;
 }): Promise<PlayIdentityResolver> {
   const albumMappings = await loadAlbumMappings(deps.mappingService);
   return createPlayIdentityResolver({
@@ -552,6 +627,7 @@ export async function buildPlayIdentityResolver(deps: {
     resolveArtist: deps.resolveArtist,
     collection: deps.collection ?? [],
     lastfmArtistOf: deps.lastfmArtistOf,
+    splitCredit: deps.splitCredit,
     fuzzyKey: (artist, album) => {
       const key = deps.historyStorage.fuzzyNormalizeKey?.(artist, album);
       return typeof key === 'string' ? key : albumNameKey(artist, album);

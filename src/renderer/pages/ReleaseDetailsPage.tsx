@@ -51,6 +51,30 @@ import { getHashParam } from '../utils/tabUtils';
 
 const logger = createLogger('ReleaseDetailsPage');
 
+/** A credit without Discogs "(N)" suffixes on any of its artists */
+const stripCreditSuffixes = (credit: string): string =>
+  credit.replace(/\s+\(\d+\)(?=,|$)/g, '').trim();
+
+/**
+ * The artists of a Discogs credit, which joins them with ", ". A name
+ * suffix ("Bobby Bare, Jr.") is part of one artist's name.
+ */
+const artistsOfCredit = (credit: string): string[] => {
+  const parts = stripCreditSuffixes(credit)
+    .split(', ')
+    .map(part => part.trim())
+    .filter(Boolean);
+  return parts.some(part => /^(jr|sr|ii|iii|iv)\.?$/i.test(part))
+    ? [credit]
+    : parts;
+};
+
+/** "A and B", "A, B and C" */
+const listOfArtists = (names: string[]): string =>
+  names.length <= 1
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
 interface TrackScrobbleStats {
   count: number;
   lastPlayed: number | null;
@@ -165,6 +189,8 @@ const ReleaseDetailsPage: React.FC = () => {
     hasMapping: boolean;
     isOriginal: boolean;
   } | null>(null);
+  // The artists a credit of several artists counts for, when it's split
+  const [splitCredit, setSplitCredit] = useState<string[] | null>(null);
   const [showDisambiguationWarning, setShowDisambiguationWarning] =
     useState(false);
   const [disambiguationArtists, setDisambiguationArtists] = useState<string[]>(
@@ -231,6 +257,7 @@ const ReleaseDetailsPage: React.FC = () => {
   useEffect(() => {
     if (release?.artist) {
       loadArtistMapping(release.artist);
+      loadCredit(release.artist);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [release?.artist]);
@@ -451,6 +478,36 @@ const ReleaseDetailsPage: React.FC = () => {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  /** The artists a credit of several artists counts for, when it's split */
+  const loadCredit = async (artistName: string) => {
+    setSplitCredit(null);
+    try {
+      const { mappings } = await api.getCompoundArtistMappings();
+      const credit = artistName.toLowerCase();
+      const found = mappings.find(
+        m =>
+          m.compoundName.toLowerCase() === credit ||
+          stripCreditSuffixes(m.compoundName).toLowerCase() ===
+            stripCreditSuffixes(artistName).toLowerCase()
+      );
+      setSplitCredit(found ? found.components : null);
+    } catch (error) {
+      logger.warn('Failed to load compound artist mappings', error);
+    }
+  };
+
+  /** Count this record for each artist of its credit */
+  const handleCountForEachArtist = async () => {
+    if (!release) return;
+    const artists = artistsOfCredit(release.artist);
+    try {
+      await api.addCompoundArtistMapping(release.artist, artists);
+      setSplitCredit(artists);
+    } catch (error) {
+      logger.warn('Failed to split the credit', error);
     }
   };
 
@@ -1015,6 +1072,26 @@ const ReleaseDetailsPage: React.FC = () => {
                   {' '}
                   &middot; scrobbles as {artistMapping.lastfmName}
                 </span>
+              )}
+              {splitCredit ? (
+                <span className='release-details-artist-mapping'>
+                  {' '}
+                  &middot;{' '}
+                  <a href='#settings?tab=mappings'>
+                    counts for {listOfArtists(splitCredit)}
+                  </a>
+                </span>
+              ) : (
+                artistsOfCredit(release.artist).length > 1 && (
+                  <Button
+                    size='small'
+                    variant='secondary'
+                    className='release-details-split-credit'
+                    onClick={handleCountForEachArtist}
+                  >
+                    Count for each artist
+                  </Button>
+                )
               )}
             </p>
             <p className='detail-page-meta'>

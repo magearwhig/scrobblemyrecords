@@ -174,7 +174,26 @@ export class MappingService {
         }
       }
 
-      this.albumMappings.set(sourceKey, { ...mapping, createdAt: now });
+      // Linking plays to a record without saying whether they're the same
+      // artist keeps "different artists" when a link from the same history
+      // artist to that record already says so: linking the same plays again,
+      // or another version of the album (merging album versions on the
+      // artist page links every version directly). An explicit answer wins.
+      const historyArtist = mapping.historyArtist.toLowerCase();
+      const keepsAnswer =
+        mapping.sameArtist === undefined &&
+        isCollectionLinked(mapping) &&
+        Array.from(this.albumMappings.values()).some(
+          m =>
+            m.sameArtist === false &&
+            m.collectionId === mapping.collectionId &&
+            m.historyArtist.toLowerCase() === historyArtist
+        );
+      this.albumMappings.set(sourceKey, {
+        ...mapping,
+        ...(keepsAnswer && { sameArtist: false }),
+        createdAt: now,
+      });
       stored++;
     }
 
@@ -226,6 +245,8 @@ export class MappingService {
           collectionArtist: resolved.collectionArtist,
           collectionAlbum: resolved.collectionAlbum,
           collectionId: resolved.collectionId,
+          // A version merged into a link between different artists is too
+          ...(resolved.sameArtist === false && { sameArtist: false }),
         });
       }
     }
@@ -304,6 +325,27 @@ export class MappingService {
     }
     this.normalizeAlbumMappings();
     await this.saveMappings();
+  }
+
+  /**
+   * Say whether a link's plays and record are by the same artist (see
+   * AlbumMapping.sameArtist). Returns false when there is no such link.
+   */
+  async setAlbumMappingSameArtist(
+    historyArtist: string,
+    historyAlbum: string,
+    sameArtist: boolean
+  ): Promise<boolean> {
+    await this.loadMappings();
+    const key = this.albumKey(historyArtist, historyAlbum);
+    const mapping = this.albumMappings.get(key);
+    if (!mapping) return false;
+    const next: AlbumMapping = { ...mapping };
+    if (sameArtist) delete next.sameArtist;
+    else next.sameArtist = false;
+    this.albumMappings.set(key, next);
+    await this.saveMappings();
+    return true;
   }
 
   /**

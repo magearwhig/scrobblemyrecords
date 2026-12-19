@@ -67,6 +67,9 @@ export default function createSuggestionsRouter(
    * the background.
    */
   const refreshStatsAfterMappingChange = (): void => {
+    // Excluded artists are matched by alias, so the history kept without
+    // them changes when two names are joined or separated
+    historyStorage.invalidateCache();
     // Forgotten Favorites apply track mappings through album mappings
     statsService.clearForgottenFavoritesCache();
     void (async () => {
@@ -274,7 +277,10 @@ export default function createSuggestionsRouter(
    */
   router.get('/analytics', async (req: Request, res: Response) => {
     try {
-      const summary = await analyticsService.getAnalyticsSummary();
+      // A split record's plays count for each of its artists
+      const summary = await analyticsService.getAnalyticsSummary(
+        await loadOwnedCollection()
+      );
 
       res.json({
         success: true,
@@ -1492,7 +1498,22 @@ export default function createSuggestionsRouter(
         collectionId,
         collectionArtist,
         collectionAlbum,
+        scrobbleAs,
+        sameArtist,
       } = req.body;
+
+      if (scrobbleAs !== undefined && typeof scrobbleAs !== 'boolean') {
+        return res.status(400).json({
+          success: false,
+          error: 'scrobbleAs must be a boolean',
+        });
+      }
+      if (sameArtist !== undefined && typeof sameArtist !== 'boolean') {
+        return res.status(400).json({
+          success: false,
+          error: 'sameArtist must be a boolean',
+        });
+      }
 
       if (
         !historyArtist ||
@@ -1515,21 +1536,30 @@ export default function createSuggestionsRouter(
         collectionId,
         collectionArtist,
         collectionAlbum,
+        // Different artists (e.g. another orchestra's recording of a
+        // piece): the plays count toward the record, the names stay apart
+        ...(sameArtist === false && { sameArtist: false }),
       });
+
+      // Linking plays never changes what the record scrobbles as, unless
+      // asked: then it scrobbles under the plays' artist name. Never for
+      // different artists: an artist mapping makes the names one artist.
+      if (
+        scrobbleAs === true &&
+        sameArtist !== false &&
+        historyArtist.trim().toLowerCase() !==
+          collectionArtist.trim().toLowerCase()
+      ) {
+        artistMappingService.setMapping(
+          collectionArtist.trim(),
+          historyArtist.trim()
+        );
+      }
 
       // Rebuild resolver to reflect mapping changes
       if (artistNameResolver) {
         try {
           await artistNameResolver.rebuild();
-          // Auto-detect and create missing scrobble mappings
-          const missing =
-            await artistNameResolver.detectMissingScrobbleMappings();
-          for (const m of missing) {
-            artistMappingService.setMapping(m.discogsName, m.lastfmName);
-          }
-          if (missing.length > 0) {
-            await artistNameResolver.rebuild();
-          }
         } catch (rebuildError) {
           logger.error(
             'Failed to rebuild resolver after adding album mapping',
@@ -1552,6 +1582,59 @@ export default function createSuggestionsRouter(
       });
     }
   });
+
+  /**
+   * PUT /api/v1/suggestions/mappings/albums/same-artist
+   * Say whether a link's plays and record are by the same artist.
+   * Body: { historyArtist, historyAlbum, sameArtist: boolean }
+   */
+  router.put(
+    '/mappings/albums/same-artist',
+    async (req: Request, res: Response) => {
+      try {
+        const { historyArtist, historyAlbum, sameArtist } = req.body ?? {};
+        if (
+          typeof historyArtist !== 'string' ||
+          typeof historyAlbum !== 'string' ||
+          typeof sameArtist !== 'boolean'
+        ) {
+          return res.status(400).json({
+            success: false,
+            error:
+              'historyArtist and historyAlbum must be strings and sameArtist a boolean',
+          });
+        }
+        const found = await mappingService.setAlbumMappingSameArtist(
+          historyArtist,
+          historyAlbum,
+          sameArtist
+        );
+        if (!found) {
+          return res
+            .status(404)
+            .json({ success: false, error: 'No such album mapping' });
+        }
+        if (artistNameResolver) {
+          try {
+            await artistNameResolver.rebuild();
+          } catch (rebuildError) {
+            logger.error(
+              'Failed to rebuild resolver after changing an album mapping',
+              rebuildError
+            );
+          }
+        }
+        refreshStatsAfterMappingChange();
+        res.json({ success: true });
+      } catch (error) {
+        logger.error('Error changing album mapping', error);
+        res.status(500).json({
+          success: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+  );
 
   /**
    * POST /api/v1/suggestions/mappings/albums/batch
@@ -1598,18 +1681,10 @@ export default function createSuggestionsRouter(
         }))
       );
 
-      // Linked mappings can change artist equivalences; same rebuild as above
+      // Linked mappings can change artist equivalences
       if (artistNameResolver && added > 0) {
         try {
           await artistNameResolver.rebuild();
-          const missing =
-            await artistNameResolver.detectMissingScrobbleMappings();
-          for (const m of missing) {
-            artistMappingService.setMapping(m.discogsName, m.lastfmName);
-          }
-          if (missing.length > 0) {
-            await artistNameResolver.rebuild();
-          }
         } catch (rebuildError) {
           logger.error(
             'Failed to rebuild resolver after adding album mappings',
@@ -1654,15 +1729,6 @@ export default function createSuggestionsRouter(
       if (artistNameResolver) {
         try {
           await artistNameResolver.rebuild();
-          // Auto-detect and create missing scrobble mappings
-          const missing =
-            await artistNameResolver.detectMissingScrobbleMappings();
-          for (const m of missing) {
-            artistMappingService.setMapping(m.discogsName, m.lastfmName);
-          }
-          if (missing.length > 0) {
-            await artistNameResolver.rebuild();
-          }
         } catch (rebuildError) {
           logger.error(
             'Failed to rebuild resolver after removing album mapping',

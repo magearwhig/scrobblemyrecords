@@ -90,7 +90,7 @@ import {
 } from './forgottenArtists';
 import { MappingService } from './mappingService';
 import { loadAlbumMappings } from './mergedAlbumHistory';
-import { PlayIdentityResolver } from './playIdentity';
+import { PlayIdentity, PlayIdentityResolver } from './playIdentity';
 import { PlayIdentityService, ResolvedPlay } from './playIdentity/service';
 import { ScrobbleHistoryStorage } from './scrobbleHistoryStorage';
 import { TrackMappingService } from './trackMappingService';
@@ -112,7 +112,7 @@ const AVG_TRACK_DURATION_SECONDS = 210;
  * Bump when a change alters what warm-cached stats contain (e.g. how albums
  * are grouped), so caches built by older code are recomputed.
  */
-const WARM_CACHE_VERSION = 10;
+const WARM_CACHE_VERSION = 11;
 
 // Album shown for unresolved plays; re-exported for existing importers
 export { UNKNOWN_ALBUM_LABEL };
@@ -160,6 +160,7 @@ export class StatsService {
   private trackMappingService: TrackMappingService | null = null;
   private mappingService: MappingService | null = null;
   private artistNameResolver: ArtistNameResolver | null = null;
+  private collectionLoader: (() => Promise<CollectionItem[]>) | null = null;
   /** Resolves plays and finds a record's plays; shared with other services */
   private playIdentity: PlayIdentityService;
   /** History list rows by index and rules; see cachedHistoryRows */
@@ -235,6 +236,64 @@ export class StatsService {
   setArtistNameResolver(resolver: ArtistNameResolver): void {
     this.artistNameResolver = resolver;
     this.playIdentity.setArtistNameResolver(resolver);
+  }
+
+  /**
+   * The cached collection, for lists by artist that aren't handed one (Top
+   * Artists, its warm cache, new artists, the track page): a play that lands
+   * on a record split into several artists counts for each of them
+   */
+  setCollectionLoader(loader: () => Promise<CollectionItem[]>): void {
+    this.collectionLoader = loader;
+  }
+
+  /** The given collection, else the cached one (empty when not connected) */
+  private async ownedCollection(
+    collection?: CollectionItem[]
+  ): Promise<CollectionItem[]> {
+    if (collection && collection.length > 0) return collection;
+    try {
+      return (await this.collectionLoader?.()) ?? [];
+    } catch (error) {
+      this.logger.warn(
+        'Could not load the collection for artist credits',
+        error
+      );
+      return [];
+    }
+  }
+
+  /**
+   * Which plays count for an artist's own page: every play whose credited
+   * artists include them (PlayIdentity.artistKeys). A page opened for a
+   * split credit itself also shows the plays scrobbled under it.
+   */
+  private artistCredits(identity: PlayIdentityResolver, artistName: string) {
+    const key = identity.play(artistName, null, '').artistKey;
+    const isSplit = !!this.artistNameResolver?.splitCredit?.(artistName);
+    const mayCredit = identity.mayCredit(key);
+    return {
+      /** Quick filter on a history album before resolving its plays */
+      mayCount: (artist: string, album: string | null) =>
+        mayCredit(artist, album) ||
+        (isSplit && identity.play(artist, null, '').artistKey === key),
+      /** Whether a resolved play counts */
+      counts: (p: Pick<PlayIdentity, 'artistKey' | 'artistKeys'>) =>
+        p.artistKeys.includes(key) || (isSplit && p.artistKey === key),
+    };
+  }
+
+  /** The artists a history play counts for (PlayIdentity.artistKeys) */
+  private playArtistKeys(
+    identity: PlayIdentityResolver,
+    artist: string,
+    album: string | null,
+    track: string | undefined
+  ): readonly string[] {
+    if (track) return identity.play(artist, album, track).artistKeys;
+    return album === null
+      ? identity.artistKeysOf(artist)
+      : identity.album(artist, album).artistKeys;
   }
 
   /**
@@ -381,18 +440,6 @@ export class StatsService {
     return name.toLowerCase();
   }
 
-  /**
-   * Returns all canonical artist keys a name should be attributed to.
-   * For compound artists with decomposition mappings, returns each component.
-   * For non-compound artists, returns [resolveArtistName(name)].
-   */
-  private resolveArtistNames(name: string): string[] {
-    if (this.artistNameResolver) {
-      return this.artistNameResolver.resolveArtistMulti(name);
-    }
-    return [name.toLowerCase()];
-  }
-
   private isSameArtist(a: string, b: string): boolean {
     if (this.artistNameResolver) {
       return this.artistNameResolver.areSameArtist(a, b);
@@ -409,15 +456,9 @@ export class StatsService {
     if (this.isSameArtist(entryArtist, queriedArtist)) {
       return true;
     }
-    // Check compound decomposition: if entryArtist is compound and decomposes
-    // to include the queried artist
-    if (this.artistNameResolver) {
-      const resolved = this.artistNameResolver.resolveArtistMulti(entryArtist);
-      const queriedCanonical =
-        this.artistNameResolver.resolveArtist(queriedArtist);
-      return resolved.includes(queriedCanonical);
-    }
-    return false;
+    // A credit split into artists (compound artist mapping) that include them
+    const split = this.artistNameResolver?.splitCredit?.(entryArtist);
+    return !!split && split.includes(this.resolveArtistName(queriedArtist));
   }
 
   /**
@@ -497,6 +538,8 @@ export class StatsService {
       const albumMappingFingerprint = await this.albumMappingFingerprint();
       const trackMappingFingerprint = await this.trackMappingFingerprint();
       const historyFingerprint = await this.historyFingerprint();
+      // Top Artists credit a split record's artists: the collection counts
+      const collectionFingerprint = await this.collectionFingerprint();
 
       const WARM_PERIODS = ['month', 'year', 'all'] as const;
       const TOP_LIMIT = 10;
@@ -554,6 +597,7 @@ export class StatsService {
           albumMappingFingerprint,
           trackMappingFingerprint,
           historyFingerprint,
+          collectionFingerprint,
           streaks,
           counts,
           listeningHours,
@@ -626,7 +670,26 @@ export class StatsService {
     if (cache.warm.historyFingerprint !== (await this.historyFingerprint())) {
       return null;
     }
+    // Split records credit their artists: the collection and compound
+    // artist mappings decide Top Artists and new artists
+    if (
+      (cache.warm.collectionFingerprint ?? '') !==
+      (await this.collectionFingerprint())
+    ) {
+      return null;
+    }
     return cache.warm;
+  }
+
+  /**
+   * The collection and the rules plays are resolved by; '' with no
+   * collection. A split record's plays count for its artists in Top Artists.
+   */
+  private async collectionFingerprint(): Promise<string> {
+    const collection = await this.ownedCollection();
+    return collection.length === 0
+      ? ''
+      : this.playIdentity.rulesKey(collection);
   }
 
   /** History contents plus Unresolved Listening History rules */
@@ -707,6 +770,7 @@ export class StatsService {
           albumNameKey(m.historyArtist, m.historyAlbum),
           m.collectionId,
           albumNameKey(m.collectionArtist, m.collectionAlbum),
+          m.sameArtist === false ? 'different-artists' : '',
         ].join('\t')
       )
       .sort();
@@ -1012,28 +1076,26 @@ export class StatsService {
       cutoffTimestamp = this.getPeriodCutoff(period);
     }
 
-    // Count plays per artist in the period, by the artist each play counts
-    // as (play identity: a track mapping can move a play to another artist).
-    // Compound artists (e.g., "Danny Brown, Jane Remover") add a play to each
-    // component. Unresolved plays count: the artist is known.
-    const identity = await this.createPlayIdentity();
+    // Count plays per artist in the period, by the artists each play counts
+    // for (play identity: a track mapping can move a play to another artist,
+    // and a split credit or split record counts for each of its artists).
+    // Unresolved plays count: the artist is known.
+    const identity = await this.createPlayIdentity(
+      await this.ownedCollection()
+    );
     const artistCounts = new Map<string, number>();
-    const keysFor = new Map<string, string[]>();
 
     for (const { artist, album, entry } of listeningEntries(index)) {
       for (const play of entry.plays) {
         if (play.timestamp < cutoffTimestamp || play.timestamp > endTimestamp) {
           continue;
         }
-        const playArtist = play.track
-          ? identity.play(artist, album, play.track).artist
-          : artist;
-        let keys = keysFor.get(playArtist);
-        if (!keys) {
-          keys = this.resolveArtistNames(playArtist);
-          keysFor.set(playArtist, keys);
-        }
-        for (const key of keys) {
+        for (const key of this.playArtistKeys(
+          identity,
+          artist,
+          album,
+          play.track
+        )) {
           artistCounts.set(key, (artistCounts.get(key) || 0) + 1);
         }
       }
@@ -1703,60 +1765,53 @@ export class StatsService {
     const now = new Date();
     const monthStart = this.getStartOfMonth(now).getTime() / 1000;
 
-    // Find artists with their first play this month (multi-attribution aware)
-    const artistFirstPlay = new Map<string, number>();
-    const artistOriginalName = new Map<string, string>();
-
-    // Unresolved plays count: an artist heard only on singles is still new
-    const entries = listeningEntries(index);
-    for (const { artist, entry: albumHistory } of entries) {
-      const canonicals = this.resolveArtistNames(artist);
-
-      for (const normalizedArtist of canonicals) {
-        // Track original casing
-        if (!artistOriginalName.has(normalizedArtist)) {
-          artistOriginalName.set(
-            normalizedArtist,
-            this.artistNameResolver
-              ? this.artistNameResolver.getDisplayName(normalizedArtist)
-              : artist
-          );
-        }
-
-        for (const play of albumHistory.plays) {
-          const existing = artistFirstPlay.get(normalizedArtist);
-          if (!existing || play.timestamp < existing) {
-            artistFirstPlay.set(normalizedArtist, play.timestamp);
-          }
+    // Each artist's first play ever and plays this month, by the artists
+    // each play counts for (play identity). Unresolved plays count: an
+    // artist heard only on singles is still new.
+    const identity = await this.createPlayIdentity(
+      await this.ownedCollection()
+    );
+    const artists = new Map<
+      string,
+      { name: string; first: number; thisMonth: number }
+    >();
+    for (const { artist, album, entry } of listeningEntries(index)) {
+      for (const play of entry.plays) {
+        for (const key of this.playArtistKeys(
+          identity,
+          artist,
+          album,
+          play.track
+        )) {
+          const tally = artists.get(key) ?? {
+            // The resolver's spelling, else as scrobbled
+            name: this.artistNameResolver
+              ? this.artistNameResolver.getDisplayName(key)
+              : key === artist.toLowerCase()
+                ? artist
+                : key,
+            first: play.timestamp,
+            thisMonth: 0,
+          };
+          tally.first = Math.min(tally.first, play.timestamp);
+          if (play.timestamp >= monthStart) tally.thisMonth++;
+          artists.set(key, tally);
         }
       }
     }
 
-    // Filter artists whose first play was this month and calculate play counts
     const newArtists: Array<{
       artist: string;
       firstPlayed: number;
       playCount: number;
     }> = [];
-
-    for (const [normalizedArtist, firstPlay] of artistFirstPlay.entries()) {
-      if (firstPlay >= monthStart) {
-        // Calculate total plays this month for this artist
-        let playCount = 0;
-        for (const { artist, entry: albumHistory } of entries) {
-          if (this.isArtistMatch(artist, normalizedArtist)) {
-            playCount += albumHistory.plays.filter(
-              p => p.timestamp >= monthStart
-            ).length;
-          }
-        }
-
-        newArtists.push({
-          artist: artistOriginalName.get(normalizedArtist) || normalizedArtist,
-          firstPlayed: firstPlay * 1000, // Convert to milliseconds
-          playCount,
-        });
-      }
+    for (const tally of artists.values()) {
+      if (tally.first < monthStart) continue;
+      newArtists.push({
+        artist: tally.name,
+        firstPlayed: tally.first * 1000, // Convert to milliseconds
+        playCount: tally.thisMonth,
+      });
     }
 
     // Sort by first play time (most recent first)
@@ -2249,15 +2304,6 @@ export class StatsService {
       collection,
       async () => {
         const identity = await this.createPlayIdentity(collection);
-        const keysFor = new Map<string, string[]>();
-        const artistKeys = (artist: string) => {
-          let keys = keysFor.get(artist);
-          if (!keys) {
-            keys = this.resolveArtistNames(artist);
-            keysFor.set(artist, keys);
-          }
-          return keys;
-        };
         const rows = new Map<
           string,
           {
@@ -2272,9 +2318,10 @@ export class StatsService {
             const target = play.track
               ? identity.play(artist, album, play.track)
               : album === null
-                ? { artist, albumKey: null }
+                ? identity.play(artist, null, '')
                 : identity.album(artist, album);
-            for (const key of artistKeys(target.artist)) {
+            // Each artist the play counts for (split credits and records)
+            for (const key of target.artistKeys) {
               const row = rows.get(key) ?? {
                 playCount: 0,
                 albums: new Set<string>(),
@@ -2282,7 +2329,15 @@ export class StatsService {
                 lastPlayed: play.timestamp,
               };
               row.playCount++;
-              if (target.albumKey !== null) row.albums.add(target.albumKey);
+              // An owned record is one album, whichever artist's name its
+              // plays were scrobbled under (a split record)
+              if (target.collectionItem) {
+                row.albums.add(
+                  `record:${identity.recordKey(target.collectionItem)}`
+                );
+              } else if (target.albumKey !== null) {
+                row.albums.add(target.albumKey);
+              }
               row.firstPlayed = Math.min(row.firstPlayed, play.timestamp);
               row.lastPlayed = Math.max(row.lastPlayed, play.timestamp);
               rows.set(key, row);
@@ -2523,6 +2578,7 @@ export class StatsService {
             minPlays: minPlayCount,
             now: Math.floor(Date.now() / 1000),
             display: name => this.capitalizeArtist(name),
+            artistName: key => this.artistDisplayName(key),
           })
         : [];
       this.forgottenArtistsCache = {
@@ -2603,6 +2659,7 @@ export class StatsService {
             minPlays,
             now: Math.floor(Date.now() / 1000),
             display: name => this.capitalizeArtist(name),
+            artistName: key => this.artistDisplayName(key),
           })
         : { artists: empty(), albums: empty(), tracks: empty() };
       this.emergingFavoritesCache = {
@@ -2757,25 +2814,20 @@ export class StatsService {
     // counts as this artist: a track mapping can move plays to or away from
     // them. Unresolved plays (no album) count in totals, periods, trend and
     // top tracks (as "Unknown album"), but never in the albums list.
-    const movesPlaysHere = identity.movesPlaysTo(name =>
-      this.isArtistMatch(name, artistName)
-    );
+    // A play counts here when the artist is one it credits: a split credit
+    // or a split record counts for each of its artists
+    const credits = this.artistCredits(identity, artistName);
     for (const { artist, album: historyAlbum, entry: albumHistory } of index
       ? listeningEntries(index)
       : []) {
-      if (
-        !this.isArtistMatch(artist, artistName) &&
-        !movesPlaysHere(artist, historyAlbum)
-      ) {
-        continue;
-      }
+      if (!credits.mayCount(artist, historyAlbum)) continue;
       for (const play of albumHistory.plays) {
         const target = play.track
           ? identity.play(artist, historyAlbum, play.track)
           : historyAlbum === null
             ? null
             : identity.album(artist, historyAlbum);
-        if (!this.isArtistMatch(target?.artist ?? artist, artistName)) {
+        if (!credits.counts(target ?? identity.play(artist, null, ''))) {
           continue;
         }
 
@@ -2792,9 +2844,14 @@ export class StatsService {
         const periodKey = this.trendPeriodKey(play.timestamp, trendPeriod);
         trendCounts.set(periodKey, (trendCounts.get(periodKey) || 0) + 1);
 
-        // Albums, by merged album (versions joined by mappings are one)
+        // Albums, by merged album (versions joined by mappings are one),
+        // and by owned record: a split record scrobbled under each of its
+        // artists' names is one row
         if (target?.album && target.albumKey) {
-          const existing = albumCounts.get(target.albumKey);
+          const albumRowKey = target.collectionItem
+            ? `record:${identity.recordKey(target.collectionItem)}`
+            : target.albumKey;
+          const existing = albumCounts.get(albumRowKey);
           if (existing) {
             existing.playCount++;
             existing.lastPlayed = Math.max(existing.lastPlayed, play.timestamp);
@@ -2808,7 +2865,7 @@ export class StatsService {
               existing.historyEntries.push({ artist, album: historyAlbum });
             }
           } else {
-            albumCounts.set(target.albumKey, {
+            albumCounts.set(albumRowKey, {
               artist: target.artist,
               album: target.album,
               playCount: 1,
@@ -3411,7 +3468,7 @@ export class StatsService {
         trendCounts.set(periodKey, (trendCounts.get(periodKey) ?? 0) + 1);
 
         // Each artist of a split collaboration gets the play
-        for (const artistKey of this.resolveArtistNames(historyArtist)) {
+        for (const artistKey of play.artistKeys) {
           const stats = artistStats.get(artistKey) ?? {
             playCount: 0,
             lastPlayed: 0,
@@ -3544,7 +3601,10 @@ export class StatsService {
       };
     }
 
-    const identity = await this.createPlayIdentity(collection);
+    // The collection decides whose a split record's plays are
+    const identity = await this.createPlayIdentity(
+      await this.ownedCollection(collection)
+    );
 
     let totalPlayCount = 0;
     let firstPlayed: number | null = null;
@@ -3570,10 +3630,24 @@ export class StatsService {
     // An album filter of "Unknown album" selects plays with no album
     const unknownAlbumFilter =
       album?.toLowerCase() === UNKNOWN_ALBUM_LABEL.toLowerCase();
-    const albumFilterKey =
-      album && !unknownAlbumFilter
-        ? identity.album(artist, album).albumKey
-        : undefined;
+    // A collaborator's page names the album under them ("Blockhead",
+    // "Garbology") while its plays may be keyed under the other artist: the
+    // same owned record, or an album of that name among this artist's
+    // credited plays, counts as the album asked for
+    const albumFilter =
+      album && !unknownAlbumFilter ? identity.album(artist, album) : undefined;
+    const albumFilterKey = albumFilter?.albumKey;
+    const filterRecord = albumFilter?.collectionItem
+      ? identity.recordKey(albumFilter.collectionItem)
+      : undefined;
+    const isRequestedAlbum = (t: PlayIdentity): boolean =>
+      t.albumKey === albumFilterKey ||
+      (filterRecord !== undefined &&
+        t.collectionItem !== undefined &&
+        identity.recordKey(t.collectionItem) === filterRecord) ||
+      (albumFilter !== undefined &&
+        t.album !== null &&
+        t.album.toLowerCase() === albumFilter.album.toLowerCase());
     // Opened from an album row, the track is named as that album counts it
     const requestedKey = trackMatchKey(
       album && !unknownAlbumFilter
@@ -3582,32 +3656,29 @@ export class StatsService {
     );
 
     // Each play is resolved before filtering, so a play a track mapping moved
-    // to another album or artist counts there, and only there
-    const artistMatches = new Map<string, boolean>();
-    const matchesArtist = (name: string) => {
-      let match = artistMatches.get(name);
-      if (match === undefined) {
-        match = this.isArtistMatch(name, artist);
-        artistMatches.set(name, match);
-      }
-      return match;
-    };
-
-    // Other artists' plays only matter when a track mapping moves some to
-    // this artist; skip the rest without resolving each play
-    const movesPlaysHere = identity.movesPlaysTo(matchesArtist);
+    // to another album or artist counts there, and only there. Other
+    // artists' albums are skipped unless their plays could count here.
+    // The track page is about a track's plays: a play counts for every
+    // artist it credits, and also for the artist it was scrobbled as (Top
+    // Tracks names it so), e.g. a play linked to a record by other artists.
+    // Each play still counts once.
+    const credits = this.artistCredits(identity, artist);
+    const pageKey = identity.play(artist, null, '').artistKey;
+    const keyOf = (name: string) => identity.play(name, null, '').artistKey;
+    const movesPlaysHere = identity.movesPlaysTo(a => keyOf(a) === pageKey);
+    const mayCount = (entryArtist: string, entryAlbum: string | null) =>
+      credits.mayCount(entryArtist, entryAlbum) ||
+      keyOf(entryArtist) === pageKey ||
+      movesPlaysHere(entryArtist, entryAlbum);
+    const counts = (t: PlayIdentity) =>
+      credits.counts(t) || t.artistKey === pageKey;
 
     for (const {
       artist: entryArtist,
       album: entryAlbum,
       entry: albumHistory,
     } of listeningEntries(index)) {
-      if (
-        !matchesArtist(entryArtist) &&
-        !movesPlaysHere(entryArtist, entryAlbum)
-      ) {
-        continue;
-      }
+      if (!mayCount(entryArtist, entryAlbum)) continue;
       // The requested name as this album counts it, when a track mapping
       // renames it on this same album. A mapping that moves it to another
       // album makes it another album's track, so it doesn't count here.
@@ -3622,10 +3693,10 @@ export class StatsService {
       for (const play of albumHistory.plays) {
         if (!play.track) continue;
         const target = identity.play(entryArtist, entryAlbum, play.track);
-        if (!matchesArtist(target.artist)) continue;
+        if (!counts(target)) continue;
         if (unknownAlbumFilter) {
           if (target.album !== null) continue;
-        } else if (albumFilterKey && target.albumKey !== albumFilterKey) {
+        } else if (albumFilter && !isRequestedAlbum(target)) {
           continue;
         }
         const playKey = trackMatchKey(target.track);

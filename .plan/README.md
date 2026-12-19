@@ -4,6 +4,7 @@ Active plans and feature specs. Completed plans are in `done/`. Cancelled plans 
 
 | Plan | Status |
 |------|--------|
+| compound-artist-credits-plan.md | Built -- 2026-12-18 on branch feat/compound-credits (uncommitted): a record credited to several artists counts for each of them in every list by artist (play identity `artistKeys`, record-based credit, owned unplayed records on each page), totals once (checked against real data: unchanged); linking plays never changes the scrobble name (no more automatic artist mappings) and can say the names are different artists; collaborations are suggested to tick, never split silently; Settings cards and a record-page line; peer review findings fixed |
 | done/data-quality-plan.md | Complete -- 2026-12-02; Settings Data Quality tab: names counted separately, album editions (replacing Suggested Album Merges), records with no plays, broken record links, near matches with an Ollama opinion, bulk Count as one / Ignore / Restore / Undo; PRs 1-2 merged (#40), PR 3 merged (#41); follow-ups listed in the plan |
 | done/collection-analytics-plan.md | Complete -- Feature 13, all 5 phases implemented |
 | done/listening-pattern-visualizations-plan.md | Complete -- Feature 14, all 6 capabilities implemented |

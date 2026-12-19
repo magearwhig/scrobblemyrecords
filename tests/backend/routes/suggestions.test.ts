@@ -5,6 +5,8 @@ import request from 'supertest';
 
 import createSuggestionsRouter from '../../../src/backend/routes/suggestions';
 import { AnalyticsService } from '../../../src/backend/services/analyticsService';
+import { artistMappingService } from '../../../src/backend/services/artistMappingService';
+import { ArtistNameResolver } from '../../../src/backend/services/artistNameResolver';
 import { AuthService } from '../../../src/backend/services/authService';
 import { DiscogsService } from '../../../src/backend/services/discogsService';
 import { HiddenItemService } from '../../../src/backend/services/hiddenItemService';
@@ -1509,5 +1511,222 @@ describe('Suggestions Routes', () => {
         );
       }
     );
+  });
+
+  describe('linking plays to a record never changes what it scrobbles as', () => {
+    const link = {
+      historyArtist: 'aesop rock',
+      historyAlbum: 'garbology',
+      collectionId: 7,
+      collectionArtist: 'Aesop Rock, Blockhead',
+      collectionAlbum: 'Garbology',
+    };
+    let setMapping: jest.SpyInstance;
+    let resolverApp: express.Application;
+
+    beforeEach(() => {
+      setMapping = jest
+        .spyOn(artistMappingService, 'setMapping')
+        .mockImplementation(() => undefined);
+      const resolver = {
+        rebuild: jest.fn().mockResolvedValue(undefined),
+      } as unknown as ArtistNameResolver;
+      mockMappingService.addAlbumMapping = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      mockMappingService.addAlbumMappings = jest.fn().mockResolvedValue(1);
+      mockMappingService.removeAlbumMapping = jest.fn().mockResolvedValue(true);
+      resolverApp = express();
+      resolverApp.use(express.json());
+      resolverApp.use(
+        '/api/v1/suggestions',
+        createSuggestionsRouter(
+          mockFileStorage,
+          mockAuthService,
+          mockDiscogsService,
+          mockHistoryStorage,
+          mockSyncService,
+          mockAnalyticsService,
+          mockSuggestionService,
+          mockMappingService,
+          mockTrackMappingService,
+          mockHiddenItemService,
+          mockStatsService,
+          resolver
+        )
+      );
+    });
+
+    afterEach(() => setMapping.mockRestore());
+
+    it('adding a link creates no artist mapping', async () => {
+      const response = await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send(link);
+
+      expect(response.status).toBe(200);
+      expect(setMapping).not.toHaveBeenCalled();
+    });
+
+    it('adding links in a batch creates no artist mapping', async () => {
+      const response = await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums/batch')
+        .send({ mappings: [link] });
+
+      expect(response.status).toBe(200);
+      expect(setMapping).not.toHaveBeenCalled();
+    });
+
+    it('removing a link creates no artist mapping', async () => {
+      const response = await request(resolverApp)
+        .delete('/api/v1/suggestions/mappings/albums')
+        .send({
+          historyArtist: link.historyArtist,
+          historyAlbum: link.historyAlbum,
+        });
+
+      expect(response.status).toBe(200);
+      expect(setMapping).not.toHaveBeenCalled();
+    });
+
+    it("scrobbles the record under the plays' name only when asked", async () => {
+      const response = await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send({ ...link, scrobbleAs: true });
+
+      expect(response.status).toBe(200);
+      expect(setMapping).toHaveBeenCalledTimes(1);
+      expect(setMapping).toHaveBeenCalledWith(
+        'Aesop Rock, Blockhead',
+        'aesop rock'
+      );
+    });
+
+    it('asking to scrobble under the same name changes nothing', async () => {
+      await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send({
+          ...link,
+          historyArtist: 'Aesop Rock, Blockhead',
+          scrobbleAs: true,
+        });
+
+      expect(setMapping).not.toHaveBeenCalled();
+    });
+
+    it('saves a link between different artists when told so', async () => {
+      await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send({ ...link, sameArtist: false });
+
+      expect(mockMappingService.addAlbumMapping).toHaveBeenCalledWith(
+        expect.objectContaining({ sameArtist: false })
+      );
+    });
+
+    it('saves a link as the same artist by default', async () => {
+      await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send(link);
+
+      expect(mockMappingService.addAlbumMapping).toHaveBeenCalledWith(
+        expect.not.objectContaining({ sameArtist: expect.anything() })
+      );
+    });
+
+    it("never scrobbles a record under another artist's name", async () => {
+      // An artist mapping would make the two names one artist again
+      await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send({ ...link, sameArtist: false, scrobbleAs: true });
+
+      expect(setMapping).not.toHaveBeenCalled();
+      expect(mockMappingService.addAlbumMapping).toHaveBeenCalledWith(
+        expect.objectContaining({ sameArtist: false })
+      );
+    });
+
+    it('rejects a sameArtist that is not a boolean', async () => {
+      const response = await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send({ ...link, sameArtist: 'no' });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('changes whether an existing link is between the same artist', async () => {
+      mockMappingService.setAlbumMappingSameArtist = jest
+        .fn()
+        .mockResolvedValue(true);
+      mockStatsService.invalidateStatsCache = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      mockStatsService.warmCache = jest.fn().mockResolvedValue(undefined);
+
+      const response = await request(resolverApp)
+        .put('/api/v1/suggestions/mappings/albums/same-artist')
+        .send({
+          historyArtist: link.historyArtist,
+          historyAlbum: link.historyAlbum,
+          sameArtist: false,
+        });
+
+      expect(response.status).toBe(200);
+      expect(mockMappingService.setAlbumMappingSameArtist).toHaveBeenCalledWith(
+        'aesop rock',
+        'garbology',
+        false
+      );
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(mockStatsService.invalidateStatsCache).toHaveBeenCalled();
+    });
+
+    it('clears the history kept without excluded artists when a link changes', async () => {
+      // Excluded artists are matched by alias: separating two names changes
+      // which plays are left out
+      mockMappingService.setAlbumMappingSameArtist = jest
+        .fn()
+        .mockResolvedValue(true);
+      mockHistoryStorage.invalidateCache = jest.fn();
+
+      await request(resolverApp)
+        .put('/api/v1/suggestions/mappings/albums/same-artist')
+        .send({
+          historyArtist: link.historyArtist,
+          historyAlbum: link.historyAlbum,
+          sameArtist: false,
+        });
+
+      expect(mockHistoryStorage.invalidateCache).toHaveBeenCalled();
+    });
+
+    it('says when there is no such link to change', async () => {
+      mockMappingService.setAlbumMappingSameArtist = jest
+        .fn()
+        .mockResolvedValue(false);
+
+      const response = await request(resolverApp)
+        .put('/api/v1/suggestions/mappings/albums/same-artist')
+        .send({ historyArtist: 'x', historyAlbum: 'y', sameArtist: true });
+
+      expect(response.status).toBe(404);
+    });
+
+    it('rejects a change without a boolean', async () => {
+      const response = await request(resolverApp)
+        .put('/api/v1/suggestions/mappings/albums/same-artist')
+        .send({ historyArtist: 'x', historyAlbum: 'y' });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('rejects a scrobbleAs that is not a boolean', async () => {
+      const response = await request(resolverApp)
+        .post('/api/v1/suggestions/mappings/albums')
+        .send({ ...link, scrobbleAs: 'yes' });
+
+      expect(response.status).toBe(400);
+      expect(mockMappingService.addAlbumMapping).not.toHaveBeenCalled();
+    });
   });
 });

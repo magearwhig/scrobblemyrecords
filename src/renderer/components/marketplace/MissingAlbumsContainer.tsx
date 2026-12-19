@@ -11,6 +11,7 @@ import {
 } from '../../../shared/types';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
+import { useLinkArtistsModal } from '../../hooks/useLinkArtistsModal';
 import { getApiService } from '../../services/api';
 import { createLogger } from '../../utils/logger';
 import {
@@ -47,6 +48,7 @@ const MissingAlbumsContainer: React.FC = () => {
   const [searchResults, setSearchResults] = useState<CollectionItem[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [mappingInProgress, setMappingInProgress] = useState(false);
+  const [askLink, LinkModal] = useLinkArtistsModal();
 
   const [addingToMonitored, setAddingToMonitored] = useState<Set<string>>(
     new Set()
@@ -154,6 +156,11 @@ const MissingAlbumsContainer: React.FC = () => {
   }, [api, searchQuery, authStatus.discogs.username]);
 
   const handleSelectMapping = async (item: CollectionItem) => {
+    // A record by another artist name asks about the artists first
+    const choice = mappingModal.historyAlbum
+      ? await askLink(mappingModal.historyArtist, item.release.artist)
+      : {};
+    if (!choice) return;
     try {
       setMappingInProgress(true);
       if (mappingModal.historyAlbum) {
@@ -163,6 +170,7 @@ const MissingAlbumsContainer: React.FC = () => {
           collectionId: item.id,
           collectionArtist: item.release.artist,
           collectionAlbum: item.release.title,
+          ...choice,
         });
         setMissingAlbums(prev =>
           prev.filter(
@@ -361,6 +369,7 @@ const MissingAlbumsContainer: React.FC = () => {
           </Button>
         </ModalFooter>
       </Modal>
+      {LinkModal}
     </>
   );
 };

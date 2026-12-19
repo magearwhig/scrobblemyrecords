@@ -1,8 +1,8 @@
 import {
-  AlbumMapping,
   CompoundArtistMapping,
   CompoundArtistMappingsStore,
 } from '../../shared/types';
+import { stripDiscogsSuffixes } from '../../shared/utils/albumMapping';
 import { FileStorage } from '../utils/fileStorage';
 import { createLogger } from '../utils/logger';
 
@@ -159,54 +159,50 @@ export class CompoundArtistMappingService
   }
 
   /**
-   * Detect compound artist names from album mappings and persist any that
-   * are not already stored. Only creates mappings marked `autoDetected: true`.
-   *
-   * Returns the number of newly detected mappings.
+   * Credits of several artists that could be split, from the given names
+   * (collection credits, history artists). Nothing is saved: you choose
+   * which to split. Skips credits already split or that you said not to
+   * split, band names joined by "&" or "and", and "Jr." style suffixes.
    */
-  async autoDetectFromAlbumMappings(
-    albumMappings: AlbumMapping[]
-  ): Promise<number> {
+  async findCandidates(
+    names: Iterable<string>
+  ): Promise<Array<{ compoundName: string; components: string[] }>> {
     await this.load();
-
-    let detected = 0;
-
-    for (const mapping of albumMappings) {
-      const name = mapping.historyArtist;
+    // One credit with or without Discogs "(N)" numbers
+    const plain = (name: string) => this.key(stripDiscogsSuffixes(name));
+    const decided = new Set([
+      ...Array.from(this.mappings.values(), m => plain(m.compoundName)),
+      ...Array.from(this.dismissed, plain),
+    ]);
+    const found = new Map<
+      string,
+      { compoundName: string; components: string[] }
+    >();
+    for (const name of names) {
       if (!name) continue;
-
-      // Check if name contains a compound separator
+      const k = plain(name);
+      if (found.has(k) || decided.has(k)) continue;
       const sep = AUTO_DETECT_SEPARATORS.find(s => name.includes(s));
       if (!sep) continue;
-
-      const k = this.key(name);
-      if (this.mappings.has(k)) continue; // already known
-      if (this.dismissed.has(k)) continue; // removed by the user
-
       const parts = name
         .split(sep)
         .map(p => this.stripDisambiguation(p.trim()))
         .filter(p => p.length > 0);
-
       if (parts.length <= 1) continue;
       if (parts.some(p => NAME_SUFFIX.test(p))) continue;
-
-      const newMapping: CompoundArtistMapping = {
-        compoundName: name,
-        components: parts,
-        autoDetected: true,
-        createdAt: Date.now(),
-      };
-      this.mappings.set(k, newMapping);
-      detected++;
+      found.set(k, { compoundName: name, components: parts });
     }
+    return Array.from(found.values());
+  }
 
-    if (detected > 0) {
-      await this.save();
-      log.info(`Auto-detected ${detected} compound artist mappings`);
-    }
-
-    return detected;
+  /** Never split this credit, and stop suggesting it */
+  async dismiss(compoundName: string): Promise<void> {
+    await this.load();
+    const k = this.key(compoundName);
+    this.mappings.delete(k);
+    this.dismissed.add(k);
+    await this.save();
+    log.info(`Won't split "${compoundName}"`);
   }
 }
 

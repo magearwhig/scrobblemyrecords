@@ -643,10 +643,91 @@ describe('AnalyticsService', () => {
     });
   });
 
+  /**
+   * History with these artists' plays (play identity counts them), as the
+   * name-level getUniqueArtists used to report them
+   */
+  const useArtists = (
+    artists: Map<
+      string,
+      { playCount: number; albumCount: number; lastPlayed: number }
+    >
+  ) => {
+    const albums: Record<string, unknown> = {};
+    for (const [artist, { playCount, albumCount, lastPlayed }] of artists) {
+      const count = Math.max(1, albumCount);
+      for (let a = 0; a < count; a++) {
+        const n =
+          Math.floor(playCount / count) + (a < playCount % count ? 1 : 0);
+        if (n === 0) continue;
+        albums[`${artist}|album ${a + 1}`] = {
+          lastPlayed,
+          playCount: n,
+          plays: Array.from({ length: n }, () => ({
+            timestamp: lastPlayed,
+            track: 'Track',
+          })),
+        };
+      }
+    }
+    mockHistoryStorage.getIndex.mockResolvedValue({
+      albums,
+      unresolved: {},
+      totalScrobbles: 0,
+      lastSyncTimestamp: 1,
+      oldestScrobbleDate: 0,
+    } as never);
+  };
+
+  describe('artist counts follow play identity', () => {
+    const splitResolver = {
+      resolveArtist: (name: string) => name.toLowerCase(),
+      splitCredit: (name: string) =>
+        name.toLowerCase() === 'aesop rock, blockhead'
+          ? ['aesop rock', 'blockhead']
+          : undefined,
+    };
+
+    it('a split credit adds each of its artists to the unique artists', async () => {
+      analyticsService.setArtistNameResolver(splitResolver);
+      useArtists(
+        new Map([
+          [
+            'aesop rock, blockhead',
+            { playCount: 12, albumCount: 1, lastPlayed: 5 },
+          ],
+        ])
+      );
+
+      const summary = await analyticsService.getAnalyticsSummary();
+
+      expect(summary.uniqueArtists).toBe(2);
+    });
+
+    it('Missing Artists counts a split credit for each artist', async () => {
+      analyticsService.setArtistNameResolver(splitResolver);
+      useArtists(
+        new Map([
+          [
+            'aesop rock, blockhead',
+            { playCount: 12, albumCount: 1, lastPlayed: 5 },
+          ],
+        ])
+      );
+
+      const missing = await analyticsService.getMissingArtists([]);
+
+      expect(missing.map(a => [a.artist, a.playCount]).sort()).toEqual([
+        ['aesop rock', 12],
+        ['blockhead', 12],
+      ]);
+    });
+  });
+
   describe('getMissingArtists', () => {
     it('should return empty array when no history', async () => {
       // Arrange
-      mockHistoryStorage.getUniqueArtists.mockResolvedValue(new Map());
+      useArtists(new Map());
 
       // Act
       const missing = await analyticsService.getMissingArtists([]);
@@ -657,7 +738,7 @@ describe('AnalyticsService', () => {
 
     it('should filter out artists with low play counts', async () => {
       // Arrange
-      mockHistoryStorage.getUniqueArtists.mockResolvedValue(
+      useArtists(
         new Map([['radiohead', { playCount: 5, albumCount: 1, lastPlayed: 0 }]]) // Less than 10
       );
 
@@ -670,7 +751,7 @@ describe('AnalyticsService', () => {
 
     it('should return artists not in collection', async () => {
       // Arrange
-      mockHistoryStorage.getUniqueArtists.mockResolvedValue(
+      useArtists(
         new Map([
           ['radiohead', { playCount: 100, albumCount: 5, lastPlayed: 1000 }],
         ])
@@ -686,7 +767,7 @@ describe('AnalyticsService', () => {
 
     it('should match artists in collection', async () => {
       // Arrange
-      mockHistoryStorage.getUniqueArtists.mockResolvedValue(
+      useArtists(
         new Map([
           ['radiohead', { playCount: 100, albumCount: 5, lastPlayed: 0 }],
         ])
@@ -710,7 +791,7 @@ describe('AnalyticsService', () => {
         resolveArtist: name =>
           aliases[name.toLowerCase()] ?? name.toLowerCase(),
       });
-      mockHistoryStorage.getUniqueArtists.mockResolvedValue(
+      useArtists(
         new Map([
           ['afghan whigs', { playCount: 700, albumCount: 5, lastPlayed: 0 }],
           ['the arcade fire', { playCount: 200, albumCount: 3, lastPlayed: 0 }],
@@ -741,7 +822,7 @@ describe('AnalyticsService', () => {
             ? ['ted leo', 'the pharmacists']
             : [name.toLowerCase()],
       });
-      mockHistoryStorage.getUniqueArtists.mockResolvedValue(
+      useArtists(
         new Map([
           ['ted leo', { playCount: 300, albumCount: 6, lastPlayed: 0 }],
           ['the pharmacists', { playCount: 177, albumCount: 6, lastPlayed: 0 }],
@@ -778,7 +859,7 @@ describe('AnalyticsService', () => {
         lastSync: new Date(),
         estimatedSizeBytes: 500000,
       });
-      mockHistoryStorage.getUniqueArtists.mockResolvedValue(
+      useArtists(
         new Map([
           ['radiohead', { playCount: 100, albumCount: 5, lastPlayed: 0 }],
           ['pink floyd', { playCount: 50, albumCount: 3, lastPlayed: 0 }],

@@ -162,11 +162,19 @@ const specs: EndpointSpec[] = [
     expected: DATA,
   },
   {
-    name: 'autoDetectCompoundArtists',
+    name: 'getCompoundArtistCandidates',
+    verb: 'get',
+    url: '/compound-artist-mappings/candidates',
+    call: api => api.getCompoundArtistCandidates(),
+    reply: { success: true, data: { candidates: [DATA] } },
+    expected: [DATA],
+  },
+  {
+    name: 'dismissCompoundArtist',
     verb: 'post',
-    url: '/compound-artist-mappings/auto-detect',
-    call: api => api.autoDetectCompoundArtists(),
-    expected: DATA,
+    url: '/compound-artist-mappings/dismiss',
+    call: api => api.dismissCompoundArtist('Prince, The New Power Generation'),
+    expected: RESOLVES,
   },
 
   // Album labels (label pages: albums you don't own)
@@ -490,6 +498,14 @@ const specs: EndpointSpec[] = [
         collectionAlbum: 'd',
       }),
     expected: undefined,
+  },
+  {
+    name: 'setAlbumMappingSameArtist',
+    verb: 'put',
+    url: '/suggestions/mappings/albums/same-artist',
+    call: api =>
+      api.setAlbumMappingSameArtist('john williams', 'the planets', false),
+    expected: RESOLVES,
   },
   {
     name: 'createAlbumMappingsBatch',

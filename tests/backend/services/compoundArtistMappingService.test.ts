@@ -1,6 +1,5 @@
 import { CompoundArtistMappingService } from '../../../src/backend/services/compoundArtistMappingService';
 import { FileStorage } from '../../../src/backend/utils/fileStorage';
-import { AlbumMapping } from '../../../src/shared/types';
 
 jest.mock('../../../src/backend/utils/fileStorage');
 
@@ -122,89 +121,33 @@ describe('CompoundArtistMappingService', () => {
     });
   });
 
-  describe('autoDetectFromAlbumMappings', () => {
-    it('should detect compound artists from album mappings', async () => {
-      const albumMappings: AlbumMapping[] = [
+  describe('findCandidates (splits to suggest; nothing is saved)', () => {
+    it('suggests a credit of several artists, without Discogs suffixes', async () => {
+      const found = await service.findCandidates([
+        'Danny Brown (2), Jane Remover',
+        'Simple Artist',
+      ]);
+
+      expect(found).toEqual([
         {
-          historyArtist: 'Danny Brown (2), Jane Remover',
-          historyAlbum: 'Stardust',
-          collectionArtist: 'Danny Brown (2)',
-          collectionAlbum: 'Stardust',
-          collectionId: 1,
-          createdAt: 1000,
+          compoundName: 'Danny Brown (2), Jane Remover',
+          components: ['Danny Brown', 'Jane Remover'],
         },
-      ];
-
-      const detected = await service.autoDetectFromAlbumMappings(albumMappings);
-      expect(detected).toBe(1);
-
-      const mappings = await service.getAllMappings();
-      expect(mappings).toHaveLength(1);
-      expect(mappings[0].compoundName).toBe('Danny Brown (2), Jane Remover');
-      expect(mappings[0].components).toEqual(['Danny Brown', 'Jane Remover']);
-      expect(mappings[0].autoDetected).toBe(true);
+      ]);
+      expect(await service.getAllMappings()).toEqual([]);
+      expect(mockFileStorage.writeJSONWithBackup).not.toHaveBeenCalled();
     });
 
-    it('should strip disambiguation suffixes from components', async () => {
-      const albumMappings: AlbumMapping[] = [
-        {
-          historyArtist: 'Artist (3), Other (2)',
-          historyAlbum: 'Album',
-          collectionArtist: 'Artist (3)',
-          collectionAlbum: 'Album',
-          collectionId: 1,
-          createdAt: 1000,
-        },
-      ];
+    it('suggests each credit once, whatever its case', async () => {
+      const found = await service.findCandidates(['A, B', 'a, b', 'A, B']);
 
-      const detected = await service.autoDetectFromAlbumMappings(albumMappings);
-      expect(detected).toBe(1);
-
-      const mappings = await service.getAllMappings();
-      expect(mappings[0].components).toEqual(['Artist', 'Other']);
+      expect(found).toHaveLength(1);
     });
 
-    it('should not duplicate already-known mappings', async () => {
-      const albumMappings: AlbumMapping[] = [
-        {
-          historyArtist: 'A, B',
-          historyAlbum: 'Album',
-          collectionArtist: 'A',
-          collectionAlbum: 'Album',
-          collectionId: 1,
-          createdAt: 1000,
-        },
-      ];
+    it('never suggests a credit that is already split', async () => {
+      await service.addMapping('A, B', ['A', 'B']);
 
-      await service.autoDetectFromAlbumMappings(albumMappings);
-      // Should not count them again on second run
-      const detected = await service.autoDetectFromAlbumMappings(albumMappings);
-      expect(detected).toBe(0);
-    });
-
-    it('should skip non-compound artist names', async () => {
-      const albumMappings: AlbumMapping[] = [
-        {
-          historyArtist: 'Simple Artist',
-          historyAlbum: 'Album',
-          collectionArtist: 'Simple Artist',
-          collectionAlbum: 'Album',
-          collectionId: 1,
-          createdAt: 1000,
-        },
-      ];
-
-      const detected = await service.autoDetectFromAlbumMappings(albumMappings);
-      expect(detected).toBe(0);
-    });
-
-    const mappingFor = (historyArtist: string): AlbumMapping => ({
-      historyArtist,
-      historyAlbum: 'Album',
-      collectionArtist: 'Foo',
-      collectionAlbum: 'Album',
-      collectionId: 1,
-      createdAt: 1000,
+      expect(await service.findCandidates(['a, b'])).toEqual([]);
     });
 
     it.each([
@@ -212,28 +155,49 @@ describe('CompoundArtistMappingService', () => {
       'Ben Harper and the Innocent Criminals',
       'Peter Bjorn and John',
       'Bobby Bare, Jr.',
-    ])('does not split the band name "%s"', async name => {
-      const detected = await service.autoDetectFromAlbumMappings([
-        mappingFor(name),
-      ]);
-      expect(detected).toBe(0);
+    ])('does not suggest splitting the band name "%s"', async name => {
+      expect(await service.findCandidates([name])).toEqual([]);
     });
 
-    it('splits " x " collaborations', async () => {
-      await service.autoDetectFromAlbumMappings([mappingFor('Foo x Bar')]);
-      const mappings = await service.getAllMappings();
-      expect(mappings[0].components).toEqual(['Foo', 'Bar']);
+    it('suggests " x " collaborations', async () => {
+      const [found] = await service.findCandidates(['Foo x Bar']);
+
+      expect(found.components).toEqual(['Foo', 'Bar']);
     });
 
-    it('does not add back a split the user removed', async () => {
-      await service.autoDetectFromAlbumMappings([mappingFor('Foo, Bar')]);
-      await service.removeMapping('foo, bar');
+    it('never suggests a credit you said not to split', async () => {
+      await service.dismiss('Foo, Bar');
 
-      const detected = await service.autoDetectFromAlbumMappings([
-        mappingFor('Foo, Bar'),
+      expect(await service.findCandidates(['foo, bar'])).toEqual([]);
+    });
+  });
+
+  describe('one credit, with or without Discogs numbers', () => {
+    it('a credit you said not to split stays unsplit under any spelling', async () => {
+      await service.dismiss('Low (2), Shearwater');
+
+      expect(await service.findCandidates(['Low, Shearwater'])).toEqual([]);
+    });
+
+    it('a split credit is not suggested again under another spelling', async () => {
+      await service.addMapping('Danny Brown (2), Jane Remover', [
+        'Danny Brown',
+        'Jane Remover',
       ]);
 
-      expect(detected).toBe(0);
+      expect(
+        await service.findCandidates(['Danny Brown, Jane Remover'])
+      ).toEqual([]);
+    });
+  });
+
+  describe('dismiss (do not split this credit)', () => {
+    it('remembers the credit and removes its split', async () => {
+      await service.addMapping('Foo, Bar', ['Foo', 'Bar']);
+
+      await service.dismiss('Foo, Bar');
+
+      expect(await service.getMapping('Foo, Bar')).toBeNull();
       const calls = mockFileStorage.writeJSONWithBackup.mock.calls;
       const saved = calls[calls.length - 1][1];
       expect(saved).toEqual(
@@ -241,16 +205,23 @@ describe('CompoundArtistMappingService', () => {
       );
     });
 
-    it('adding a split by hand clears its removal', async () => {
-      await service.addMapping('Foo, Bar', ['Foo', 'Bar']);
-      await service.removeMapping('Foo, Bar');
-      await service.addMapping('Foo, Bar', ['Foo', 'Bar']);
-      await service.removeMapping('Foo, Bar');
+    it('splitting by hand afterwards clears it', async () => {
+      await service.dismiss('Foo, Bar');
       await service.addMapping('Foo, Bar', ['Foo', 'Bar']);
 
       const calls = mockFileStorage.writeJSONWithBackup.mock.calls;
       const saved = calls[calls.length - 1][1];
       expect(saved).not.toHaveProperty('dismissed');
+      expect(await service.findCandidates(['Foo, Bar'])).toEqual([]);
+    });
+  });
+
+  describe('removeMapping', () => {
+    it('stops suggesting a split you removed', async () => {
+      await service.addMapping('Foo, Bar', ['Foo', 'Bar']);
+      await service.removeMapping('foo, bar');
+
+      expect(await service.findCandidates(['Foo, Bar'])).toEqual([]);
     });
   });
 });

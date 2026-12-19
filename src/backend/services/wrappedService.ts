@@ -81,17 +81,6 @@ export class WrappedService {
   }
 
   /**
-   * Resolve an artist name to its canonical form using the resolver if available,
-   * falling back to simple toLowerCase().
-   */
-  private resolveArtistName(name: string): string {
-    if (this.artistNameResolver) {
-      return this.artistNameResolver.resolveArtist(name);
-    }
-    return name.toLowerCase();
-  }
-
-  /**
    * Get the display name for an artist, using the resolver if available,
    * falling back to capitalizeArtist().
    */
@@ -163,8 +152,11 @@ export class WrappedService {
     const artistRangePlays = new Map<string, number>();
 
     // Each play counts as its play identity: the artist and merged album
-    // it resolves to (track mappings, album mappings, aliases)
-    const identity = await this.playIdentity.resolver();
+    // it resolves to (track mappings, album mappings, aliases). The
+    // collection decides whose a split record's plays are.
+    const identity = await this.playIdentity.resolver(
+      (await this.loadCollection()) ?? []
+    );
 
     /**
      * Count one listening event toward totals, artists, days and hours.
@@ -172,31 +164,28 @@ export class WrappedService {
      * the caller so unresolved (albumless) plays never add an album.
      */
     const countPlay = (
-      normalizedArtist: string,
+      artistKeys: readonly string[],
       play: ScrobbleHistoryEntry
     ): boolean => {
-      // Track first-ever play for each artist (across all history)
-      const existing = artistFirstEverPlay.get(normalizedArtist);
-      if (!existing || play.timestamp < existing) {
-        artistFirstEverPlay.set(normalizedArtist, play.timestamp);
+      // Track first-ever play for each artist (across all history). A split
+      // credit or record counts for each of its artists, never as a third.
+      for (const key of artistKeys) {
+        const existing = artistFirstEverPlay.get(key);
+        if (!existing || play.timestamp < existing) {
+          artistFirstEverPlay.set(key, play.timestamp);
+        }
       }
 
       if (play.timestamp < startSec || play.timestamp > endSec) {
         return false;
       }
+      // Totals count the play once
       totalScrobbles++;
 
-      // Artist counts
-      artistCounts.set(
-        normalizedArtist,
-        (artistCounts.get(normalizedArtist) || 0) + 1
-      );
-
-      // Artist range plays
-      artistRangePlays.set(
-        normalizedArtist,
-        (artistRangePlays.get(normalizedArtist) || 0) + 1
-      );
+      for (const key of artistKeys) {
+        artistCounts.set(key, (artistCounts.get(key) || 0) + 1);
+        artistRangePlays.set(key, (artistRangePlays.get(key) || 0) + 1);
+      }
 
       // Day counts for peak day and heatmap
       const date = new Date(play.timestamp * 1000);
@@ -216,7 +205,7 @@ export class WrappedService {
         const target = play.track
           ? identity.play(artist, album, play.track)
           : identity.album(artist, album);
-        if (countPlay(this.resolveArtistName(target.artist), play)) {
+        if (countPlay(target.artistKeys, play)) {
           // Unique albums: only plays that have an album
           if (target.albumKey !== null) albumSet.add(target.albumKey);
         }
@@ -225,9 +214,9 @@ export class WrappedService {
 
     // Unresolved plays count as listening but never as an album
     for (const [artist, entry] of Object.entries(index.unresolved ?? {})) {
-      const normalizedArtist = this.resolveArtistName(artist);
+      const artistKeys = identity.artistKeysOf(artist);
       for (const play of entry.plays) {
-        countPlay(normalizedArtist, play);
+        countPlay(artistKeys, play);
       }
     }
 

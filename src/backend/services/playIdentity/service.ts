@@ -26,6 +26,8 @@ export interface ResolvedPlay {
   sourceTrack?: string;
   trackKey?: string;
   artist: string;
+  /** Every artist the play counts for in lists by artist (PlayIdentity.artistKeys) */
+  artistKeys: readonly string[];
   /** null for a play with no album */
   album: string | null;
   albumKey: string | null;
@@ -99,7 +101,7 @@ export interface ListeningReadModel {
 }
 
 type ArtistResolver = Pick<ArtistNameResolver, 'resolveArtist'> &
-  Partial<Pick<ArtistNameResolver, 'getFingerprint'>>;
+  Partial<Pick<ArtistNameResolver, 'getFingerprint' | 'splitCredit'>>;
 
 /**
  * The one place plays are resolved (see services/playIdentity and
@@ -172,6 +174,7 @@ export class PlayIdentityService {
           albumNameKey(m.historyArtist, m.historyAlbum),
           m.collectionId,
           albumNameKey(m.collectionArtist, m.collectionAlbum),
+          m.sameArtist === false ? 'different-artists' : '',
         ].join('\t')
       )
       .sort()
@@ -209,6 +212,7 @@ export class PlayIdentityService {
       historyStorage: this.historyStorage,
       collection,
       ...(this.lastfmArtistOf && { lastfmArtistOf: this.lastfmArtistOf }),
+      splitCredit: name => this.artistNameResolver?.splitCredit?.(name),
     });
     // One with and one without the collection are both in common use
     if (this.resolvers.size >= 4) this.resolvers.clear();
@@ -290,6 +294,7 @@ function buildReadModel(
             : {}),
         ...(play.track && { sourceTrack: play.track }),
         artist: target?.artist ?? artist,
+        artistKeys: target?.artistKeys ?? identity.artistKeysOf(artist),
         album: target?.album ?? null,
         albumKey: target?.albumKey ?? null,
         sourceKey,

@@ -33,6 +33,7 @@ import {
   CollectionArtist,
   CollectionFilterPreset,
   CollectionItem,
+  CompoundArtistCandidate,
   DashboardData,
   DiscogsCollectionProgress,
   DiscogsUserIdentity,
@@ -732,11 +733,15 @@ class ApiService {
     return response.data.data;
   }
 
-  async autoDetectCompoundArtists(): Promise<{ detected: number }> {
-    const response = await this.api.post(
-      '/compound-artist-mappings/auto-detect'
-    );
-    return response.data.data;
+  /** Credits of several artists you could split; nothing is split here */
+  async getCompoundArtistCandidates(): Promise<CompoundArtistCandidate[]> {
+    const response = await this.api.get('/compound-artist-mappings/candidates');
+    return response.data.data.candidates;
+  }
+
+  /** Never split this credit, and stop suggesting it */
+  async dismissCompoundArtist(compoundName: string): Promise<void> {
+    await this.api.post('/compound-artist-mappings/dismiss', { compoundName });
   }
 
   // ============================================
@@ -1392,8 +1397,25 @@ class ApiService {
     collectionId: number;
     collectionArtist: string;
     collectionAlbum: string;
+    /** false: different artists; the plays only count toward the record */
+    sameArtist?: boolean;
+    /** true: the record also scrobbles under the plays' artist name */
+    scrobbleAs?: boolean;
   }): Promise<void> {
     await this.api.post('/suggestions/mappings/albums', mapping);
+  }
+
+  /** Say whether a link's plays and record are by the same artist */
+  async setAlbumMappingSameArtist(
+    historyArtist: string,
+    historyAlbum: string,
+    sameArtist: boolean
+  ): Promise<void> {
+    await this.api.put('/suggestions/mappings/albums/same-artist', {
+      historyArtist,
+      historyAlbum,
+      sameArtist,
+    });
   }
 
   /**

@@ -1,5 +1,5 @@
 import FocusTrap from 'focus-trap-react';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 
 import './Modal.css';
 
@@ -53,6 +53,23 @@ export interface ModalProps {
 }
 
 /**
+ * Open modals keeping the page from scrolling. A dialog can open over another
+ * (e.g. Link artists over an album's dialog), so the page scrolls again only
+ * when the last one closes.
+ */
+let openModals = 0;
+
+const lockScroll = () => {
+  openModals += 1;
+  document.body.style.overflow = 'hidden';
+};
+
+const unlockScroll = () => {
+  openModals = Math.max(0, openModals - 1);
+  if (openModals === 0) document.body.style.overflow = '';
+};
+
+/**
  * A reusable modal component with consistent styling and behavior.
  */
 export const Modal: React.FC<ModalProps> = ({
@@ -75,15 +92,13 @@ export const Modal: React.FC<ModalProps> = ({
   closeOnEscapeRef.current = closeOnEscape;
   onCloseRef.current = onClose;
 
-  useEffect(() => {
-    if (isOpen) {
-      // Prevent body scroll when modal is open
-      document.body.style.overflow = 'hidden';
-    }
+  // Each dialog names itself, even when one is open over another
+  const titleId = useId();
 
-    return () => {
-      document.body.style.overflow = '';
-    };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    lockScroll();
+    return unlockScroll;
   }, [isOpen]);
 
   if (!isOpen) {
@@ -121,13 +136,13 @@ export const Modal: React.FC<ModalProps> = ({
           onClick={e => e.stopPropagation()}
           role='dialog'
           aria-modal='true'
-          aria-labelledby={title ? 'modal-title' : undefined}
+          aria-labelledby={title ? titleId : undefined}
           tabIndex={-1}
         >
           {(title || showCloseButton) && (
             <div className='modal-header'>
               {title && (
-                <h2 id='modal-title' className='modal-title'>
+                <h2 id={titleId} className='modal-title'>
                   {title}
                 </h2>
               )}

@@ -120,6 +120,27 @@ describe('ArtistNameResolver', () => {
       expect(resolver.areSameArtist('Radiohead', 'Thom Yorke')).toBe(false);
     });
 
+    it('should not join two artists a link says are different', async () => {
+      // Another orchestra's recording of a piece, counted as your record
+      mockMappingService.getAllAlbumMappings.mockResolvedValue([
+        createAlbumMapping({
+          historyArtist: 'John Williams/Boston Pops',
+          collectionArtist: 'Gustav Holst, London Symphony Orchestra',
+          collectionId: 5607050,
+          sameArtist: false,
+        }),
+      ]);
+
+      await resolver.rebuild();
+
+      expect(
+        resolver.areSameArtist(
+          'John Williams/Boston Pops',
+          'Gustav Holst, London Symphony Orchestra'
+        )
+      ).toBe(false);
+    });
+
     it('should build from history artist mappings', async () => {
       // Arrange
       mockMappingService.getAllArtistMappings.mockResolvedValue([
@@ -446,127 +467,6 @@ describe('ArtistNameResolver', () => {
     });
   });
 
-  describe('detectMissingScrobbleMappings', () => {
-    it('should detect when album mapping has different artists but no artist mapping exists', async () => {
-      // Arrange
-      mockMappingService.getAllAlbumMappings.mockResolvedValue([
-        createAlbumMapping({
-          historyArtist: 'Radiohead',
-          collectionArtist: 'Radiohead (UK)',
-        }),
-      ]);
-      (mockArtistMappingService.hasMapping as jest.Mock).mockReturnValue(false);
-      await resolver.rebuild();
-
-      // Act
-      const missing = await resolver.detectMissingScrobbleMappings();
-
-      // Assert
-      expect(missing).toHaveLength(1);
-      expect(missing[0].discogsName).toBe('Radiohead (UK)');
-      expect(missing[0].lastfmName).toBe('Radiohead');
-    });
-
-    it('should not suggest artist mappings from unlinked album mappings', async () => {
-      // Arrange
-      mockMappingService.getAllAlbumMappings.mockResolvedValue([
-        createAlbumMapping({
-          historyArtist: 'Radiohead',
-          collectionArtist: 'Thom Yorke',
-          collectionId: 0,
-        }),
-      ]);
-      (mockArtistMappingService.hasMapping as jest.Mock).mockReturnValue(false);
-      await resolver.rebuild();
-
-      // Act
-      const missing = await resolver.detectMissingScrobbleMappings();
-
-      // Assert
-      expect(missing).toEqual([]);
-    });
-
-    it('should return empty when all album mapping artists already have artist mappings', async () => {
-      // Arrange
-      mockMappingService.getAllAlbumMappings.mockResolvedValue([
-        createAlbumMapping({
-          historyArtist: 'Radiohead',
-          collectionArtist: 'Radiohead (UK)',
-        }),
-      ]);
-      (mockArtistMappingService.hasMapping as jest.Mock).mockReturnValue(true);
-      await resolver.rebuild();
-
-      // Act
-      const missing = await resolver.detectMissingScrobbleMappings();
-
-      // Assert
-      expect(missing).toHaveLength(0);
-    });
-
-    it('should return empty when album mapping artists are the same (case insensitive)', async () => {
-      // Arrange
-      mockMappingService.getAllAlbumMappings.mockResolvedValue([
-        createAlbumMapping({
-          historyArtist: 'Radiohead',
-          collectionArtist: 'radiohead',
-        }),
-      ]);
-      await resolver.rebuild();
-
-      // Act
-      const missing = await resolver.detectMissingScrobbleMappings();
-
-      // Assert
-      expect(missing).toHaveLength(0);
-    });
-
-    it('should deduplicate results by discogsName (case-insensitive)', async () => {
-      // Arrange
-      mockMappingService.getAllAlbumMappings.mockResolvedValue([
-        createAlbumMapping({
-          historyArtist: 'Radiohead',
-          historyAlbum: 'OK Computer',
-          collectionArtist: 'Radiohead (UK)',
-        }),
-        createAlbumMapping({
-          historyArtist: 'Radiohead',
-          historyAlbum: 'Kid A',
-          collectionArtist: 'radiohead (uk)',
-        }),
-      ]);
-      (mockArtistMappingService.hasMapping as jest.Mock).mockReturnValue(false);
-      await resolver.rebuild();
-
-      // Act
-      const missing = await resolver.detectMissingScrobbleMappings();
-
-      // Assert
-      expect(missing).toHaveLength(1);
-    });
-
-    it('should skip mappings with empty artist names', async () => {
-      // Arrange
-      mockMappingService.getAllAlbumMappings.mockResolvedValue([
-        createAlbumMapping({
-          historyArtist: '',
-          collectionArtist: 'Some Artist',
-        }),
-        createAlbumMapping({
-          historyArtist: 'Some Artist',
-          collectionArtist: '',
-        }),
-      ]);
-      await resolver.rebuild();
-
-      // Act
-      const missing = await resolver.detectMissingScrobbleMappings();
-
-      // Assert
-      expect(missing).toHaveLength(0);
-    });
-  });
-
   describe('compilation album handling', () => {
     it('should not link different artists via "Various" collection artist', async () => {
       // Arrange - simulate a compilation album where multiple track artists
@@ -759,6 +659,82 @@ describe('ArtistNameResolver', () => {
       expect(resolved).toContain('danny brown');
       expect(resolved).toContain('jane remover');
       expect(resolved).toHaveLength(2);
+    });
+
+    describe('splitCredit (a configured split, or undefined)', () => {
+      const build = async (compoundName: string, components: string[]) => {
+        (mockCompoundService.getAllMappings as jest.Mock).mockResolvedValue([
+          { compoundName, components, autoDetected: false, createdAt: 1 },
+        ]);
+        const r = new ArtistNameResolver(
+          mockArtistMappingService,
+          mockMappingService as unknown as MappingService,
+          mockCompoundService
+        );
+        await r.rebuild();
+        return r;
+      };
+
+      it('gives the artists of a split credit, in any case', async () => {
+        const r = await build('M Slago, Homeboy Sandman', [
+          'M Slago',
+          'Homeboy Sandman',
+        ]);
+
+        expect(r.splitCredit('m slago, HOMEBOY SANDMAN')).toEqual([
+          'm slago',
+          'homeboy sandman',
+        ]);
+      });
+
+      it('is undefined for a credit that is not split', async () => {
+        const r = await build('M Slago, Homeboy Sandman', [
+          'M Slago',
+          'Homeboy Sandman',
+        ]);
+
+        expect(r.splitCredit('Homeboy Sandman')).toBeUndefined();
+        expect(r.splitCredit('')).toBeUndefined();
+      });
+
+      it('finds a split with or without Discogs number suffixes', async () => {
+        const r = await build('Danny Brown (2), Jane Remover', [
+          'Danny Brown',
+          'Jane Remover',
+        ]);
+
+        expect(r.splitCredit('Danny Brown, Jane Remover')).toEqual([
+          'danny brown',
+          'jane remover',
+        ]);
+        const plain = await build('Aesop Rock, Homeboy Sandman, Lice', [
+          'Aesop Rock',
+          'Homeboy Sandman',
+          'Lice',
+        ]);
+        expect(
+          plain.splitCredit('Aesop Rock, Homeboy Sandman, Lice (9)')
+        ).toHaveLength(3);
+      });
+
+      it('never splits an alias of a split credit', async () => {
+        // "Lice" is another name for the credit (an artist mapping), but a
+        // play scrobbled as Lice is Lice's
+        mockArtistMappingService.getAllMappings = jest.fn().mockReturnValue([
+          {
+            discogsName: 'Aesop Rock, Homeboy Sandman',
+            lastfmName: 'Lice',
+            dateAdded: 1,
+          },
+        ]);
+        const r = await build('Aesop Rock, Homeboy Sandman', [
+          'Aesop Rock',
+          'Homeboy Sandman',
+        ]);
+
+        expect(r.splitCredit('Lice')).toBeUndefined();
+        expect(r.splitCredit('Aesop Rock, Homeboy Sandman')).toHaveLength(2);
+      });
     });
 
     it('should return single artist for non-compound names', async () => {

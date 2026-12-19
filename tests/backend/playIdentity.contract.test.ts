@@ -547,3 +547,433 @@ describe('play identity contract: spellings of one artist', () => {
     ]);
   });
 });
+
+// A collaboration, "Aesop Rock, Blockhead", split by a compound artist
+// mapping and also scrobbled as Aesop Rock (an artist mapping: "Both").
+// 11 plays this month:
+// - 3 of Garbology scrobbled as Aesop Rock (linked to the record)
+// - 2 of Garbology scrobbled under the full credit
+// - 4 of Aesop Rock's own Skelethon
+// - 1 of Blockhead's own Music By Cavelight
+// - 1 with no album under the full credit
+// "M Slago, Homeboy Sandman" is owned and split, and never played.
+describe('play identity contract: a collaboration counts for each artist', () => {
+  const recent = (n: number, track: string, from: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      timestamp: now - (from + i) * 60,
+      track,
+    }));
+  const collabIndex = {
+    albums: {
+      'aesop rock|garbology': {
+        lastPlayed: now - 60,
+        playCount: 3,
+        plays: recent(3, 'Jazz Hands', 1),
+      },
+      'aesop rock, blockhead|garbology': {
+        lastPlayed: now - 4 * 60,
+        playCount: 2,
+        plays: recent(2, 'Jazz Hands', 4),
+      },
+      'aesop rock|skelethon': {
+        lastPlayed: now - 6 * 60,
+        playCount: 4,
+        plays: recent(4, 'Zero Dark Thirty', 6),
+      },
+      'blockhead|music by cavelight': {
+        lastPlayed: now - 10 * 60,
+        playCount: 1,
+        plays: recent(1, 'Carnivores Unite', 10),
+      },
+    },
+    unresolved: {
+      'aesop rock, blockhead': {
+        lastPlayed: now - 11 * 60,
+        playCount: 1,
+        plays: recent(1, 'Loose', 11),
+      },
+    },
+    totalScrobbles: 11,
+    lastSyncTimestamp: now,
+    oldestScrobbleDate: now - 11 * 60,
+  } as unknown as ScrobbleHistoryIndex;
+
+  const record = (id: number, artist: string, title: string) => ({
+    id,
+    date_added: '2024-01-01T00:00:00Z',
+    release: {
+      id,
+      title,
+      artist,
+      format: ['Vinyl'],
+      label: [],
+      resource_url: '',
+    },
+  });
+  const garbology = record(1, 'Aesop Rock, Blockhead', 'Garbology');
+  const skelethon = record(2, 'Aesop Rock', 'Skelethon');
+  const andWeAreHere = record(3, 'M Slago, Homeboy Sandman', 'And We Are Here');
+  const owned = [garbology, skelethon, andWeAreHere];
+
+  const is = (name: string) => (row: { artist?: string; name?: string }) =>
+    (row.artist ?? row.name)?.toLowerCase() === name;
+
+  let stats: StatsService;
+  let rankings: RankingsService;
+
+  beforeEach(async () => {
+    const storage = {
+      ...historyStorage,
+      getIndex: jest.fn().mockResolvedValue(collabIndex),
+    } as unknown as ScrobbleHistoryStorage;
+    const mappings = {
+      getAllAlbumMappings: jest.fn().mockResolvedValue([
+        {
+          historyArtist: 'aesop rock',
+          historyAlbum: 'garbology',
+          collectionArtist: 'Aesop Rock, Blockhead',
+          collectionAlbum: 'Garbology',
+          collectionId: 1,
+          createdAt: 1,
+        },
+      ]),
+      getAllArtistMappings: jest.fn().mockResolvedValue([]),
+      getAlbumMapping: jest.fn().mockResolvedValue(null),
+    } as unknown as MappingService;
+    const noTrackMappings = new TrackMappingService({
+      readJSON: jest.fn().mockResolvedValue({ schemaVersion: 1, mappings: [] }),
+      writeJSONWithBackup: jest.fn(),
+    } as unknown as FileStorage);
+    stats = new StatsService(fileStorage, storage);
+    stats.setMappingService(mappings);
+    stats.setTrackMappingService(noTrackMappings);
+    stats.setCollectionLoader(async () => owned);
+    const artists = new ArtistNameResolver(
+      {
+        getAllMappings: () => [
+          {
+            discogsName: 'Aesop Rock, Blockhead',
+            lastfmName: 'aesop rock',
+            dateAdded: 1,
+          },
+        ],
+        hasMapping: () => true,
+      },
+      mappings,
+      {
+        getAllMappings: jest.fn().mockResolvedValue([
+          {
+            compoundName: 'Aesop Rock, Blockhead',
+            components: ['Aesop Rock', 'Blockhead'],
+            autoDetected: false,
+            createdAt: 1,
+          },
+          {
+            compoundName: 'M Slago, Homeboy Sandman',
+            components: ['M Slago', 'Homeboy Sandman'],
+            autoDetected: false,
+            createdAt: 1,
+          },
+        ]),
+        getMapping: jest.fn().mockResolvedValue(null),
+      }
+    );
+    await artists.rebuild(await stats.buildArtistPlayCountMap());
+    stats.setArtistNameResolver(artists);
+    rankings = new RankingsService(storage);
+    rankings.setArtistNameResolver(artists);
+    rankings.setPlayIdentity(stats.getPlayIdentityService(), async () => owned);
+  });
+
+  it('totals count each play once', async () => {
+    const counts = await stats.getScrobbleCounts();
+    const top = await stats.getTopAlbums(
+      'all',
+      10,
+      undefined,
+      undefined,
+      owned
+    );
+
+    expect(counts.allTime).toBe(11);
+    expect(
+      top.find(a => a.album.toLowerCase() === 'garbology')?.playCount
+    ).toBe(5);
+  });
+
+  it('Top Artists credits both artists and never the credit itself', async () => {
+    const top = await stats.getTopArtists('all', 10);
+
+    expect(top.find(is('aesop rock'))?.playCount).toBe(10);
+    expect(top.find(is('blockhead'))?.playCount).toBe(7);
+    expect(top.some(is('aesop rock, blockhead'))).toBe(false);
+  });
+
+  it('artist rankings agree with Top Artists', async () => {
+    const ranked = await rankings.getRankingsOverTime('artists', 10);
+    const latest = ranked.snapshots[ranked.snapshots.length - 1].rankings;
+
+    expect(latest.find(is('aesop rock'))?.count).toBe(10);
+    expect(latest.find(is('blockhead'))?.count).toBe(7);
+  });
+
+  it("History's Artists list agrees, with each artist's records", async () => {
+    const { items } = await stats.getHistoryArtists(query, owned);
+
+    expect(items.find(is('aesop rock'))?.playCount).toBe(10);
+    expect(items.find(is('aesop rock'))?.ownedCount).toBe(2);
+    expect(items.find(is('blockhead'))?.playCount).toBe(7);
+    expect(items.find(is('blockhead'))?.ownedCount).toBe(1);
+    expect(items.some(is('aesop rock, blockhead'))).toBe(false);
+  });
+
+  it("Blockhead's page counts the record's plays, whatever they were scrobbled as", async () => {
+    const detail = await stats.getArtistDetail('Blockhead', 'month', owned);
+
+    expect(detail.totalPlayCount).toBe(7);
+    const albums = detail.albums.map(a => [
+      a.album.toLowerCase(),
+      a.playCount,
+      a.inCollection,
+    ]);
+    expect(albums).toEqual([
+      ['garbology', 5, true],
+      ['music by cavelight', 1, false],
+    ]);
+    expect(
+      detail.topTracks.find(t => t.track.toLowerCase() === 'jazz hands')
+        ?.playCount
+    ).toBe(5);
+  });
+
+  it("Aesop Rock's page agrees with History", async () => {
+    const detail = await stats.getArtistDetail('Aesop Rock', 'month', owned);
+
+    expect(detail.totalPlayCount).toBe(10);
+    expect(
+      detail.albums.find(a => a.album.toLowerCase() === 'garbology')?.playCount
+    ).toBe(5);
+  });
+
+  it("a split record nobody played is on each artist's page", async () => {
+    for (const artist of ['M Slago', 'Homeboy Sandman']) {
+      const detail = await stats.getArtistDetail(artist, 'month', owned);
+      expect(
+        detail.albums.map(a => [a.album, a.playCount, a.inCollection])
+      ).toEqual([['And We Are Here', 0, true]]);
+    }
+  });
+
+  it('the track page counts the track for either artist', async () => {
+    for (const artist of ['Blockhead', 'Aesop Rock']) {
+      const detail = await stats.getTrackDetail(artist, 'Jazz Hands');
+      expect(detail.totalPlayCount).toBe(5);
+    }
+  });
+
+  it("the track page from a collaborator's page counts the track on the record", async () => {
+    // Blockhead's page links Jazz Hands with Blockhead and Garbology
+    for (const artist of ['Blockhead', 'Aesop Rock']) {
+      const detail = await stats.getTrackDetail(
+        artist,
+        'Jazz Hands',
+        'Garbology'
+      );
+      expect(detail.totalPlayCount).toBe(5);
+    }
+  });
+
+  it('new artists this month: both, each with their plays', async () => {
+    const fresh = await stats.getNewArtistsDetails();
+
+    expect(fresh.find(is('aesop rock'))?.playCount).toBe(10);
+    expect(fresh.find(is('blockhead'))?.playCount).toBe(7);
+    expect(fresh.some(is('aesop rock, blockhead'))).toBe(false);
+  });
+
+  it('Forgotten Artists credits both artists', async () => {
+    const { artists } = await stats.getForgottenArtists(0, 1, owned);
+
+    expect(artists.find(is('blockhead'))?.allTimePlayCount).toBe(7);
+    expect(artists.find(is('blockhead'))?.ownedCount).toBe(1);
+    expect(artists.find(is('aesop rock'))?.allTimePlayCount).toBe(10);
+  });
+
+  it('Emerging Favorites credits both artists', async () => {
+    const result = await stats.getEmergingFavorites({
+      windowDays: 2000,
+      collection: owned,
+      minPlays: { artists: 1, albums: 1, tracks: 1 },
+    });
+    const artists = result.artists.new.map(a => [
+      a.artist.toLowerCase(),
+      a.plays,
+    ]);
+
+    expect(artists).toEqual(
+      expect.arrayContaining([
+        ['aesop rock', 10],
+        ['blockhead', 7],
+      ])
+    );
+    expect(artists.some(([a]) => a === 'aesop rock, blockhead')).toBe(false);
+  });
+});
+
+describe('play identity contract: a split record scrobbled under each artist', () => {
+  // A four-band split 7'' scrobbled once under each band's own name, and
+  // The Planets: John Williams/Boston Pops plays linked (not the same artist)
+  // to a record split into Gustav Holst and the LSO
+  const split = "Screaming Females, Swearin', Upset (5), Waxahatchee";
+  const bands = ['screaming females', "swearin'", 'upset', 'waxahatchee'];
+  const splitIndex = {
+    albums: {
+      ...Object.fromEntries(
+        bands.map((band, i) => [
+          `${band}|guided by voices tribute 7''`,
+          {
+            lastPlayed: now - (i + 1) * 60,
+            playCount: 1,
+            plays: [{ timestamp: now - (i + 1) * 60, track: `Song ${i + 1}` }],
+          },
+        ])
+      ),
+      'john williams/boston pops|the planets': {
+        lastPlayed: now - 10 * 60,
+        playCount: 2,
+        plays: [
+          { timestamp: now - 10 * 60, track: 'Mars' },
+          { timestamp: now - 11 * 60, track: 'Mars' },
+        ],
+      },
+    },
+    unresolved: {},
+    totalScrobbles: 6,
+    lastSyncTimestamp: now,
+    oldestScrobbleDate: now - 11 * 60,
+  } as unknown as ScrobbleHistoryIndex;
+
+  const record = (id: number, artist: string, title: string) => ({
+    id,
+    date_added: '2024-01-01T00:00:00Z',
+    release: {
+      id,
+      title,
+      artist,
+      format: ['Vinyl'],
+      label: [],
+      resource_url: '',
+    },
+  });
+  const tribute = record(10, split, "Guided By Voices Tribute 7''");
+  const planets = record(
+    11,
+    'Gustav Holst, London Symphony Orchestra',
+    'The Planets'
+  );
+  const owned = [tribute, planets];
+
+  let stats: StatsService;
+
+  beforeEach(async () => {
+    const storage = {
+      ...historyStorage,
+      getIndex: jest.fn().mockResolvedValue(splitIndex),
+    } as unknown as ScrobbleHistoryStorage;
+    const mappings = {
+      getAllAlbumMappings: jest.fn().mockResolvedValue([
+        {
+          historyArtist: 'john williams/boston pops',
+          historyAlbum: 'the planets',
+          collectionArtist: 'Gustav Holst, London Symphony Orchestra',
+          collectionAlbum: 'The Planets',
+          collectionId: 11,
+          sameArtist: false,
+          createdAt: 1,
+        },
+      ]),
+      getAllArtistMappings: jest.fn().mockResolvedValue([]),
+      getAlbumMapping: jest.fn().mockResolvedValue(null),
+    } as unknown as MappingService;
+    stats = new StatsService(fileStorage, storage);
+    stats.setMappingService(mappings);
+    stats.setTrackMappingService(
+      new TrackMappingService({
+        readJSON: jest
+          .fn()
+          .mockResolvedValue({ schemaVersion: 1, mappings: [] }),
+        writeJSONWithBackup: jest.fn(),
+      } as unknown as FileStorage)
+    );
+    stats.setCollectionLoader(async () => owned);
+    const artists = new ArtistNameResolver(
+      { getAllMappings: () => [], hasMapping: () => false },
+      mappings,
+      {
+        getAllMappings: jest.fn().mockResolvedValue([
+          {
+            compoundName: split,
+            components: [
+              'Screaming Females',
+              "Swearin'",
+              'Upset',
+              'Waxahatchee',
+            ],
+            autoDetected: false,
+            createdAt: 1,
+          },
+          {
+            compoundName: 'Gustav Holst, London Symphony Orchestra',
+            components: ['Gustav Holst', 'London Symphony Orchestra'],
+            autoDetected: false,
+            createdAt: 1,
+          },
+        ]),
+        getMapping: jest.fn().mockResolvedValue(null),
+      }
+    );
+    await artists.rebuild(await stats.buildArtistPlayCountMap());
+    stats.setArtistNameResolver(artists);
+  });
+
+  it("each band's page lists the record once, with all its plays", async () => {
+    for (const band of ['Screaming Females', 'Waxahatchee']) {
+      const detail = await stats.getArtistDetail(band, 'month', owned);
+      expect(detail.totalPlayCount).toBe(4);
+      expect(
+        detail.albums.map(a => [
+          a.album.toLowerCase(),
+          a.playCount,
+          a.collectionItemId,
+        ])
+      ).toEqual([["guided by voices tribute 7''", 4, 10]]);
+    }
+  });
+
+  it("History's Artists counts the record as one album for each band", async () => {
+    const { items } = await stats.getHistoryArtists(query, owned);
+    for (const band of bands) {
+      const row = items.find(
+        r => r.artist.toLowerCase() === band.toLowerCase()
+      );
+      expect([row?.playCount, row?.albumCount]).toEqual([4, 1]);
+    }
+  });
+
+  it('the track page counts a play by the artist it was scrobbled as', async () => {
+    // Top Tracks names the play John Williams/Boston Pops; the record it
+    // counts toward is credited to Holst and the LSO
+    const detail = await stats.getTrackDetail(
+      'John Williams/Boston Pops',
+      'Mars'
+    );
+    expect(detail.totalPlayCount).toBe(2);
+    const holst = await stats.getTrackDetail('Gustav Holst', 'Mars');
+    expect(holst.totalPlayCount).toBe(2);
+  });
+
+  it('the artist page still counts by credit, not the scrobbled name', async () => {
+    const holst = await stats.getArtistDetail('Gustav Holst', 'month', owned);
+    expect(holst.totalPlayCount).toBe(2);
+  });
+});

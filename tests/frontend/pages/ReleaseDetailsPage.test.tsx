@@ -1723,3 +1723,83 @@ describe('ReleaseDetailsPage per-track play counts', () => {
     expect(screen.getByText('1 play')).toBeInTheDocument();
   });
 });
+
+describe('ReleaseDetailsPage records by several artists', () => {
+  const api = mockApiService as typeof mockApiService & {
+    getCompoundArtistMappings: jest.Mock;
+    addCompoundArtistMapping: jest.Mock;
+  };
+
+  const showRecordBy = (artist: string) => {
+    const release = { ...mockRelease, artist };
+    mockLocalStorage.clear();
+    mockLocalStorage.setItem('selectedRelease', JSON.stringify(release));
+    mockApiService.getReleaseDetails.mockResolvedValue(release);
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Object.defineProperty(window, 'localStorage', {
+      value: localStorageMock,
+      writable: true,
+      configurable: true,
+    });
+    mockApiService.getAlbumHistory.mockResolvedValue({ found: false });
+    api.getCompoundArtistMappings = jest.fn().mockResolvedValue({
+      mappings: [
+        {
+          compoundName: 'Aesop Rock, Blockhead',
+          components: ['Aesop Rock', 'Blockhead'],
+          autoDetected: false,
+          createdAt: 1,
+        },
+      ],
+      total: 1,
+    });
+    api.addCompoundArtistMapping = jest.fn().mockResolvedValue({});
+  });
+
+  it('says a split record counts for each of its artists', async () => {
+    showRecordBy('Aesop Rock, Blockhead');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+
+    expect(
+      await screen.findByText(/counts for Aesop Rock and Blockhead/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /count for each artist/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers to count a collaboration for each of its artists', async () => {
+    showRecordBy('Billy Woods, Kenny Segal (2)');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: /count for each artist/i })
+    );
+
+    expect(api.addCompoundArtistMapping).toHaveBeenCalledWith(
+      'Billy Woods, Kenny Segal (2)',
+      ['Billy Woods', 'Kenny Segal']
+    );
+    expect(
+      await screen.findByText(/counts for Billy Woods and Kenny Segal/)
+    ).toBeInTheDocument();
+  });
+
+  it.each(['Test Artist', 'Bobby Bare, Jr.'])(
+    'offers nothing for one artist (%s)',
+    async artist => {
+      showRecordBy(artist);
+
+      renderWithProviders(<ReleaseDetailsPage />);
+      await screen.findByRole('heading', { name: mockRelease.title });
+
+      expect(
+        screen.queryByRole('button', { name: /count for each artist/i })
+      ).not.toBeInTheDocument();
+    }
+  );
+});

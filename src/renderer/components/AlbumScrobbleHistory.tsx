@@ -3,6 +3,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 
 import { useApp } from '../context/AppContext';
 import { useHistorySynced } from '../hooks/useHistorySynced';
+import { useLinkArtistsModal } from '../hooks/useLinkArtistsModal';
 import { useNotifications } from '../hooks/useNotifications';
 import { getApiService } from '../services/api';
 
@@ -50,6 +51,7 @@ const AlbumScrobbleHistory: React.FC<AlbumScrobbleHistoryProps> = ({
   >([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [mappingInProgress, setMappingInProgress] = useState(false);
+  const [askLink, LinkModal] = useLinkArtistsModal();
   const [existingMappings, setExistingMappings] = useState<Set<string>>(
     new Set()
   );
@@ -158,6 +160,11 @@ const AlbumScrobbleHistory: React.FC<AlbumScrobbleHistoryProps> = ({
     playCount: number;
     lastPlayed: number;
   }) => {
+    // A link to a record by another artist name asks about the artists
+    const choice = collectionId
+      ? await askLink(historyItem.artist, artist)
+      : {};
+    if (!choice) return;
     try {
       setMappingInProgress(true);
 
@@ -168,6 +175,7 @@ const AlbumScrobbleHistory: React.FC<AlbumScrobbleHistoryProps> = ({
         collectionId: collectionId ?? 0,
         collectionArtist: artist,
         collectionAlbum: album,
+        ...choice,
       });
 
       // Add to existing mappings set so it shows as mapped immediately
@@ -552,6 +560,7 @@ const AlbumScrobbleHistory: React.FC<AlbumScrobbleHistoryProps> = ({
           </Button>
         </ModalFooter>
       </Modal>
+      {LinkModal}
     </>
   );
 };
