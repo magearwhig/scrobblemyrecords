@@ -69,6 +69,18 @@ const artistsOfCredit = (credit: string): string[] => {
     : parts;
 };
 
+/**
+ * A split credit's artists, spelled as the record's credit spells them when
+ * they're the same names (older splits were saved in lower case)
+ */
+const creditedArtists = (credit: string, components: string[]): string[] => {
+  const spelled = artistsOfCredit(credit);
+  return components.map(
+    name =>
+      spelled.find(part => part.toLowerCase() === name.toLowerCase()) ?? name
+  );
+};
+
 /** "A and B", "A, B and C" */
 const listOfArtists = (names: string[]): string =>
   names.length <= 1
@@ -1066,7 +1078,18 @@ const ReleaseDetailsPage: React.FC = () => {
               {release.title}
             </h1>
             <p className='detail-page-meta album-detail-artist-line'>
-              by <ArtistLink artist={release.artist} />
+              by{' '}
+              {splitCredit ? (
+                // Each artist's own page; the credit's page is the first one's
+                creditedArtists(release.artist, splitCredit).map((name, i) => (
+                  <React.Fragment key={name}>
+                    {i > 0 && ', '}
+                    <ArtistLink artist={name} />
+                  </React.Fragment>
+                ))
+              ) : (
+                <ArtistLink artist={release.artist} />
+              )}
               {artistMapping && artistMapping.hasMapping && (
                 <span className='release-details-artist-mapping'>
                   {' '}
@@ -1078,7 +1101,10 @@ const ReleaseDetailsPage: React.FC = () => {
                   {' '}
                   &middot;{' '}
                   <a href='#settings?tab=mappings'>
-                    counts for {listOfArtists(splitCredit)}
+                    counts for{' '}
+                    {listOfArtists(
+                      creditedArtists(release.artist, splitCredit)
+                    )}
                   </a>
                 </span>
               ) : (

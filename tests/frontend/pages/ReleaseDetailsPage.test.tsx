@@ -1772,6 +1772,49 @@ describe('ReleaseDetailsPage records by several artists', () => {
     ).not.toBeInTheDocument();
   });
 
+  it("links to each artist's page on a split record, not the credit's", async () => {
+    showRecordBy('Aesop Rock, Blockhead');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+    await screen.findByText(/counts for Aesop Rock and Blockhead/);
+
+    expect(
+      screen.getByRole('link', { name: 'View artist details for Aesop Rock' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', {
+        name: 'View artist details for Aesop Rock, Blockhead',
+      })
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('link', { name: 'View artist details for Blockhead' })
+    );
+    expect(mockLocalStorage.getItem('selectedArtist')).toBe('Blockhead');
+  });
+
+  it("names a split record's artists as the credit spells them", async () => {
+    api.getCompoundArtistMappings = jest.fn().mockResolvedValue({
+      mappings: [
+        {
+          compoundName: 'dr. dre, ice cube',
+          components: ['dr. dre', 'ice cube'],
+          autoDetected: true,
+          createdAt: 1,
+        },
+      ],
+      total: 1,
+    });
+    showRecordBy('Dr. Dre, Ice Cube');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+
+    expect(
+      await screen.findByRole('link', {
+        name: 'View artist details for Ice Cube',
+      })
+    ).toBeInTheDocument();
+  });
+
   it('offers to count a collaboration for each of its artists', async () => {
     showRecordBy('Billy Woods, Kenny Segal (2)');
 
