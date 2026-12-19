@@ -5,7 +5,7 @@ import { AISuggestion } from '../../shared/types';
 import { openRecord } from '../utils/detailLinks';
 
 import AlbumLink from './AlbumLink';
-import ArtistLink from './ArtistLink';
+import ArtistCreditLinks from './ArtistCreditLinks';
 import { Button } from './ui/Button';
 
 interface AISuggestionCardProps {
@@ -107,7 +107,7 @@ const AISuggestionCard: React.FC<AISuggestionCardProps> = ({
         </div>
 
         <div className='ai-suggestion-artist' title={release.artist}>
-          <ArtistLink artist={release.artist} />
+          <ArtistCreditLinks credit={release.artist} />
         </div>
 
         <div className='ai-suggestion-meta'>

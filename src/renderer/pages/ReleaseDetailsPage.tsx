@@ -43,6 +43,11 @@ import { useAuth } from '../context/AuthContext';
 import { useHistorySynced } from '../hooks/useHistorySynced';
 import { navigate, ROUTES } from '../routes';
 import { getApiService } from '../services/api';
+import {
+  artistsOfCredit,
+  listOfArtists,
+  useSplitCredit,
+} from '../utils/artistCredits';
 import { formatLocalTimeClean, formatRelativeTime } from '../utils/dateUtils';
 import { backLink, openAlbum, recordPage } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
@@ -50,42 +55,6 @@ import { playAlbumOnSpotify, playTrackOnSpotify } from '../utils/spotifyUtils';
 import { getHashParam } from '../utils/tabUtils';
 
 const logger = createLogger('ReleaseDetailsPage');
-
-/** A credit without Discogs "(N)" suffixes on any of its artists */
-const stripCreditSuffixes = (credit: string): string =>
-  credit.replace(/\s+\(\d+\)(?=,|$)/g, '').trim();
-
-/**
- * The artists of a Discogs credit, which joins them with ", ". A name
- * suffix ("Bobby Bare, Jr.") is part of one artist's name.
- */
-const artistsOfCredit = (credit: string): string[] => {
-  const parts = stripCreditSuffixes(credit)
-    .split(', ')
-    .map(part => part.trim())
-    .filter(Boolean);
-  return parts.some(part => /^(jr|sr|ii|iii|iv)\.?$/i.test(part))
-    ? [credit]
-    : parts;
-};
-
-/**
- * A split credit's artists, spelled as the record's credit spells them when
- * they're the same names (older splits were saved in lower case)
- */
-const creditedArtists = (credit: string, components: string[]): string[] => {
-  const spelled = artistsOfCredit(credit);
-  return components.map(
-    name =>
-      spelled.find(part => part.toLowerCase() === name.toLowerCase()) ?? name
-  );
-};
-
-/** "A and B", "A, B and C" */
-const listOfArtists = (names: string[]): string =>
-  names.length <= 1
-    ? names.join('')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 interface TrackScrobbleStats {
   count: number;
@@ -202,7 +171,9 @@ const ReleaseDetailsPage: React.FC = () => {
     isOriginal: boolean;
   } | null>(null);
   // The artists a credit of several artists counts for, when it's split
-  const [splitCredit, setSplitCredit] = useState<string[] | null>(null);
+  // Split here before the new splits load (a split made elsewhere loads)
+  const [justSplit, setJustSplit] = useState<string[] | null>(null);
+  const splitCredit = useSplitCredit(release?.artist) ?? justSplit;
   const [showDisambiguationWarning, setShowDisambiguationWarning] =
     useState(false);
   const [disambiguationArtists, setDisambiguationArtists] = useState<string[]>(
@@ -269,7 +240,7 @@ const ReleaseDetailsPage: React.FC = () => {
   useEffect(() => {
     if (release?.artist) {
       loadArtistMapping(release.artist);
-      loadCredit(release.artist);
+      setJustSplit(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [release?.artist]);
@@ -493,31 +464,13 @@ const ReleaseDetailsPage: React.FC = () => {
     }
   };
 
-  /** The artists a credit of several artists counts for, when it's split */
-  const loadCredit = async (artistName: string) => {
-    setSplitCredit(null);
-    try {
-      const { mappings } = await api.getCompoundArtistMappings();
-      const credit = artistName.toLowerCase();
-      const found = mappings.find(
-        m =>
-          m.compoundName.toLowerCase() === credit ||
-          stripCreditSuffixes(m.compoundName).toLowerCase() ===
-            stripCreditSuffixes(artistName).toLowerCase()
-      );
-      setSplitCredit(found ? found.components : null);
-    } catch (error) {
-      logger.warn('Failed to load compound artist mappings', error);
-    }
-  };
-
   /** Count this record for each artist of its credit */
   const handleCountForEachArtist = async () => {
     if (!release) return;
     const artists = artistsOfCredit(release.artist);
     try {
       await api.addCompoundArtistMapping(release.artist, artists);
-      setSplitCredit(artists);
+      setJustSplit(artists);
     } catch (error) {
       logger.warn('Failed to split the credit', error);
     }
@@ -1081,7 +1034,7 @@ const ReleaseDetailsPage: React.FC = () => {
               by{' '}
               {splitCredit ? (
                 // Each artist's own page; the credit's page is the first one's
-                creditedArtists(release.artist, splitCredit).map((name, i) => (
+                splitCredit.map((name, i) => (
                   <React.Fragment key={name}>
                     {i > 0 && ', '}
                     <ArtistLink artist={name} />
@@ -1101,10 +1054,7 @@ const ReleaseDetailsPage: React.FC = () => {
                   {' '}
                   &middot;{' '}
                   <a href='#settings?tab=mappings'>
-                    counts for{' '}
-                    {listOfArtists(
-                      creditedArtists(release.artist, splitCredit)
-                    )}
+                    counts for {listOfArtists(splitCredit)}
                   </a>
                 </span>
               ) : (

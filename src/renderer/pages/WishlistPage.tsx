@@ -21,7 +21,7 @@ import {
   VinylStatus,
 } from '../../shared/types';
 import AlbumLink from '../components/AlbumLink';
-import ArtistLink from '../components/ArtistLink';
+import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import PocketListExportDialog from '../components/PocketListExportDialog';
 import { Modal } from '../components/ui';
 import { Button } from '../components/ui/Button';
@@ -1252,7 +1252,7 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
                       <AlbumLink artist={item.artist} album={item.album} />
                     </h4>
                     <p className='wishlist-card-artist'>
-                      <ArtistLink artist={item.artist} />
+                      <ArtistCreditLinks credit={item.artist} />
                     </p>
                     <div className='wishlist-card-meta'>
                       <span className='wishlist-card-date'>

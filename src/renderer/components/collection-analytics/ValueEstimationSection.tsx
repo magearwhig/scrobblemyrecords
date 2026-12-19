@@ -15,7 +15,7 @@ import {
 import { collectionAnalyticsApi } from '../../services/statsApi';
 import { createLogger } from '../../utils/logger';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button } from '../ui/Button';
 import { ProgressBar } from '../ui/ProgressBar';
 
@@ -304,7 +304,7 @@ const ValueEstimationSection: React.FC<ValueEstimationSectionProps> = ({
                   <AlbumLink artist={item.artist} album={item.title} />
                 </div>
                 <div className='analytics-valuable-artist'>
-                  <ArtistLink artist={item.artist} />
+                  <ArtistCreditLinks credit={item.artist} />
                 </div>
                 <div className='analytics-valuable-meta'>
                   {item.format.join(', ')}

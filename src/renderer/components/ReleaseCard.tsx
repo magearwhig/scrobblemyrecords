@@ -3,7 +3,7 @@ import React from 'react';
 
 import { TrackedRelease } from '../../shared/types';
 
-import ArtistLink from './ArtistLink';
+import ArtistCreditLinks from './ArtistCreditLinks';
 import { Button, IconButton } from './ui/Button';
 
 interface ReleaseCardProps {
@@ -55,7 +55,7 @@ const ReleaseCard: React.FC<ReleaseCardProps> = ({
           {release.title}
         </h3>
         <p className='release-artist' title={release.artistName}>
-          <ArtistLink artist={release.artistName} />
+          <ArtistCreditLinks credit={release.artistName} />
         </p>
         <p className='release-date'>
           {showOriginalDate ? (

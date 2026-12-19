@@ -4,7 +4,7 @@ import './discovery.css';
 
 import { MissingAlbum } from '../../../shared/types';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button } from '../ui/Button';
 
 type AlbumSortOption = 'plays' | 'artist' | 'album' | 'recent';
@@ -137,7 +137,7 @@ const MissingAlbumsTab: React.FC<MissingAlbumsTabProps> = ({
                   )}
                 </div>
                 <div className='missing-item-artist'>
-                  <ArtistLink artist={album.artist} />
+                  <ArtistCreditLinks credit={album.artist} />
                 </div>
               </div>
               <div className='missing-item-stats'>

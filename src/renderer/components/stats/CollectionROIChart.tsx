@@ -5,7 +5,7 @@ import { RoiScoreItem } from '../../../shared/types';
 import { statsApi } from '../../services/statsApi';
 import { createLogger } from '../../utils/logger';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { EmptyState } from '../ui/EmptyState';
 import { Skeleton } from '../ui/Skeleton';
 import './CollectionROIChart.css';
@@ -92,7 +92,7 @@ const RoiRow: React.FC<RoiRowProps> = React.memo(
           <AlbumLink artist={item.artist} album={item.album} />
         </span>
         <span className='roi-chart-artist'>
-          <ArtistLink artist={item.artist} />
+          <ArtistCreditLinks credit={item.artist} />
         </span>
       </div>
       <div className='roi-chart-stats'>

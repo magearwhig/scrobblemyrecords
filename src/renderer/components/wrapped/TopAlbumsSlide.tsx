@@ -3,7 +3,7 @@ import React from 'react';
 
 import { WrappedTopItem } from '../../../shared/types';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 
 import WrappedSlide from './WrappedSlide';
 
@@ -36,7 +36,7 @@ const TopAlbumsSlide: React.FC<TopAlbumsSlideProps> = ({ albums }) => {
             )}
             <div className='wrapped-rank-info'>
               <span className='wrapped-rank-name'>
-                <ArtistLink artist={album.artist} />
+                <ArtistCreditLinks credit={album.artist} />
               </span>
               <span className='wrapped-rank-detail'>
                 {album.album ? (

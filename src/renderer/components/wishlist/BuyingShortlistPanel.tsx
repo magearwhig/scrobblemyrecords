@@ -5,7 +5,7 @@ import './BuyingShortlistPanel.css';
 import { BuyingShortlist } from '../../../shared/types';
 import { getApiService } from '../../services/api';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button } from '../ui/Button';
 
 const BUDGET_KEY = 'wishlistShortlistBudget';
@@ -184,7 +184,7 @@ const BuyingShortlistPanel: React.FC<BuyingShortlistPanelProps> = ({
                     {pick.title}
                   </a>
                   <span className='buying-shortlist-artist'>
-                    <ArtistLink artist={pick.artist} />
+                    <ArtistCreditLinks credit={pick.artist} />
                   </span>
                   <a
                     className='buying-shortlist-price'
@@ -244,7 +244,7 @@ const BuyingShortlistPanel: React.FC<BuyingShortlistPanelProps> = ({
           <ul>
             {shortlist.skipped.slice(0, SKIPPED_SHOWN).map(skip => (
               <li key={skip.key}>
-                #{skip.rank} <ArtistLink artist={skip.artist} /> –{' '}
+                #{skip.rank} <ArtistCreditLinks credit={skip.artist} /> –{' '}
                 <AlbumLink artist={skip.artist} album={skip.title} />:{' '}
                 {skip.text}
               </li>

@@ -5,7 +5,7 @@ import { CrateEvaluation, CrateSuggestion } from '../../../shared/types';
 import { describeCrateRule } from '../../../shared/utils/crateReasons';
 import type ApiService from '../../services/api';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button, Modal } from '../ui';
 
 import CrateCover from './CrateCover';
@@ -145,7 +145,7 @@ const CrateSuggestionPreview: React.FC<CrateSuggestionPreviewProps> = ({
                         <AlbumLink artist={album.artist} album={album.album} />
                       </span>
                       <span className='crate-suggestion-preview-artist'>
-                        <ArtistLink artist={album.artist} />
+                        <ArtistCreditLinks credit={album.artist} />
                       </span>
                     </span>
                   </li>

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 
 import { OnThisDayResult } from '../../../shared/types';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { EmptyState } from '../ui/EmptyState';
 import { Skeleton } from '../ui/Skeleton';
 import './OnThisDay.css';
@@ -134,7 +134,7 @@ export const OnThisDay: React.FC<OnThisDayProps> = ({ data, loading }) => {
                         <AlbumLink artist={album.artist} album={album.album} />
                       </span>
                       <span className='on-this-day-album-artist'>
-                        <ArtistLink artist={album.artist} />
+                        <ArtistCreditLinks credit={album.artist} />
                       </span>
                     </div>
                     <span className='on-this-day-album-plays'>

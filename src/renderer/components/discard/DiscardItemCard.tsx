@@ -6,7 +6,7 @@ import {
   DiscardStatus,
 } from '../../../shared/types';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button } from '../ui/Button';
 
 const REASON_LABELS: Record<DiscardReason, string> = {
@@ -103,7 +103,7 @@ const DiscardItemCard: React.FC<DiscardItemCardProps> = ({
           <AlbumLink artist={item.artist} album={item.title} />
         </div>
         <div className='item-artist'>
-          <ArtistLink artist={item.artist} />
+          <ArtistCreditLinks credit={item.artist} />
         </div>
         {item.format && (
           <div className='item-format'>{item.format.join(', ')}</div>

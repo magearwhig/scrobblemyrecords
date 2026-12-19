@@ -5,7 +5,7 @@ import { SuggestionResult, SuggestionFactors } from '../../shared/types';
 import { openRecord } from '../utils/detailLinks';
 
 import AlbumLink from './AlbumLink';
-import ArtistLink from './ArtistLink';
+import ArtistCreditLinks from './ArtistCreditLinks';
 import { Button } from './ui/Button';
 
 interface SuggestionCardProps {
@@ -101,7 +101,7 @@ const SuggestionCard: React.FC<SuggestionCardProps> = ({
         </div>
 
         <div className='suggestion-card-artist' title={release.artist}>
-          <ArtistLink artist={release.artist} />
+          <ArtistCreditLinks credit={release.artist} />
         </div>
 
         <div className='suggestion-card-meta'>

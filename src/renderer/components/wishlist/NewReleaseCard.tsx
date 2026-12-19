@@ -2,7 +2,7 @@ import { Disc3 } from 'lucide-react';
 import React from 'react';
 
 import { WishlistNewRelease } from '../../../shared/types';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button } from '../ui/Button';
 
 interface Props {
@@ -82,7 +82,7 @@ export const NewReleaseCard: React.FC<Props> = ({ release, onDismiss }) => {
       <div className='new-release-card-info'>
         <div className='new-release-title'>
           <span className='new-release-artist'>
-            <ArtistLink artist={release.artist} />
+            <ArtistCreditLinks credit={release.artist} />
           </span>
           <span className='new-release-separator'> - </span>
           <span className='new-release-album'>{release.title}</span>

@@ -16,6 +16,7 @@ import {
 } from '../utils/spotifyUtils';
 
 import AlbumLink from './AlbumLink';
+import ArtistCreditLinks from './ArtistCreditLinks';
 import ArtistLink from './ArtistLink';
 import { RankedListHeader, RankedRow } from './RankedRow';
 import TrackLink from './TrackLink';
@@ -702,8 +703,8 @@ const LastFmHistoryTab: React.FC = () => {
                       collectionItem && ownedBadge(collectionItem, albumName)
                     }
                     subtitle={
-                      <ArtistLink
-                        artist={album.artist}
+                      <ArtistCreditLinks
+                        credit={album.artist}
                         label={displayArtist(
                           album.artist,
                           album.artistName,
@@ -753,8 +754,8 @@ const LastFmHistoryTab: React.FC = () => {
                     }
                     subtitle={
                       <>
-                        <ArtistLink
-                          artist={track.artist}
+                        <ArtistCreditLinks
+                          credit={track.artist}
                           label={displayArtist(
                             track.artist,
                             track.artistName,

@@ -22,7 +22,7 @@ import { ROUTES, navigate } from '../../routes';
 import { getApiService } from '../../services/api';
 import { createLogger } from '../../utils/logger';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import CrateCover from '../crates/CrateCover';
 import { apiErrorInfo } from '../crates/crateRuleModel';
 import { openCrateRelease } from '../crates/openCrateRelease';
@@ -349,8 +349,8 @@ const CratesContainer: React.FC = () => {
             album={album.album}
             className='wtp-crates-picked-album'
           />
-          <ArtistLink
-            artist={album.artist}
+          <ArtistCreditLinks
+            credit={album.artist}
             className='wtp-crates-picked-artist'
           />
           {reasons.length > 0 && (

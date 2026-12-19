@@ -15,6 +15,7 @@ import {
   playArtistOnSpotify,
 } from '../../utils/spotifyUtils';
 import AlbumLink from '../AlbumLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import ArtistLink from '../ArtistLink';
 import LabelLink from '../LabelLink';
 import { RankedRow } from '../RankedRow';
@@ -138,9 +139,10 @@ export const TopList: React.FC<TopListProps> = ({
                     />
                   );
                 }
+                // Albums and tracks: each artist of a split credit
                 const artistLink = (
-                  <ArtistLink
-                    artist={item.artist}
+                  <ArtistCreditLinks
+                    credit={item.artist}
                     label={toDisplayName(item.artist)}
                   />
                 );
@@ -203,7 +205,13 @@ export const TopList: React.FC<TopListProps> = ({
                       (item as ArtistPlayCount).imageUrl || ownedCoverUrl
                     }
                     imageAlt={item.artist}
-                    title={artistLink}
+                    title={
+                      // One artist already
+                      <ArtistLink
+                        artist={item.artist}
+                        label={toDisplayName(item.artist)}
+                      />
+                    }
                     badge={
                       !!ownedCount &&
                       ownedCount > 0 && (

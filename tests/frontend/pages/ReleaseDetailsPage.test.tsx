@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import { AppProvider } from '../../../src/renderer/context/AppContext';
 import { AuthProvider } from '../../../src/renderer/context/AuthContext';
 import ReleaseDetailsPage from '../../../src/renderer/pages/ReleaseDetailsPage';
+import { forgetSplitCredits } from '../../../src/renderer/utils/artistCredits';
 
 // Mock the API service
 const mockApiService = {
@@ -1745,6 +1746,7 @@ describe('ReleaseDetailsPage records by several artists', () => {
       configurable: true,
     });
     mockApiService.getAlbumHistory.mockResolvedValue({ found: false });
+    forgetSplitCredits();
     api.getCompoundArtistMappings = jest.fn().mockResolvedValue({
       mappings: [
         {

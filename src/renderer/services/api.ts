@@ -123,6 +123,7 @@ import {
   WishlistPrioritySnapshot,
   BuyingShortlist,
 } from '../../shared/types';
+import { compoundMappingsChanged } from '../utils/compoundMappingEvents';
 import {
   filenameFromContentDisposition,
   readBlobText,
@@ -721,6 +722,7 @@ class ApiService {
       compoundName,
       components,
     });
+    compoundMappingsChanged();
     return response.data.data;
   }
 
@@ -730,6 +732,7 @@ class ApiService {
     const response = await this.api.delete(
       `/compound-artist-mappings/${encodeURIComponent(compoundName)}`
     );
+    compoundMappingsChanged();
     return response.data.data;
   }
 
@@ -742,6 +745,7 @@ class ApiService {
   /** Never split this credit, and stop suggesting it */
   async dismissCompoundArtist(compoundName: string): Promise<void> {
     await this.api.post('/compound-artist-mappings/dismiss', { compoundName });
+    compoundMappingsChanged();
   }
 
   // ============================================

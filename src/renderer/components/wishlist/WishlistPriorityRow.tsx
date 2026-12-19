@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import { WishlistPriorityRecord } from '../../../shared/types';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button } from '../ui/Button';
 
 interface WishlistPriorityRowProps {
@@ -148,7 +148,7 @@ const WishlistPriorityRow: React.FC<WishlistPriorityRowProps> = ({
           className='wishlist-priority-title'
         />
         <span className='wishlist-priority-artist'>
-          <ArtistLink artist={record.artist} />
+          <ArtistCreditLinks credit={record.artist} />
         </span>
       </div>
       <div className='wishlist-priority-tags'>

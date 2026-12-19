@@ -11,6 +11,7 @@ import './AlbumDetailPage.page.css';
 
 import { AlbumDetailRecord, AlbumDetailResponse } from '../../shared/types';
 import AlbumLabelLine from '../components/AlbumLabelLine';
+import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import ArtistLink from '../components/ArtistLink';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
 import OwnedAlbumLabelLine from '../components/OwnedAlbumLabelLine';
@@ -435,7 +436,7 @@ const AlbumDetailPage: React.FC = () => {
             {data.album}
           </h1>
           <p className='detail-page-meta album-detail-artist-line'>
-            by <ArtistLink artist={displayArtist} />
+            by <ArtistCreditLinks credit={displayArtist} />
           </p>
           {/* Keyed by the names the album was opened with: the server maps
               them to the album key the label pages use */}
