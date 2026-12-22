@@ -19,6 +19,29 @@ const fold = (name: string): string =>
 
 const linkLabel = (m: AlbumMapping) => `${m.historyArtist} – ${m.historyAlbum}`;
 
+/**
+ * How a link counts its plays: the same artist under another spelling,
+ * different artists (the plays keep theirs), or plays scrobbled under the
+ * wrong artist (they count for the record's, on this album only)
+ */
+type LinkKind = 'same' | 'different' | 'record';
+
+const kindOf = (m: AlbumMapping): LinkKind =>
+  m.sameArtist !== false
+    ? 'same'
+    : m.creditRecordArtist
+      ? 'record'
+      : 'different';
+
+const withKind = (m: AlbumMapping, kind: LinkKind): AlbumMapping => {
+  const next: AlbumMapping = { ...m };
+  delete next.sameArtist;
+  delete next.creditRecordArtist;
+  if (kind !== 'same') next.sameArtist = false;
+  if (kind === 'record') next.creditRecordArtist = true;
+  return next;
+};
+
 /** A compilation's credit: its tracks are by other artists */
 const isVarious = (artist: string) =>
   ['various', 'various artists'].includes(artist.trim().toLowerCase());
@@ -30,8 +53,10 @@ interface LinkedPlaysCardProps {
 /**
  * Settings → Mappings: plays linked to a record whose artist is named
  * differently. Each link counts the plays toward the record; you say
- * whether the two names are the same artist (another spelling) or not
- * (e.g. another orchestra's recording of a piece). Also lists the scrobble
+ * whether the two names are the same artist (another spelling), different
+ * artists (e.g. another orchestra's recording of a piece), or the plays were
+ * scrobbled under the wrong artist and count for the record's (e.g. Run The
+ * Jewels' RTJ4 scrobbled as El-P's). Also lists the scrobble
  * names the app used to make when plays were linked, so you can undo them.
  */
 const LinkedPlaysCard: React.FC<LinkedPlaysCardProps> = ({ api }) => {
@@ -90,24 +115,24 @@ const LinkedPlaysCard: React.FC<LinkedPlaysCardProps> = ({ api }) => {
     load();
   }, [load]);
 
-  const setSameArtist = async (m: AlbumMapping, sameArtist: boolean) => {
-    const previous = m.sameArtist;
-    const update = (value: boolean | undefined) =>
+  const setKind = async (m: AlbumMapping, kind: LinkKind) => {
+    const previous = kindOf(m);
+    const update = (value: LinkKind) =>
       setLinks(prev =>
         prev.map(l =>
-          l === m ||
-          (l.historyArtist === m.historyArtist &&
-            l.historyAlbum === m.historyAlbum)
-            ? { ...l, sameArtist: value }
+          l.historyArtist === m.historyArtist &&
+          l.historyAlbum === m.historyAlbum
+            ? withKind(l, value)
             : l
         )
       );
-    update(sameArtist ? undefined : false);
+    update(kind);
     try {
       await api.setAlbumMappingSameArtist(
         m.historyArtist,
         m.historyAlbum,
-        sameArtist
+        kind === 'same',
+        kind === 'record'
       );
       setError('');
     } catch (err) {
@@ -148,9 +173,12 @@ const LinkedPlaysCard: React.FC<LinkedPlaysCardProps> = ({ api }) => {
       <div className='settings-section-content'>
         <div className='settings-info-box compound-help' role='note'>
           <p>
-            Linked plays always count toward the record. Ticked, the two names
-            are one artist (another spelling). Unticked, they stay different
-            artists, as for another orchestra&apos;s recording of a piece.
+            Linked plays always count toward the record. Same artist: the two
+            names are one artist everywhere (another spelling). Different
+            artists: the plays stay with their artist, as for another
+            orchestra&apos;s recording of a piece. Wrong artist name: on this
+            album the plays count for the record&apos;s artist, and the two
+            artists stay separate everywhere else.
           </p>
         </div>
         {error && (
@@ -187,14 +215,23 @@ const LinkedPlaysCard: React.FC<LinkedPlaysCardProps> = ({ api }) => {
                   <span className='compound-item-meta'>
                     Counts as {m.collectionArtist} – {m.collectionAlbum}
                   </span>
-                  <label className='compound-check'>
-                    <input
-                      type='checkbox'
-                      checked={m.sameArtist !== false}
-                      onChange={e => setSameArtist(m, e.target.checked)}
-                    />
-                    Same artist as {m.collectionArtist}
-                  </label>
+                  <select
+                    className='form-select linked-plays-kind'
+                    aria-label='How these plays count'
+                    value={kindOf(m)}
+                    onChange={e => setKind(m, e.target.value as LinkKind)}
+                  >
+                    <option value='same'>
+                      Same artist as {m.collectionArtist}
+                    </option>
+                    <option value='different'>
+                      Different artists: plays stay with {m.historyArtist}
+                    </option>
+                    <option value='record'>
+                      Wrong artist name: count for {m.collectionArtist} on this
+                      album
+                    </option>
+                  </select>
                 </div>
               </li>
             ))}

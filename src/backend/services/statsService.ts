@@ -112,7 +112,7 @@ const AVG_TRACK_DURATION_SECONDS = 210;
  * Bump when a change alters what warm-cached stats contain (e.g. how albums
  * are grouped), so caches built by older code are recomputed.
  */
-const WARM_CACHE_VERSION = 11;
+const WARM_CACHE_VERSION = 12;
 
 // Album shown for unresolved plays; re-exported for existing importers
 export { UNKNOWN_ALBUM_LABEL };
@@ -276,7 +276,10 @@ export class StatsService {
       /** Quick filter on a history album before resolving its plays */
       mayCount: (artist: string, album: string | null) =>
         mayCredit(artist, album) ||
-        (isSplit && identity.play(artist, null, '').artistKey === key),
+        (isSplit &&
+          (album === null
+            ? identity.play(artist, null, '').artistKey
+            : identity.album(artist, album).artistKey) === key),
       /** Whether a resolved play counts */
       counts: (p: Pick<PlayIdentity, 'artistKey' | 'artistKeys'>) =>
         p.artistKeys.includes(key) || (isSplit && p.artistKey === key),
@@ -770,7 +773,11 @@ export class StatsService {
           albumNameKey(m.historyArtist, m.historyAlbum),
           m.collectionId,
           albumNameKey(m.collectionArtist, m.collectionAlbum),
-          m.sameArtist === false ? 'different-artists' : '',
+          m.sameArtist !== false
+            ? ''
+            : m.creditRecordArtist
+              ? 'record-artist'
+              : 'different-artists',
         ].join('\t')
       )
       .sort();
@@ -4487,10 +4494,16 @@ export class StatsService {
       }
     }
 
-    // Display name resolution (uses union-find aliases when resolver is wired)
+    // Display name resolution (uses union-find aliases when resolver is
+    // wired). Plays linked as scrobbled under the wrong artist are the
+    // record's artist's album.
+    const shownArtist =
+      albumMapping?.sameArtist === false && albumMapping.creditRecordArtist
+        ? resolvedArtist
+        : artistName;
     const displayArtist = this.artistNameResolver
-      ? this.artistNameResolver.getDisplayName(artistName)
-      : this.capitalizeArtist(artistName);
+      ? this.artistNameResolver.getDisplayName(shownArtist)
+      : this.capitalizeArtist(shownArtist);
 
     // Track names counted as another track on this album (track mappings),
     // saved under the album as opened here or a history album merged into it

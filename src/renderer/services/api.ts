@@ -1409,16 +1409,22 @@ class ApiService {
     await this.api.post('/suggestions/mappings/albums', mapping);
   }
 
-  /** Say whether a link's plays and record are by the same artist */
+  /**
+   * Say whether a link's plays and record are by the same artist, and when
+   * not, whether the plays count for the record's artist on that album
+   * (scrobbled under the wrong artist)
+   */
   async setAlbumMappingSameArtist(
     historyArtist: string,
     historyAlbum: string,
-    sameArtist: boolean
+    sameArtist: boolean,
+    creditRecordArtist = false
   ): Promise<void> {
     await this.api.put('/suggestions/mappings/albums/same-artist', {
       historyArtist,
       historyAlbum,
       sameArtist,
+      creditRecordArtist,
     });
   }
 

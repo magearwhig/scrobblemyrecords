@@ -1585,29 +1585,36 @@ export default function createSuggestionsRouter(
 
   /**
    * PUT /api/v1/suggestions/mappings/albums/same-artist
-   * Say whether a link's plays and record are by the same artist.
-   * Body: { historyArtist, historyAlbum, sameArtist: boolean }
+   * Say whether a link's plays and record are by the same artist, and when
+   * not, whether the plays count for the record's artist on that album
+   * (they were scrobbled under the wrong artist).
+   * Body: { historyArtist, historyAlbum, sameArtist: boolean,
+   *         creditRecordArtist?: boolean }
    */
   router.put(
     '/mappings/albums/same-artist',
     async (req: Request, res: Response) => {
       try {
-        const { historyArtist, historyAlbum, sameArtist } = req.body ?? {};
+        const { historyArtist, historyAlbum, sameArtist, creditRecordArtist } =
+          req.body ?? {};
         if (
           typeof historyArtist !== 'string' ||
           typeof historyAlbum !== 'string' ||
-          typeof sameArtist !== 'boolean'
+          typeof sameArtist !== 'boolean' ||
+          (creditRecordArtist !== undefined &&
+            typeof creditRecordArtist !== 'boolean')
         ) {
           return res.status(400).json({
             success: false,
             error:
-              'historyArtist and historyAlbum must be strings and sameArtist a boolean',
+              'historyArtist and historyAlbum must be strings, and sameArtist and creditRecordArtist booleans',
           });
         }
         const found = await mappingService.setAlbumMappingSameArtist(
           historyArtist,
           historyAlbum,
-          sameArtist
+          sameArtist,
+          creditRecordArtist === true
         );
         if (!found) {
           return res

@@ -11,6 +11,17 @@ import { createLogger } from '../utils/logger';
 const ALBUM_MAPPINGS_FILE = 'mappings/album-mappings.json';
 const ARTIST_MAPPINGS_FILE = 'mappings/history-artist-mappings.json';
 
+/** A link's "different artists" answer, for another link to the same record */
+const differentArtistsAnswer = (
+  m: AlbumMapping
+): Pick<AlbumMapping, 'sameArtist' | 'creditRecordArtist'> =>
+  m.sameArtist !== false
+    ? {}
+    : {
+        sameArtist: false,
+        ...(m.creditRecordArtist && { creditRecordArtist: true }),
+      };
+
 /**
  * Service for managing manual mappings between Last.fm and Discogs naming.
  *
@@ -180,18 +191,19 @@ export class MappingService {
       // or another version of the album (merging album versions on the
       // artist page links every version directly). An explicit answer wins.
       const historyArtist = mapping.historyArtist.toLowerCase();
-      const keepsAnswer =
-        mapping.sameArtist === undefined &&
-        isCollectionLinked(mapping) &&
-        Array.from(this.albumMappings.values()).some(
-          m =>
-            m.sameArtist === false &&
-            m.collectionId === mapping.collectionId &&
-            m.historyArtist.toLowerCase() === historyArtist
-        );
+      const own = this.albumMappings.get(sourceKey);
+      const answered =
+        mapping.sameArtist === undefined && isCollectionLinked(mapping)
+          ? [own, ...this.albumMappings.values()].find(
+              m =>
+                m?.sameArtist === false &&
+                m.collectionId === mapping.collectionId &&
+                m.historyArtist.toLowerCase() === historyArtist
+            )
+          : undefined;
       this.albumMappings.set(sourceKey, {
         ...mapping,
-        ...(keepsAnswer && { sameArtist: false }),
+        ...(answered && differentArtistsAnswer(answered)),
         createdAt: now,
       });
       stored++;
@@ -246,7 +258,7 @@ export class MappingService {
           collectionAlbum: resolved.collectionAlbum,
           collectionId: resolved.collectionId,
           // A version merged into a link between different artists is too
-          ...(resolved.sameArtist === false && { sameArtist: false }),
+          ...differentArtistsAnswer(resolved),
         });
       }
     }
@@ -329,20 +341,28 @@ export class MappingService {
 
   /**
    * Say whether a link's plays and record are by the same artist (see
-   * AlbumMapping.sameArtist). Returns false when there is no such link.
+   * AlbumMapping.sameArtist), and when they aren't, whether the plays were
+   * scrobbled under the wrong artist and count for the record's
+   * (AlbumMapping.creditRecordArtist). Returns false when there is no such
+   * link.
    */
   async setAlbumMappingSameArtist(
     historyArtist: string,
     historyAlbum: string,
-    sameArtist: boolean
+    sameArtist: boolean,
+    creditRecordArtist = false
   ): Promise<boolean> {
     await this.loadMappings();
     const key = this.albumKey(historyArtist, historyAlbum);
     const mapping = this.albumMappings.get(key);
     if (!mapping) return false;
     const next: AlbumMapping = { ...mapping };
-    if (sameArtist) delete next.sameArtist;
-    else next.sameArtist = false;
+    delete next.sameArtist;
+    delete next.creditRecordArtist;
+    if (!sameArtist) {
+      next.sameArtist = false;
+      if (creditRecordArtist) next.creditRecordArtist = true;
+    }
     this.albumMappings.set(key, next);
     await this.saveMappings();
     return true;

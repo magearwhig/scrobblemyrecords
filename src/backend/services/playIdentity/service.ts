@@ -174,7 +174,11 @@ export class PlayIdentityService {
           albumNameKey(m.historyArtist, m.historyAlbum),
           m.collectionId,
           albumNameKey(m.collectionArtist, m.collectionAlbum),
-          m.sameArtist === false ? 'different-artists' : '',
+          m.sameArtist !== false
+            ? ''
+            : m.creditRecordArtist
+              ? 'record-artist'
+              : 'different-artists',
         ].join('\t')
       )
       .sort()

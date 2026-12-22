@@ -196,9 +196,9 @@ export class RankingsService {
         historyAlbum === null ? null : identity.album(artist, historyAlbum);
       return {
         timestamp,
-        artist,
+        artist: target?.artist ?? artist,
         album: target?.album ?? UNKNOWN_ALBUM_LABEL,
-        albumArtist: artist,
+        albumArtist: target?.artist ?? artist,
         albumKey: target?.albumKey ?? null,
         artistKeys: target?.artistKeys ?? identity.artistKeysOf(artist),
       };

@@ -694,6 +694,12 @@ export interface AlbumMapping {
    * Missing (or true): the same artist under another spelling.
    */
   sameArtist?: boolean;
+  /**
+   * With sameArtist false: the plays were scrobbled under the wrong artist
+   * (e.g. Run The Jewels' RTJ4 as El-P's), so on this album they count for
+   * the record's artist. The two artists stay separate everywhere else.
+   */
+  creditRecordArtist?: boolean;
   // Metadata
   createdAt: number;
 }

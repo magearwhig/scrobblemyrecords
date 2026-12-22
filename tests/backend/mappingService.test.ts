@@ -561,6 +561,104 @@ describe('MappingService', () => {
 
       expect((await service.getAllAlbumMappings())[0].sameArtist).toBe(false);
     });
+    describe("plays scrobbled under the wrong artist (credited to the record's)", () => {
+      const rtj4 = createAlbumMapping({
+        historyArtist: 'el-p',
+        historyAlbum: 'rtj4',
+        collectionId: 15872784,
+        collectionArtist: 'Run The Jewels',
+        collectionAlbum: 'Run The Jewels 4',
+      });
+
+      it('marks the link and keeps the artists apart', async () => {
+        await service.addAlbumMapping(rtj4);
+
+        await service.setAlbumMappingSameArtist('El-P', 'RTJ4', false, true);
+
+        const [stored] = await service.getAllAlbumMappings();
+        expect([stored.sameArtist, stored.creditRecordArtist]).toEqual([
+          false,
+          true,
+        ]);
+        const reloaded = new MappingService(fileStorage);
+        expect(
+          (await reloaded.getAllAlbumMappings())[0].creditRecordArtist
+        ).toBe(true);
+      });
+
+      it('going back to different artists or the same artist clears it', async () => {
+        await service.addAlbumMapping({
+          ...rtj4,
+          sameArtist: false,
+          creditRecordArtist: true,
+        });
+
+        await service.setAlbumMappingSameArtist('el-p', 'rtj4', false);
+        let [stored] = await service.getAllAlbumMappings();
+        expect([stored.sameArtist, stored.creditRecordArtist]).toEqual([
+          false,
+          undefined,
+        ]);
+
+        await service.setAlbumMappingSameArtist('el-p', 'rtj4', false, true);
+        await service.setAlbumMappingSameArtist('el-p', 'rtj4', true);
+        [stored] = await service.getAllAlbumMappings();
+        expect([stored.sameArtist, stored.creditRecordArtist]).toEqual([
+          undefined,
+          undefined,
+        ]);
+      });
+
+      it("linking it again keeps its own answer, not another version's", async () => {
+        await service.addAlbumMapping({
+          ...rtj4,
+          historyAlbum: 'rtj4 (deluxe)',
+          sameArtist: false,
+        });
+        await service.addAlbumMapping({
+          ...rtj4,
+          sameArtist: false,
+          creditRecordArtist: true,
+        });
+
+        await service.addAlbumMappings([{ ...rtj4 }]);
+
+        const m = (await service.getAllAlbumMappings()).find(
+          x => x.historyAlbum === 'rtj4'
+        );
+        expect(m?.creditRecordArtist).toBe(true);
+      });
+
+      it('another version linked or merged into the link takes the answer', async () => {
+        await service.addAlbumMapping({
+          ...rtj4,
+          sameArtist: false,
+          creditRecordArtist: true,
+        });
+
+        await service.addAlbumMappings([
+          { ...rtj4, historyAlbum: 'rtj4 (deluxe)' },
+          {
+            historyArtist: 'el-p',
+            historyAlbum: 'rtj4 [explicit]',
+            collectionId: 0,
+            collectionArtist: 'el-p',
+            collectionAlbum: 'rtj4',
+          },
+        ]);
+
+        for (const album of ['rtj4 (deluxe)', 'rtj4 [explicit]']) {
+          const m = (await service.getAllAlbumMappings()).find(
+            x => x.historyAlbum === album
+          );
+          expect([
+            m?.collectionId,
+            m?.sameArtist,
+            m?.creditRecordArtist,
+          ]).toEqual([15872784, false, true]);
+        }
+      });
+    });
   });
 
   describe('removeAlbumMapping', () => {

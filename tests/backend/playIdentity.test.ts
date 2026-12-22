@@ -1020,3 +1020,112 @@ describe('compound credits (artistKeys)', () => {
     });
   });
 });
+
+describe('a link that credits the plays to the record’s artist', () => {
+  // A streaming service scrobbled Run The Jewels' RTJ4 as El-P's
+  const rtj4 = item(15872784, 'Run The Jewels', 'Run The Jewels 4');
+  const cancer4Cure = item(3657694, 'EL-P', 'Cancer 4 Cure');
+  const misnamed: AlbumMapping = {
+    ...albumMapping(
+      'el-p',
+      'rtj4',
+      'Run The Jewels',
+      'Run The Jewels 4',
+      15872784
+    ),
+    sameArtist: false,
+    creditRecordArtist: true,
+  };
+  const resolve = resolverWith({
+    albumMappings: [
+      misnamed,
+      albumMapping(
+        'run the jewels',
+        'rtj4',
+        'Run The Jewels',
+        'Run The Jewels 4',
+        15872784
+      ),
+    ],
+    collection: [rtj4, cancer4Cure],
+  });
+
+  it("counts those plays for the record's artist, as the record", () => {
+    const p = resolve.play('El-P', 'RTJ4', 'ooh la la');
+    expect(p.artist).toBe('Run The Jewels');
+    expect(p.artistKey).toBe('run the jewels');
+    expect(p.artistKeys).toEqual(['run the jewels']);
+    expect(p.collectionItem).toBe(rtj4);
+    // The same track as the plays scrobbled under Run The Jewels
+    expect(p.trackKey).toBe(
+      resolve.play('Run The Jewels', 'RTJ4', 'ooh la la').trackKey
+    );
+    // What was scrobbled stays known, for fixing it again
+    expect(p.albumSource).toEqual({ artist: 'El-P', album: 'RTJ4' });
+  });
+
+  it("leaves the plays' artist's other albums with them", () => {
+    const p = resolve.play('El-P', 'Cancer 4 Cure', 'tougher colder killer');
+    expect(p.artistKeys).toEqual(['el-p']);
+    expect(resolve.album('El-P', 'RTJ4').artistKeys).toEqual([
+      'run the jewels',
+    ]);
+  });
+
+  it("doesn't make the record one of the plays' artist's records", () => {
+    expect(resolve.ownedByArtist('El-P')).toEqual([cancer4Cure]);
+    expect(resolve.ownedByArtist('Run The Jewels')).toEqual([rtj4]);
+    expect(resolve.mayCredit('el-p')('el-p', 'rtj4')).toBe(false);
+    expect(resolve.mayCredit('run the jewels')('el-p', 'rtj4')).toBe(true);
+  });
+
+  it('only on that link: a different-artists link keeps the plays’ artist', () => {
+    const different = resolverWith({
+      albumMappings: [{ ...misnamed, creditRecordArtist: undefined }],
+      collection: [rtj4, cancer4Cure],
+    });
+    const p = different.play('El-P', 'RTJ4', 'ooh la la');
+    expect(p.artistKeys).toEqual(['el-p']);
+    expect(p.collectionItem).toBe(rtj4);
+  });
+});
+
+it("credits the record's artist even when the collection isn't loaded", () => {
+  const resolve = resolverWith({
+    albumMappings: [
+      {
+        ...albumMapping(
+          'el-p',
+          'rtj4',
+          'Run The Jewels',
+          'Run The Jewels 4',
+          1
+        ),
+        sameArtist: false,
+        creditRecordArtist: true,
+      },
+    ],
+    collection: [],
+  });
+  expect(resolve.play('El-P', 'RTJ4', 'ooh la la').artistKeys).toEqual([
+    'run the jewels',
+  ]);
+});
+
+it("credits the record's artist by its Last.fm name, Discogs number and all", () => {
+  const resolve = resolverWith({
+    albumMappings: [
+      {
+        ...albumMapping('someone', 'x', 'Destroyer (4)', 'Kaputt', 1),
+        sameArtist: false,
+        creditRecordArtist: true,
+      },
+    ],
+    collection: [],
+    lastfmArtistOf: name =>
+      name === 'Destroyer (4)' ? 'Destroyer (band)' : name,
+  });
+  expect(resolve.play('someone', 'x', 'kaputt').artist).toBe(
+    'Destroyer (band)'
+  );
+});

@@ -150,41 +150,85 @@ describe('LinkedPlaysCard', () => {
     expect(rows[0]).toHaveTextContent('The Planets, Opus 32');
   });
 
-  it('shows which links count as the same artist', async () => {
-    const list = await linksList();
-    const same = (name: string) =>
-      within(within(list).getByRole('listitem', { name })).getByRole(
-        'checkbox',
-        { name: /same artist/i }
-      );
+  const choice = (list: HTMLElement, name: string) =>
+    within(within(list).getByRole('listitem', { name })).getByRole('combobox', {
+      name: /how these plays count/i,
+    });
 
-    expect(same('john williams/boston pops – the planets')).toBeChecked();
-    expect(same('aesop rock – garbology')).not.toBeChecked();
+  it('shows how each link counts its plays', async () => {
+    mockApi.getDiscoveryAlbumMappings.mockResolvedValue([
+      link({
+        historyArtist: 'john williams/boston pops',
+        historyAlbum: 'the planets',
+        collectionArtist: HOLST,
+      }),
+      link({
+        historyArtist: 'aesop rock',
+        historyAlbum: 'garbology',
+        collectionArtist: 'Aesop Rock, Blockhead',
+        sameArtist: false,
+      }),
+      link({
+        historyArtist: 'el-p',
+        historyAlbum: 'rtj4',
+        collectionArtist: 'Run The Jewels',
+        sameArtist: false,
+        creditRecordArtist: true,
+      }),
+    ]);
+    const list = await linksList();
+
+    expect(choice(list, 'john williams/boston pops – the planets')).toHaveValue(
+      'same'
+    );
+    expect(choice(list, 'aesop rock – garbology')).toHaveValue('different');
+    expect(choice(list, 'el-p – rtj4')).toHaveValue('record');
+    expect(
+      within(choice(list, 'el-p – rtj4')).getByRole('option', {
+        name: /wrong artist.*run the jewels/i,
+      })
+    ).toBeInTheDocument();
   });
 
   it('marks a link as between different artists', async () => {
     const list = await linksList();
+    const name = 'john williams/boston pops – the planets';
 
-    await userEvent.click(
-      within(
-        within(list).getByRole('listitem', {
-          name: 'john williams/boston pops – the planets',
-        })
-      ).getByRole('checkbox', { name: /same artist/i })
-    );
+    await userEvent.selectOptions(choice(list, name), 'different');
 
     expect(mockApi.setAlbumMappingSameArtist).toHaveBeenCalledWith(
       'john williams/boston pops',
       'the planets',
+      false,
       false
     );
-    expect(
-      within(
-        within(list).getByRole('listitem', {
-          name: 'john williams/boston pops – the planets',
-        })
-      ).getByRole('checkbox', { name: /same artist/i })
-    ).not.toBeChecked();
+    expect(choice(list, name)).toHaveValue('different');
+  });
+
+  it("credits a link's plays to the record's artist", async () => {
+    const list = await linksList();
+    const name = 'aesop rock – garbology';
+
+    await userEvent.selectOptions(choice(list, name), 'record');
+
+    expect(mockApi.setAlbumMappingSameArtist).toHaveBeenCalledWith(
+      'aesop rock',
+      'garbology',
+      false,
+      true
+    );
+    expect(choice(list, name)).toHaveValue('record');
+  });
+
+  it('goes back to what it was when the change fails', async () => {
+    mockApi.setAlbumMappingSameArtist.mockRejectedValue(new Error('down'));
+    const list = await linksList();
+    const name = 'aesop rock – garbology';
+
+    await userEvent.selectOptions(choice(list, name), 'same');
+
+    await waitFor(() => expect(choice(list, name)).toHaveValue('different'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not change/i);
   });
 
   it('lists the scrobble names that came with a link', async () => {

@@ -31,7 +31,11 @@ import {
  * pages. See .plan/play-identity-plan.md.
  */
 export interface PlayIdentity {
-  /** Artist to show: as scrobbled, or as a track mapping moved it */
+  /**
+   * Artist to show: as scrobbled, or as a track mapping moved it, or the
+   * record's artist when a link says the plays were scrobbled under the
+   * wrong one (AlbumMapping.creditRecordArtist)
+   */
   artist: string;
   /** Album to show; null for a play with no album (unresolved) */
   album: string | null;
@@ -222,6 +226,20 @@ export function createPlayIdentityResolver(
   const itemsById = new Map<number, CollectionItem>();
   for (const item of collection) itemsById.set(item.id, item);
 
+  // A link saying its plays were scrobbled under the wrong artist: the
+  // record's artist (as the link saved it, so this holds without the
+  // collection too), whom they count for on that album only
+  const creditsRecordArtist = (m: AlbumMapping | undefined) =>
+    Boolean(
+      m &&
+        isCollectionLinked(m) &&
+        m.sameArtist === false &&
+        m.creditRecordArtist
+    );
+  const recordArtistOf = (m: AlbumMapping) =>
+    inputs.lastfmArtistOf?.(m.collectionArtist) ??
+    stripDiscogsSuffixes(m.collectionArtist);
+
   // Each record under its own name first, so a history name linked to one
   // record never displaces another record's own name. Exact names are
   // checked before spelling-tolerant ones, so "Dog Problems" finds the
@@ -372,13 +390,17 @@ export function createPlayIdentityResolver(
       canonical.album,
       canonical.key
     );
+    const shown =
+      canonical.mapping && creditsRecordArtist(canonical.mapping)
+        ? recordArtistOf(canonical.mapping)
+        : artist;
     const identity: AlbumIdentity = {
-      artist,
-      artistKey: resolveArtist(artist).toLowerCase(),
+      artist: shown,
+      artistKey: resolveArtist(shown).toLowerCase(),
       // A split record's artists replace the scrobbled one
       artistKeys:
         (collectionItem && splitOf(collectionItem.release.artist)) ??
-        creditKeys(artist),
+        creditKeys(shown),
       album: nameByAlbumKey.get(canonical.key) ?? albumName,
       albumKey: canonical.key,
       collectionItem,
@@ -434,9 +456,9 @@ export function createPlayIdentityResolver(
       albumName,
       track
     );
-    const artistKey = resolveArtist(target.artist).toLowerCase();
     let identity: PlayIdentity;
     if (target.album === null) {
+      const artistKey = resolveArtist(target.artist).toLowerCase();
       identity = {
         artist: target.artist,
         album: null,
@@ -447,15 +469,16 @@ export function createPlayIdentityResolver(
         trackKey: `${UNRESOLVED_PREFIX}${artistKey}|${trackMatchKey(target.track)}`,
       };
     } else {
+      // The album's artist: as scrobbled, unless a link credits the record's
       const merged = album(target.artist, target.album);
       identity = {
-        artist: target.artist,
+        artist: merged.artist,
         album: merged.album,
         track: target.track,
-        artistKey,
+        artistKey: merged.artistKey,
         artistKeys: merged.artistKeys,
         albumKey: merged.albumKey,
-        trackKey: `${artistKey}|${merged.albumKey}|${trackMatchKey(target.track)}`,
+        trackKey: `${merged.artistKey}|${merged.albumKey}|${trackMatchKey(target.track)}`,
         collectionItem: merged.collectionItem,
         albumSource: { artist: target.artist, album: target.album },
         ...(target.mapping && { trackMapping: target.mapping }),
@@ -492,7 +515,8 @@ export function createPlayIdentityResolver(
     const item = isCollectionLinked(m)
       ? itemsById.get(m.collectionId)
       : undefined;
-    if (item) addOwned(m.historyArtist, item);
+    // Plays credited to the record's artist don't make it the plays' artist's
+    if (item && !creditsRecordArtist(m)) addOwned(m.historyArtist, item);
   }
   const ownedByArtist = (artist: string) =>
     ownedByKey.get(artistKeyOf(artist)) ?? [];

@@ -895,6 +895,10 @@ function mappingIssues(
     collectionId: m.collectionId,
     collectionArtist: m.collectionArtist,
     collectionAlbum: m.collectionAlbum,
+    // Relinked to another copy, the link says the same about its artists
+    ...(m.sameArtist === false && { sameArtist: false }),
+    ...(m.sameArtist === false &&
+      m.creditRecordArtist && { creditRecordArtist: true }),
   });
 
   // Every mapping linked to one missing record is repaired together: one

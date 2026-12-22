@@ -1675,6 +1675,7 @@ describe('Suggestions Routes', () => {
       expect(mockMappingService.setAlbumMappingSameArtist).toHaveBeenCalledWith(
         'aesop rock',
         'garbology',
+        false,
         false
       );
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -1710,6 +1711,42 @@ describe('Suggestions Routes', () => {
         .send({ historyArtist: 'x', historyAlbum: 'y', sameArtist: true });
 
       expect(response.status).toBe(404);
+    });
+
+    it("credits a link's plays to the record's artist when asked", async () => {
+      mockMappingService.setAlbumMappingSameArtist = jest
+        .fn()
+        .mockResolvedValue(true);
+
+      const response = await request(resolverApp)
+        .put('/api/v1/suggestions/mappings/albums/same-artist')
+        .send({
+          historyArtist: 'el-p',
+          historyAlbum: 'rtj4',
+          sameArtist: false,
+          creditRecordArtist: true,
+        });
+
+      expect(response.status).toBe(200);
+      expect(mockMappingService.setAlbumMappingSameArtist).toHaveBeenCalledWith(
+        'el-p',
+        'rtj4',
+        false,
+        true
+      );
+    });
+
+    it('rejects a creditRecordArtist that is not a boolean', async () => {
+      const response = await request(resolverApp)
+        .put('/api/v1/suggestions/mappings/albums/same-artist')
+        .send({
+          historyArtist: 'x',
+          historyAlbum: 'y',
+          sameArtist: false,
+          creditRecordArtist: 'yes',
+        });
+
+      expect(response.status).toBe(400);
     });
 
     it('rejects a change without a boolean', async () => {

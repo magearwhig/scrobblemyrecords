@@ -977,3 +977,191 @@ describe('play identity contract: a split record scrobbled under each artist', (
     expect(holst.totalPlayCount).toBe(2);
   });
 });
+
+describe("play identity contract: plays scrobbled under the wrong artist count for the record's", () => {
+  // Run The Jewels' RTJ4: 3 plays under Run The Jewels, 2 that a streaming
+  // service scrobbled as El-P's, linked to the record as "wrong artist
+  // name". El-P's own Cancer 4 Cure has 4 plays.
+  const recent = (n: number, track: string, from: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      timestamp: now - (from + i) * 60,
+      track,
+    }));
+  const rtjIndex = {
+    albums: {
+      'run the jewels|rtj4': {
+        lastPlayed: now - 60,
+        playCount: 3,
+        plays: recent(3, 'Ooh La La', 1),
+      },
+      'el-p|rtj4': {
+        lastPlayed: now - 4 * 60,
+        playCount: 2,
+        plays: recent(2, 'Ooh La La', 4),
+      },
+      'el-p|cancer 4 cure': {
+        lastPlayed: now - 6 * 60,
+        playCount: 4,
+        plays: recent(4, 'Tougher Colder Killer', 6),
+      },
+    },
+    unresolved: {},
+    totalScrobbles: 9,
+    lastSyncTimestamp: now,
+    oldestScrobbleDate: now - 10 * 60,
+  } as unknown as ScrobbleHistoryIndex;
+
+  const record = (id: number, artist: string, title: string) => ({
+    id,
+    date_added: '2024-01-01T00:00:00Z',
+    release: {
+      id,
+      title,
+      artist,
+      format: ['Vinyl'],
+      label: [],
+      resource_url: '',
+    },
+  });
+  const rtj4 = record(1, 'Run The Jewels', 'Run The Jewels 4');
+  const cancer4Cure = record(2, 'EL-P', 'Cancer 4 Cure');
+  const owned = [rtj4, cancer4Cure];
+  const link = {
+    historyArtist: 'el-p',
+    historyAlbum: 'rtj4',
+    collectionArtist: 'Run The Jewels',
+    collectionAlbum: 'Run The Jewels 4',
+    collectionId: 1,
+    createdAt: 1,
+  };
+
+  const is = (name: string) => (row: { artist?: string; name?: string }) =>
+    (row.artist ?? row.name)?.toLowerCase() === name;
+
+  let stats: StatsService;
+  let rankings: RankingsService;
+
+  const build = async (linkKind: object) => {
+    const storage = {
+      ...historyStorage,
+      getIndex: jest.fn().mockResolvedValue(rtjIndex),
+      normalizeKey: (artist: string, album: string) =>
+        `${artist.toLowerCase()}|${album.toLowerCase()}`,
+    } as unknown as ScrobbleHistoryStorage;
+    const mappings = {
+      getAllAlbumMappings: jest.fn().mockResolvedValue([
+        { ...link, ...linkKind },
+        {
+          ...link,
+          historyArtist: 'run the jewels',
+        },
+      ]),
+      getAllArtistMappings: jest.fn().mockResolvedValue([]),
+      getAlbumMapping: jest.fn(async (artist: string, album: string) =>
+        artist.toLowerCase() === 'el-p' && album.toLowerCase() === 'rtj4'
+          ? { ...link, ...linkKind }
+          : null
+      ),
+    } as unknown as MappingService;
+    stats = new StatsService(fileStorage, storage);
+    stats.setMappingService(mappings);
+    stats.setTrackMappingService(
+      new TrackMappingService({
+        readJSON: jest
+          .fn()
+          .mockResolvedValue({ schemaVersion: 1, mappings: [] }),
+        writeJSONWithBackup: jest.fn(),
+      } as unknown as FileStorage)
+    );
+    stats.setCollectionLoader(async () => owned);
+    const artists = new ArtistNameResolver(
+      { getAllMappings: () => [], hasMapping: () => false },
+      mappings,
+      {
+        getAllMappings: jest.fn().mockResolvedValue([]),
+        getMapping: jest.fn().mockResolvedValue(null),
+      }
+    );
+    await artists.rebuild(await stats.buildArtistPlayCountMap());
+    stats.setArtistNameResolver(artists);
+    rankings = new RankingsService(storage);
+    rankings.setArtistNameResolver(artists);
+    rankings.setPlayIdentity(stats.getPlayIdentityService(), async () => owned);
+  };
+
+  beforeEach(() => build({ sameArtist: false, creditRecordArtist: true }));
+
+  const albumsOn = async (artist: string) =>
+    (await stats.getArtistDetail(artist, 'month', owned)).albums.map(a => [
+      a.album.toLowerCase(),
+      a.playCount,
+      a.inCollection,
+    ]);
+
+  it("Run The Jewels' page counts all 5 plays of the record", async () => {
+    const detail = await stats.getArtistDetail(
+      'Run The Jewels',
+      'month',
+      owned
+    );
+
+    expect(detail.totalPlayCount).toBe(5);
+    expect(await albumsOn('Run The Jewels')).toEqual([
+      ['run the jewels 4', 5, true],
+    ]);
+    expect(
+      detail.topTracks.find(t => t.track.toLowerCase() === 'ooh la la')
+        ?.playCount
+    ).toBe(5);
+  });
+
+  it("El-P's page has only his own album", async () => {
+    const detail = await stats.getArtistDetail('El-P', 'month', owned);
+
+    expect(detail.totalPlayCount).toBe(4);
+    expect(await albumsOn('El-P')).toEqual([['cancer 4 cure', 4, true]]);
+  });
+
+  it('totals count each play once, and Top Tracks has one row', async () => {
+    const counts = await stats.getScrobbleCounts();
+    const top = await stats.getTopTracks('all', 50);
+
+    expect(counts.allTime).toBe(9);
+    expect(
+      top
+        .filter(t => t.track.toLowerCase() === 'ooh la la')
+        .map(t => [t.artist.toLowerCase(), t.playCount])
+    ).toEqual([['run the jewels', 5]]);
+  });
+
+  it('Top Artists, rankings and History agree', async () => {
+    const top = await stats.getTopArtists('all', 10);
+    const ranked = await rankings.getRankingsOverTime('artists', 10);
+    const latest = ranked.snapshots[ranked.snapshots.length - 1].rankings;
+    const { items } = await stats.getHistoryArtists(query, owned);
+
+    expect(top.find(is('run the jewels'))?.playCount).toBe(5);
+    expect(top.find(is('el-p'))?.playCount).toBe(4);
+    expect(latest.find(is('run the jewels'))?.count).toBe(5);
+    expect(latest.find(is('el-p'))?.count).toBe(4);
+    expect(items.find(is('run the jewels'))?.playCount).toBe(5);
+    expect(items.find(is('el-p'))?.playCount).toBe(4);
+    expect(items.find(is('el-p'))?.ownedCount).toBe(1);
+  });
+
+  it("the album page opened under El-P's name is Run The Jewels' record", async () => {
+    const detail = await stats.getAlbumDetail('El-P', 'RTJ4', owned);
+
+    expect(detail.artist).toBe('Run The Jewels');
+    expect(detail.playCount).toBe(5);
+  });
+
+  it('a different-artists link keeps the 2 plays with El-P', async () => {
+    await build({ sameArtist: false });
+
+    expect(await albumsOn('El-P')).toEqual([
+      ['cancer 4 cure', 4, true],
+      ['run the jewels 4', 2, true],
+    ]);
+  });
+});
