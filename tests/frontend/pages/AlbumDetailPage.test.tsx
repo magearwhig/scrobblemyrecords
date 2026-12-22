@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 
@@ -190,6 +196,52 @@ describe('AlbumDetailPage', () => {
     const cover = await screen.findByAltText('Kid A cover');
     expect(cover).toHaveAttribute('src', 'https://example.com/owned.jpg');
     expect(mockImagesApi.batchGetAlbumCovers).not.toHaveBeenCalled();
+  });
+
+  it("shows the placeholder when the cover image doesn't load", async () => {
+    mockImagesApi.batchGetAlbumCovers.mockResolvedValue({
+      success: true,
+      data: { 'radiohead|kid a': 'https://example.com/gone.jpg' },
+    });
+
+    const { container } = render(<AlbumDetailPage />);
+
+    fireEvent.error(await screen.findByAltText('Kid A cover'));
+
+    expect(screen.queryByAltText('Kid A cover')).not.toBeInTheDocument();
+    expect(
+      container.querySelector('.album-detail-cover-placeholder')
+    ).toBeInTheDocument();
+  });
+
+  it("shows the empty record cover when a record's image doesn't load", async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        inCollection: true,
+        collectionReleaseId: 12345,
+        coverUrl: 'https://example.com/owned.jpg',
+        records: [record(12345, { coverUrl: 'https://example.com/gone.jpg' })],
+      },
+    });
+
+    const { container } = render(<AlbumDetailPage />);
+    await screen.findByAltText('Kid A cover');
+    const recordCover = container.querySelector(
+      'img.album-detail-record-cover'
+    );
+    if (!recordCover) throw new Error('record cover not shown');
+    expect(recordCover).toHaveAttribute('src', 'https://example.com/gone.jpg');
+
+    fireEvent.error(recordCover);
+
+    expect(
+      container.querySelector('img.album-detail-record-cover')
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector('.album-detail-record-cover--empty')
+    ).toBeInTheDocument();
   });
 
   // -------------------------------------------------------------- happy path

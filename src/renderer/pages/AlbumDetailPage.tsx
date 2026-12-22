@@ -13,6 +13,7 @@ import { AlbumDetailRecord, AlbumDetailResponse } from '../../shared/types';
 import AlbumLabelLine from '../components/AlbumLabelLine';
 import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import ArtistLink from '../components/ArtistLink';
+import CoverImage from '../components/CoverImage';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
 import OwnedAlbumLabelLine from '../components/OwnedAlbumLabelLine';
 import { AlbumListeningArc } from '../components/stats/AlbumListeningArc';
@@ -420,17 +421,16 @@ const AlbumDetailPage: React.FC = () => {
 
       {/* Header: cover + album info */}
       <div className='detail-page-header album-detail-header'>
-        {data.coverUrl ? (
-          <img
-            className='album-detail-cover'
-            src={data.coverUrl}
-            alt={`${data.album} cover`}
-          />
-        ) : (
-          <div className='album-detail-cover-placeholder' aria-hidden='true'>
-            <Disc3 size={48} aria-hidden='true' />
-          </div>
-        )}
+        <CoverImage
+          className='album-detail-cover'
+          src={data.coverUrl}
+          alt={`${data.album} cover`}
+          fallback={
+            <div className='album-detail-cover-placeholder' aria-hidden='true'>
+              <Disc3 size={48} aria-hidden='true' />
+            </div>
+          }
+        />
         <div className='detail-page-info'>
           <h1 className='detail-page-title' title={data.album}>
             {data.album}
@@ -557,20 +557,18 @@ const AlbumDetailPage: React.FC = () => {
                   const detailsId = `album-detail-record-${record.releaseId}`;
                   return (
                     <li key={record.releaseId} className='album-detail-record'>
-                      {record.coverUrl ? (
-                        <img
-                          className='album-detail-record-cover'
-                          src={record.coverUrl}
-                          alt=''
-                        />
-                      ) : (
-                        <div
-                          className='album-detail-record-cover album-detail-record-cover--empty'
-                          aria-hidden='true'
-                        >
-                          <Disc3 size={20} aria-hidden='true' />
-                        </div>
-                      )}
+                      <CoverImage
+                        className='album-detail-record-cover'
+                        src={record.coverUrl}
+                        fallback={
+                          <div
+                            className='album-detail-record-cover album-detail-record-cover--empty'
+                            aria-hidden='true'
+                          >
+                            <Disc3 size={20} aria-hidden='true' />
+                          </div>
+                        }
+                      />
                       <div className='album-detail-record-info'>
                         <span className='album-detail-record-name'>
                           {record.artist} &mdash; {record.title}
