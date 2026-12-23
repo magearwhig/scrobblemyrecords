@@ -136,6 +136,57 @@ describe('DiscographyService', () => {
     await settle(failing);
     expect((await failing.get('Aesop Rock')).status).toBe('failed');
   });
+
+  it('stops after a few albums in a row fail, so a MusicBrainz outage frees the queue', async () => {
+    const { storage } = memoryStorage();
+    const mb = musicBrainz();
+    mb.getArtistAlbumGroups.mockResolvedValue(
+      Array.from({ length: 6 }, (_, i) => ({
+        id: `rg${i}`,
+        title: `Album ${i}`,
+        primaryType: 'Album',
+        secondaryTypes: [],
+      }))
+    );
+    mb.getReleaseGroupTracks.mockRejectedValue(new Error('down'));
+    const service = new DiscographyService(storage, mb, async () => AESOP);
+
+    await service.get('Aesop Rock');
+    await settle(service);
+
+    expect(mb.getReleaseGroupTracks).toHaveBeenCalledTimes(3);
+    expect((await service.get('Aesop Rock')).status).toBe('failed');
+  });
+
+  it('an album MusicBrainz fails on is skipped, then asked again later', async () => {
+    const { storage } = memoryStorage();
+    let now = 0;
+    const mb = musicBrainz();
+    const tracks = mb.getReleaseGroupTracks.getMockImplementation();
+    mb.getReleaseGroupTracks.mockImplementationOnce(async () => {
+      throw new Error('busy');
+    });
+    const service = new DiscographyService(
+      storage,
+      mb,
+      async () => AESOP,
+      () => now
+    );
+
+    await service.get('Aesop Rock');
+    await settle(service);
+    // Fishtank was still asked
+    expect(mb.getReleaseGroupTracks.mock.calls).toEqual([['rg1'], ['rg4']]);
+    expect((await service.get('Aesop Rock')).status).toBe('failed');
+
+    mb.getReleaseGroupTracks.mockImplementation(tracks);
+    now += 11 * 60 * 1000;
+    await service.get('Aesop Rock');
+    await settle(service);
+    const ready = await service.get('Aesop Rock');
+    expect(ready.status).toBe('ready');
+    expect(ready.albums.map(a => a.title)).toEqual(['Skelethon']);
+  });
 });
 
 describe('earliestReleaseTracks', () => {

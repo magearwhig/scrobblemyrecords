@@ -1,3 +1,5 @@
+import https from 'https';
+
 import axios, { AxiosInstance } from 'axios';
 
 import { MusicBrainzArtistMatch, MusicBrainzRelease } from '../../shared/types';
@@ -6,10 +8,20 @@ import { createLogger } from '../utils/logger';
 
 // Rate limiting: MusicBrainz requires 1 request/sec max
 const MUSICBRAINZ_DELAY_MS = 1100; // 1 req/sec + buffer
+// MusicBrainz's largest page for a release browse with recordings
+const RELEASES_WITH_RECORDINGS_PAGE = 25;
+const RELEASES_WITH_RECORDINGS_MAX = 200;
 const COVER_ART_DELAY_MS = 100; // Cover Art Archive is more generous
 
-// Exponential backoff for rate limit errors
+// Exponential backoff for rate limit errors. MusicBrainz also answers 503
+// when busy, sometimes several times in a row. Pages wait on most calls, so
+// they get few tries; background fetches (discography) get more.
 const MAX_RETRIES = 3;
+const BACKGROUND_RETRIES = 5;
+// Connecting to MusicBrainz (Germany) often takes 200-300 ms from the US.
+// Node gives each address 250 ms by default, then tries IPv6, which fails on
+// networks without it.
+const CONNECT_ATTEMPT_TIMEOUT_MS = 2000;
 const INITIAL_BACKOFF_MS = 2000;
 const MAX_BACKOFF_MS = 30000;
 
@@ -244,6 +256,10 @@ export class MusicBrainzService {
     this.axios = axios.create({
       baseURL: 'https://musicbrainz.org/ws/2',
       timeout: 10000,
+      httpsAgent: new https.Agent({
+        keepAlive: true,
+        autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_TIMEOUT_MS,
+      } as https.AgentOptions),
       headers: {
         'User-Agent': userAgent,
         Accept: 'application/json',
@@ -297,24 +313,29 @@ export class MusicBrainzService {
    */
   private async executeWithBackoff<T>(
     operation: () => Promise<T>,
-    context: string
+    context: string,
+    maxRetries: number = MAX_RETRIES
   ): Promise<T> {
     let delay = INITIAL_BACKOFF_MS;
 
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         return await operation();
       } catch (error) {
-        const isRateLimited =
-          axios.isAxiosError(error) &&
-          (error.response?.status === 429 || error.response?.status === 503);
+        // Rate limited, busy (503) or a passing server error (MusicBrainz
+        // answers 500 to the same request that works a moment later)
+        const status = axios.isAxiosError(error)
+          ? error.response?.status
+          : undefined;
+        const isTransient =
+          status !== undefined && (status === 429 || status >= 500);
 
-        if (!isRateLimited || attempt === MAX_RETRIES) {
+        if (!isTransient || attempt === maxRetries) {
           throw error;
         }
 
         this.logger.warn(
-          `Rate limited (${context}), retry ${attempt}/${MAX_RETRIES} in ${delay}ms`
+          `MusicBrainz answered ${status} (${context}), retry ${attempt}/${maxRetries} in ${delay}ms`
         );
         await new Promise(resolve => setTimeout(resolve, delay));
         delay = Math.min(delay * 2, MAX_BACKOFF_MS);
@@ -935,7 +956,8 @@ export class MusicBrainzService {
               fmt: 'json',
             },
           }),
-        `getArtistAlbumGroups(${artistMbid})`
+        `getArtistAlbumGroups(${artistMbid})`,
+        BACKGROUND_RETRIES
       );
       const page: MBReleaseGroup[] = response.data['release-groups'] ?? [];
       total = response.data['release-group-count'] ?? page.length;
@@ -963,22 +985,40 @@ export class MusicBrainzService {
     releaseId: string;
     tracks: Array<{ position: string; title: string }>;
   } | null> {
-    await this.enforceRateLimit();
-    const response = await this.executeWithBackoff(
-      () =>
-        this.axios.get('/release', {
-          params: {
-            'release-group': releaseGroupMbid,
-            status: 'official',
-            inc: 'recordings',
-            // Every edition, so the earliest isn't missed
-            limit: 100,
-            fmt: 'json',
-          },
-        }),
-      `getReleaseGroupTracks(${releaseGroupMbid})`
+    // Every edition, so the earliest isn't missed. MusicBrainz answers 500
+    // to a browse with recordings asking for more than 25 at once.
+    const releases: unknown[] = [];
+    let offset = 0;
+    let total = 0;
+    do {
+      await this.enforceRateLimit();
+      const response = await this.executeWithBackoff(
+        () =>
+          this.axios.get('/release', {
+            params: {
+              'release-group': releaseGroupMbid,
+              status: 'official',
+              inc: 'recordings',
+              limit: Math.min(
+                RELEASES_WITH_RECORDINGS_PAGE,
+                RELEASES_WITH_RECORDINGS_MAX - offset
+              ),
+              offset,
+              fmt: 'json',
+            },
+          }),
+        `getReleaseGroupTracks(${releaseGroupMbid})`,
+        BACKGROUND_RETRIES
+      );
+      const page: unknown[] = response.data.releases ?? [];
+      total = response.data['release-count'] ?? page.length;
+      releases.push(...page);
+      if (page.length === 0) break;
+      offset += page.length;
+    } while (offset < total && offset < RELEASES_WITH_RECORDINGS_MAX);
+    return earliestReleaseTracks(
+      releases as Parameters<typeof earliestReleaseTracks>[0]
     );
-    return earliestReleaseTracks(response.data.releases ?? []);
   }
 
   /**

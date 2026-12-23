@@ -1,3 +1,5 @@
+import https from 'https';
+
 import axios from 'axios';
 
 import { MusicBrainzService } from '../../src/backend/services/musicbrainzService';
@@ -1161,10 +1163,101 @@ describe('MusicBrainzService', () => {
       };
       mockMusicBrainzAxios.get.mockRejectedValue(serverError);
 
-      // Act & Assert
-      await expect(service.getArtistById('test-mbid')).rejects.toMatchObject({
-        response: { status: 500 },
+      // Act & Assert: a server error is retried, then passed on
+      jest.useFakeTimers();
+      try {
+        const result = service.getArtistById('test-mbid');
+        const settled = expect(result).rejects.toMatchObject({
+          response: { status: 500 },
+        });
+        await jest.runAllTimersAsync();
+        await settled;
+        // Searches are waited on by the page: 3 tries, then the error
+        expect(mockMusicBrainzAxios.get).toHaveBeenCalledTimes(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  describe('getReleaseGroupTracks', () => {
+    it('waits out several busy answers and server errors in a row', async () => {
+      jest.useFakeTimers();
+      try {
+        const busy = Object.assign(new Error('Service Unavailable'), {
+          isAxiosError: true,
+          response: { status: 503 },
+        });
+        const serverError = Object.assign(new Error('Internal Server Error'), {
+          isAxiosError: true,
+          response: { status: 500 },
+        });
+        mockMusicBrainzAxios.get
+          .mockRejectedValueOnce(busy)
+          .mockRejectedValueOnce(serverError)
+          .mockRejectedValueOnce(busy)
+          .mockRejectedValueOnce(busy)
+          .mockResolvedValueOnce({
+            data: {
+              'release-count': 1,
+              releases: [
+                {
+                  id: 'r1',
+                  date: '2012-07-10',
+                  media: [
+                    { tracks: [{ position: '1', title: 'Leisureforce' }] },
+                  ],
+                },
+              ],
+            },
+          });
+
+        const promise = service.getReleaseGroupTracks('rg-1');
+        await jest.runAllTimersAsync();
+
+        expect((await promise)?.releaseId).toBe('r1');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    const release = (id: string, date: string, title: string) => ({
+      id,
+      date,
+      media: [{ tracks: [{ position: '1', title, recording: { title } }] }],
+    });
+
+    // MusicBrainz answers 500 to a release browse with recordings above 25
+    it('asks 25 editions at a time and finds the earliest on any page', async () => {
+      mockMusicBrainzAxios.get
+        .mockResolvedValueOnce({
+          data: {
+            'release-count': 26,
+            releases: Array.from({ length: 25 }, (_, i) =>
+              release(`r${i}`, '2019-05-01', 'Reissue')
+            ),
+          },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            'release-count': 26,
+            releases: [release('first', '2012-07-10', 'Original')],
+          },
+        });
+
+      const result = await service.getReleaseGroupTracks('rg-1');
+
+      expect(result).toEqual({
+        releaseId: 'first',
+        tracks: [{ position: '1', title: 'Original' }],
       });
+      const params = mockMusicBrainzAxios.get.mock.calls.map(
+        c => (c[1] as { params: { limit: number; offset: number } }).params
+      );
+      expect(params.map(p => [p.limit, p.offset])).toEqual([
+        [25, 0],
+        [25, 25],
+      ]);
     });
   });
 
@@ -1181,6 +1274,19 @@ describe('MusicBrainzService', () => {
           }),
         })
       );
+
+      // MusicBrainz's servers are in Germany: connecting often takes longer
+      // than Node's 250 ms per address, then the IPv6 fallback fails
+      const musicBrainz = mockedAxios.create.mock.calls.find(
+        c => c[0]?.baseURL === 'https://musicbrainz.org/ws/2'
+      )?.[0];
+      const agent = musicBrainz?.httpsAgent as https.Agent;
+      expect(agent).toBeInstanceOf(https.Agent);
+      expect(
+        (agent.options as { autoSelectFamilyAttemptTimeout?: number })
+          .autoSelectFamilyAttemptTimeout
+      ).toBeGreaterThanOrEqual(2000);
+      expect(agent.options.keepAlive).toBe(true);
 
       // Assert - Cover Art Archive instance
       expect(mockedAxios.create).toHaveBeenCalledWith(

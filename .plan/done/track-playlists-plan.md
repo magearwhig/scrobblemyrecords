@@ -1,6 +1,6 @@
 # Smart track playlists
 
-Status: complete (2026-12-22, branch feat/compound-credits). Library > Playlists; first playlist (Aesop Rock, under 5 plays) built on real data: 152 songs, 87 never played, 24 of 24 owned records with a tracklist. Peer review findings fixed; MusicBrainz discography not yet checked end to end against the live service (the first try timed out).
+Status: complete (2026-12-22, branch feat/compound-credits). Library > Playlists; first playlist (Aesop Rock, under 5 plays) built on real data: 152 songs, 87 never played, 24 of 24 owned records with a tracklist. Peer review findings fixed; MusicBrainz discography checked live: 21 Aesop Rock albums and EPs, 216 songs. MusicBrainz rejects a release browse with recordings above 25 per page and answers 503/500 when busy, and Node's 250 ms per-address connect window is too short for it from the US, so requests page by 25, retry 5xx, and use a 2 s connect window; an album that fails is skipped and asked again later.
 
 Crates are rule-based lists of owned albums. Playlists are the same idea for
 songs, with the Forgotten Favorites export. First playlist: Aesop Rock songs

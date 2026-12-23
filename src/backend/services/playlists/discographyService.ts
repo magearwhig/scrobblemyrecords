@@ -18,6 +18,8 @@ const DIR = 'releases/discography';
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 /** Saved every few albums, so a restart keeps most of a long fetch */
 const SAVE_EVERY = 5;
+/** A fetch stops after this many albums fail in a row (MusicBrainz down) */
+const MAX_FAILURES_IN_A_ROW = 3;
 /** A failed fetch is tried again after this */
 const RETRY_AFTER_MS = 10 * 60 * 1000;
 /** A found artist ID is looked up again after this */
@@ -277,15 +279,36 @@ export class DiscographyService {
     };
     this.files.set(mbid, file);
     let unsaved = 0;
+    let missed = 0;
+    let inARow = 0;
     for (const group of file.groups) {
       if (group.tracks !== undefined) continue;
-      const release = await this.musicBrainz.getReleaseGroupTracks(group.id);
-      group.tracks =
-        release && release.tracks.length > 0 ? release.tracks : null;
+      try {
+        const release = await this.musicBrainz.getReleaseGroupTracks(group.id);
+        group.tracks =
+          release && release.tracks.length > 0 ? release.tracks : null;
+        inARow = 0;
+      } catch (error) {
+        // One album MusicBrainz won't answer for doesn't stop the rest; it
+        // stays unfetched and is asked again when the fetch is retried.
+        // Several in a row means it's down: stop, freeing the queue.
+        this.logger.warn(`Could not get ${artist}: ${group.title}`, error);
+        missed++;
+        if (++inARow >= MAX_FAILURES_IN_A_ROW) break;
+        continue;
+      }
       if (++unsaved >= SAVE_EVERY) {
         await this.save(file);
         unsaved = 0;
       }
+    }
+    if (missed > 0) {
+      await this.save(file);
+      throw new Error(
+        `${missed} of ${file.groups.length} albums not fetched${
+          inARow >= MAX_FAILURES_IN_A_ROW ? ', stopped' : ''
+        }`
+      );
     }
     file.complete = true;
     file.fetchedAt = this.now();
