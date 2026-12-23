@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8043%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8096%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -821,6 +821,17 @@ Library > Crates: saved groups of albums you own that keep themselves up to date
 - **Suggested crates**: up to three crates a day mined from your own collection and scrobbles (quiet styles, artist shelves, quiet decades, top albums gone quiet, recently added, short records), with Add, Preview and Not interested
 - **Elsewhere**: pin crates to What to Play, "Add to crate" on Release Details and Album Detail, "Save as crate" from Collection filters
 - Listening rules use Last.fm scrobbles from any source, so crates talk about scrobbles recorded, never about records played. Crates and suggestion history are included in backups
+
+### 🎵 Playlists
+Library > Playlists: saved song playlists that keep themselves up to date, like crates but for tracks. Example: Aesop Rock songs played fewer than 5 times, including ones never played.
+
+- **A song is one artist's track across every album it's on**: plays on the LP, the deluxe and a single add up. Plays are counted by play identity, so aliases, collaborations, split credits and track mappings count, and plays scrobbled without an album still count toward the song
+- **Songs from**: records you own (Discogs tracklists, so unplayed songs are included), plus songs you've played (default), plus the artist's albums and EPs from MusicBrainz (fetched in the background, cached, with progress shown)
+- **Rules** (all must match): artist, plays all time (at most / at least), plays in the last N days, last played, on a record you own (only / not)
+- **Sort**: fewest plays, most plays, album order, least recently played, title
+- **Leave out** songs you don't want (skits, alternate versions) and put them back later
+- **Export**: copy "Artist - Title" lines, download TXT (Soundiiz and similar services import it) or CSV with listening data, or play any song on Spotify
+- The page says how many owned records have a tracklist and how much of a discography has arrived, since a missing tracklist isn't zero plays
 
 ### 🔍 Check a Record
 Holding a record in a shop? **Check a Record** (the search box in the header, or "Holding a record?" on Home) answers "do I have this?" in one search across your collection, your Discogs wantlist, your monitored wants and your discard pile.

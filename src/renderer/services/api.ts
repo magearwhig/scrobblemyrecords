@@ -1,16 +1,17 @@
 import axios, { AxiosInstance } from 'axios';
 
 import {
-  DiscogsPressingsSummary,
-  AlbumLabelInfo,
-  AlbumLabelStatus,
   AddDiscardPileItemRequest,
   AlbumIdentifier,
+  AlbumLabelInfo,
+  AlbumLabelStatus,
   AlbumMapping,
   AlbumPlayCountResponse,
   AlbumTracklistMatch,
   ApiResponse,
   ArtistDisambiguationStatus,
+  ArtistFilingOverride,
+  ArtistFilingRow,
   ArtistMapping,
   ArtistMbidMapping,
   AuthStatus,
@@ -21,6 +22,11 @@ import {
   BackupImportResult,
   BackupPreview,
   BackupSettings,
+  BuyingShortlist,
+  CollectionArtist,
+  CollectionFilterPreset,
+  CollectionItem,
+  CompoundArtistCandidate,
   Crate,
   CrateEvaluation,
   CrateInput,
@@ -30,34 +36,26 @@ import {
   CrateSuggestionsResponse,
   CrateSummary,
   CrateTemplate,
-  CollectionArtist,
-  CollectionFilterPreset,
-  CollectionItem,
-  CompoundArtistCandidate,
   DashboardData,
-  DiscogsCollectionProgress,
-  DiscogsUserIdentity,
+  DataQualityAppliedFix,
+  DataQualityBulkApplyResult,
+  DataQualityBulkUndoResult,
+  DataQualityJudgeStatus,
+  DataQualityReport,
   DiscardPileItem,
   DiscardPileStats,
+  DiscogsCollectionProgress,
+  DiscogsPressingsSummary,
   DiscogsRelease,
+  DiscogsUserIdentity,
   DurationLookupResult,
   EmbeddingStatus,
   EnrichedWishlistItem,
   EntireCollectionResponse,
   ExcludedArtistResponse,
   ExcludedHistoryArtist,
-  ExportSnapshotMeta,
-  RecordCheckResult,
-  ArtistFilingOverride,
-  ArtistFilingRow,
-  RecordStoreFilingJobStatus,
-  RecordStoreFilingStatus,
   ExclusionSuggestion,
-  DataQualityAppliedFix,
-  DataQualityBulkApplyResult,
-  DataQualityBulkUndoResult,
-  DataQualityJudgeStatus,
-  DataQualityReport,
+  ExportSnapshotMeta,
   ForgottenArtist,
   ForgottenTrack,
   HiddenAlbum,
@@ -73,17 +71,25 @@ import {
   LastFmTopTrack,
   LocalWantItem,
   MarketplaceStats,
-  MonitoredMoveResult,
   MissingAlbum,
   MissingArtist,
   MonitoredLabel,
+  MonitoredMoveResult,
   MonitoredSeller,
   MonitoredWebsite,
   MusicBrainzArtistMatch,
-  PocketListOptions,
   NewReleaseSyncStatus,
+  Playlist,
+  PlaylistEvaluation,
+  PlaylistInput,
+  PlaylistPatch,
+  PlaylistSummary,
+  PocketListOptions,
   RecommendationResult,
   RecommendationSettings,
+  RecordCheckResult,
+  RecordStoreFilingJobStatus,
+  RecordStoreFilingStatus,
   ReleaseCacheRefreshStatus,
   ReleaseTrackingSyncStatus,
   ReleaseVersion,
@@ -91,9 +97,9 @@ import {
   SavedCollectionTrack,
   ScrobbleArtistMapping,
   ScrobbleArtistMappingStats,
-  ScrobbleTrack,
   ScrobbleSession,
   ScrobbleSessionPage,
+  ScrobbleTrack,
   SellerMatch,
   SellerMatchesResponse,
   SellerMonitoringSettings,
@@ -115,13 +121,12 @@ import {
   WebsiteMonitoringSettings,
   WebsiteScanStatus,
   WishlistNewRelease,
-  WishlistSettings,
-  WishlistSyncStatus,
-  WrappedData,
   WishlistPriceRefreshStatus,
   WishlistPriorityChange,
   WishlistPrioritySnapshot,
-  BuyingShortlist,
+  WishlistSettings,
+  WishlistSyncStatus,
+  WrappedData,
 } from '../../shared/types';
 import { compoundMappingsChanged } from '../utils/compoundMappingEvents';
 import {
@@ -3139,6 +3144,52 @@ class ApiService {
   // ============================================
   // Smart Crates
   // ============================================
+
+  // Smart track playlists
+
+  async getPlaylists(): Promise<PlaylistSummary[]> {
+    const response = await this.api.get('/playlists');
+    return response.data.data;
+  }
+
+  async getPlaylist(id: string): Promise<PlaylistEvaluation> {
+    const response = await this.api.get(`/playlists/${id}`);
+    return response.data.data;
+  }
+
+  async previewPlaylist(input: PlaylistInput): Promise<PlaylistEvaluation> {
+    const response = await this.api.post('/playlists/preview', input);
+    return response.data.data;
+  }
+
+  async createPlaylist(input: PlaylistInput): Promise<Playlist> {
+    const response = await this.api.post('/playlists', input);
+    return response.data.data;
+  }
+
+  async updatePlaylist(id: string, patch: PlaylistPatch): Promise<Playlist> {
+    const response = await this.api.put(`/playlists/${id}`, patch);
+    return response.data.data;
+  }
+
+  async deletePlaylist(id: string): Promise<void> {
+    await this.api.delete(`/playlists/${id}`);
+  }
+
+  /** Leave a song out of a playlist, or put it back */
+  async setPlaylistSongExcluded(
+    id: string,
+    songKey: string,
+    label: string,
+    excluded: boolean
+  ): Promise<Playlist> {
+    const response = await this.api.put(`/playlists/${id}/excluded`, {
+      songKey,
+      label,
+      excluded,
+    });
+    return response.data.data;
+  }
 
   async getCrates(): Promise<CrateSummary[]> {
     const response = await this.api.get('/crates');

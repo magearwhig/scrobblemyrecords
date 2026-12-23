@@ -23,6 +23,7 @@ export const ROUTES = {
   RECOMMENDATIONS: 'recommendations',
   MEMORY_SCROBBLE: 'memory-scrobble',
   CRATES: 'crates',
+  PLAYLISTS: 'playlists',
   CHECK_RECORD: 'check',
 } as const;
 

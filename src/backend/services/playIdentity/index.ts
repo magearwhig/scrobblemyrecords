@@ -162,6 +162,16 @@ export interface PlayIdentityResolver {
   ): boolean;
 }
 
+/**
+ * One artist's song across every album it's on (an LP, its deluxe edition,
+ * a single, a compilation), for lists of songs such as playlists. Pass a
+ * key from PlayIdentity.artistKeys and the track as it counts (after track
+ * mappings). Unlike trackKey, plays on different albums share it.
+ */
+export function songKey(artistKey: string, track: string): string {
+  return `${artistKey.toLowerCase()}|${trackMatchKey(track)}`;
+}
+
 /** Prefix for keys of unresolved plays, so none equals a real album's */
 const UNRESOLVED_PREFIX = '\u0000unresolved|';
 

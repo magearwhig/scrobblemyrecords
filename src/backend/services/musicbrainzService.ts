@@ -43,6 +43,54 @@ interface MBReleaseGroup {
   }>;
 }
 
+/** An album or EP of an artist's discography (a release group) */
+export interface MusicBrainzAlbumGroup {
+  id: string;
+  title: string;
+  primaryType?: string;
+  /** "Compilation", "Live", "Remix", ... */
+  secondaryTypes: string[];
+  /** yyyy, yyyy-mm or yyyy-mm-dd */
+  firstReleaseDate?: string;
+}
+
+interface MBReleaseWithMedia {
+  id: string;
+  date?: string;
+  media?: Array<{
+    position?: number;
+    tracks?: Array<{ number?: string; position?: number; title?: string }>;
+  }>;
+}
+
+/** The earliest-dated release's tracks; undated releases come last */
+export function earliestReleaseTracks(releases: MBReleaseWithMedia[]): {
+  releaseId: string;
+  tracks: Array<{ position: string; title: string }>;
+} | null {
+  const withTracks = releases.filter(r =>
+    (r.media ?? []).some(m => (m.tracks ?? []).length > 0)
+  );
+  if (withTracks.length === 0) return null;
+  const [release] = [...withTracks].sort((a, b) =>
+    (a.date || '9999').localeCompare(b.date || '9999')
+  );
+  const media = release.media ?? [];
+  const tracks = media.flatMap((medium, i) =>
+    (medium.tracks ?? [])
+      .filter(t => t.title)
+      .map(t => {
+        const number = t.number || String(t.position ?? '');
+        return {
+          position:
+            media.length > 1 ? `${medium.position ?? i + 1}-${number}` : number,
+          title: t.title as string,
+        };
+      })
+  );
+  return { releaseId: release.id, tracks };
+}
+
 /**
  * Raw MusicBrainz `/release` search result shape (subset).
  * Returned by the search query against `/ws/2/release`.
@@ -861,6 +909,76 @@ export class MusicBrainzService {
         throw error;
       }
     }, `getArtistGenres(${artistMbid})`);
+  }
+
+  /**
+   * An artist's albums and EPs: every release group they're credited on
+   * (collaborations too), browsed rather than searched so none is missed.
+   * Capped at 500.
+   */
+  async getArtistAlbumGroups(
+    artistMbid: string
+  ): Promise<MusicBrainzAlbumGroup[]> {
+    const groups: MusicBrainzAlbumGroup[] = [];
+    let offset = 0;
+    let total = 0;
+    do {
+      await this.enforceRateLimit();
+      const response = await this.executeWithBackoff(
+        () =>
+          this.axios.get('/release-group', {
+            params: {
+              artist: artistMbid,
+              type: 'album|ep',
+              limit: 100,
+              offset,
+              fmt: 'json',
+            },
+          }),
+        `getArtistAlbumGroups(${artistMbid})`
+      );
+      const page: MBReleaseGroup[] = response.data['release-groups'] ?? [];
+      total = response.data['release-group-count'] ?? page.length;
+      for (const rg of page) {
+        groups.push({
+          id: rg.id,
+          title: rg.title,
+          primaryType: rg['primary-type'],
+          secondaryTypes: rg['secondary-types'] ?? [],
+          firstReleaseDate: rg['first-release-date'] || undefined,
+        });
+      }
+      if (page.length === 0) break;
+      offset += page.length;
+    } while (offset < total && offset < 500);
+    return groups;
+  }
+
+  /**
+   * The tracks of a release group's earliest official release (the
+   * original edition), or null when it has none. Positions are track
+   * numbers, prefixed by disc on releases of more than one ("2-3").
+   */
+  async getReleaseGroupTracks(releaseGroupMbid: string): Promise<{
+    releaseId: string;
+    tracks: Array<{ position: string; title: string }>;
+  } | null> {
+    await this.enforceRateLimit();
+    const response = await this.executeWithBackoff(
+      () =>
+        this.axios.get('/release', {
+          params: {
+            'release-group': releaseGroupMbid,
+            status: 'official',
+            inc: 'recordings',
+            // Every edition, so the earliest isn't missed
+            limit: 100,
+            fmt: 'json',
+          },
+        }),
+      `getReleaseGroupTracks(${releaseGroupMbid})`
+    );
+    return earliestReleaseTracks(response.data.releases ?? []);
   }
 
   /**

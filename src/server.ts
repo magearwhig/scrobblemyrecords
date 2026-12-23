@@ -31,6 +31,7 @@ import jobsRouter from './backend/routes/jobs';
 import createLabelsRouter from './backend/routes/labels';
 import createLookupRouter from './backend/routes/lookup';
 import { createMemoryScrobbleRouter } from './backend/routes/memoryScrobble';
+import createPlaylistsRouter from './backend/routes/playlists';
 import { registerPocketListRoute } from './backend/routes/pocketListRoute';
 import { createRecommendationsRouter } from './backend/routes/recommendations';
 import createReleasesRouter from './backend/routes/releases';
@@ -85,6 +86,8 @@ import { MusicBrainzGenreEnricherService } from './backend/services/musicbrainzG
 import { MusicBrainzService } from './backend/services/musicbrainzService';
 import { OllamaEmbedderService } from './backend/services/ollamaEmbedderService';
 import { OllamaService } from './backend/services/ollamaService';
+import { DiscographyService } from './backend/services/playlists/discographyService';
+import { PlaylistService } from './backend/services/playlists/playlistService';
 import { ChromiumPdfRenderer } from './backend/services/pocketList/pocketListPdfRenderer';
 import { PocketListService } from './backend/services/pocketList/pocketListService';
 import { ProfileBuilderService } from './backend/services/profileBuilderService';
@@ -121,6 +124,7 @@ import { FileStorage } from './backend/utils/fileStorage';
 import { createLogger } from './backend/utils/logger';
 import { CollectionItem, Track } from './shared/types';
 import { stripDiscogsSuffix } from './shared/utils/albumMapping';
+import { toDisplayName } from './shared/utils/displayName';
 import { tracklistMatchTitles } from './shared/utils/tracklist';
 
 const log = createLogger('Server');
@@ -522,6 +526,24 @@ const crateSuggestionService = new CrateSuggestionService(
   crateService
 );
 crateService.setSuggestionHook(crateSuggestionService);
+// Smart track playlists; display names come from the artist resolver once
+// it's built (see below)
+let playlistArtistNames: { getDisplayName(name: string): string } | null = null;
+const playlistService = new PlaylistService({
+  fileStorage,
+  historyStorage,
+  playIdentity: playIdentityService,
+  loadCollection: loadOwnedCollection,
+  discography: new DiscographyService(
+    fileStorage,
+    musicBrainzService,
+    async artist =>
+      (await releaseTrackingService.findArtistMapping(artist))?.mbid ?? null
+  ),
+  // History names are lower case: shown the way other pages show them
+  displayArtist: (artistKey, name) =>
+    toDisplayName(playlistArtistNames?.getDisplayName(name) ?? name),
+});
 // Read-only rows for data exports and the Pocket List (Backlog #9)
 const exportDataService = new ExportDataService(
   fileStorage,
@@ -650,6 +672,7 @@ app.use(
     registerCrateSuggestionRoutes(router, crateSuggestionService)
   )
 );
+app.use('/api/v1/playlists', createPlaylistsRouter(playlistService));
 app.use('/api/v1/wrapped', createWrappedRouter(wrappedService));
 // Pocket List routes join this router through the extraRoutes callback
 app.use(
@@ -780,6 +803,7 @@ async function startServer() {
       statsService.buildArtistPlayCountMap()
     );
     await artistNameResolver.rebuild(playCountMap);
+    playlistArtistNames = artistNameResolver;
 
     // Linking plays to a record (an album mapping) never changes what it
     // scrobbles as: artist mappings are only made by hand
@@ -889,6 +913,7 @@ async function startServer() {
       // Restored crates, discard pile and history rules all feed crates
       await crateService.reload();
       await crateSuggestionService.reload();
+      await playlistService.reload();
       discardPileService.clearCache();
       // Restored album label overrides
       albumLabelService.clearCache();

@@ -4927,3 +4927,135 @@ export interface HistoryArtistRow {
   /** Cover of one owned record, used as the artist's picture */
   ownedCoverUrl?: string;
 }
+
+// ============================================
+// Smart track playlists (.plan/track-playlists-plan.md)
+// ============================================
+
+/**
+ * Where a playlist's songs come from (each includes the one before):
+ * owned: tracklists of records you own, songs never played included;
+ * owned+played: also every song you have played;
+ * discography: also the artist's albums and EPs from MusicBrainz.
+ */
+export type PlaylistSource = 'owned' | 'owned+played' | 'discography';
+
+export const PLAYLIST_SOURCES: readonly PlaylistSource[] = [
+  'owned',
+  'owned+played',
+  'discography',
+];
+
+export type PlaylistRule = { id: string } & (
+  | { field: 'artist'; op: 'anyOf'; values: string[] }
+  | { field: 'plays'; op: 'atMost' | 'atLeast'; value: number }
+  | {
+      field: 'playsInLastDays';
+      op: 'atMost' | 'atLeast';
+      value: number;
+      days: number;
+    }
+  /** Never played counts as played long ago */
+  | { field: 'lastPlayed'; op: 'olderThanDays' | 'withinDays'; days: number }
+  | { field: 'owned'; op: 'only' | 'exclude' }
+);
+
+export type PlaylistSort =
+  | 'playsAsc'
+  | 'playsDesc'
+  | 'albumOrder'
+  | 'lastPlayedAsc'
+  | 'title';
+
+export const PLAYLIST_SORTS: readonly PlaylistSort[] = [
+  'playsAsc',
+  'playsDesc',
+  'albumOrder',
+  'lastPlayedAsc',
+  'title',
+];
+
+/** A song left out of a playlist by hand */
+export interface PlaylistExclusion {
+  songKey: string;
+  /** "Artist - Title", shown in the excluded list */
+  label: string;
+}
+
+export interface Playlist {
+  id: string;
+  name: string;
+  description?: string;
+  source: PlaylistSource;
+  /** ANDed */
+  rules: PlaylistRule[];
+  sort: PlaylistSort;
+  excluded: PlaylistExclusion[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlaylistsStore {
+  schemaVersion: 1;
+  playlists: Playlist[];
+}
+
+export type PlaylistInput = Pick<Playlist, 'name' | 'source' | 'rules'> &
+  Partial<Pick<Playlist, 'description' | 'sort' | 'excluded'>>;
+
+export type PlaylistPatch = Partial<PlaylistInput>;
+
+/** One song in a playlist */
+export interface PlaylistSong {
+  /** Identifies the song: one artist's title across every album */
+  songKey: string;
+  artist: string;
+  title: string;
+  /** The album shown: an owned record first, then the most played, then the earliest */
+  album: string | null;
+  /** Year of that album, when known */
+  year?: number;
+  /** Position on that album's tracklist ("A1", "3") */
+  position?: string;
+  /** The owned record it's on, if any */
+  collectionItemId?: number;
+  coverUrl?: string;
+  /** Every play, on any album */
+  plays: number;
+  /** Unix seconds; null when never played */
+  lastPlayed: number | null;
+  owned: boolean;
+  /** Where the song was found */
+  foundIn: Array<'owned' | 'played' | 'discography'>;
+  /** Albums it's on (by name), for "also on" */
+  albums: string[];
+}
+
+/** How complete the tracklists behind a playlist are */
+export interface PlaylistCoverage {
+  /** Owned records by the playlist's artists */
+  ownedRecords: number;
+  /** ...of which have a cached Discogs tracklist */
+  ownedWithTracklist: number;
+  /** Per artist, for discography playlists */
+  discography: Array<{
+    artist: string;
+    status: 'ready' | 'fetching' | 'notFound' | 'failed';
+    /** Albums and EPs with a tracklist / found */
+    albums: number;
+    albumsTotal: number;
+  }>;
+}
+
+export interface PlaylistEvaluation {
+  playlist: Playlist;
+  songs: PlaylistSong[];
+  /** Songs matching the rules but excluded by hand */
+  excludedSongs: PlaylistSong[];
+  coverage: PlaylistCoverage;
+}
+
+export interface PlaylistSummary {
+  playlist: Playlist;
+  songCount: number;
+}

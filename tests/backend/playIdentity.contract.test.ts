@@ -6,6 +6,7 @@
 import { ArtistNameResolver } from '../../src/backend/services/artistNameResolver';
 import { DataQualityService } from '../../src/backend/services/dataQuality/dataQualityService';
 import { MappingService } from '../../src/backend/services/mappingService';
+import { PlaylistService } from '../../src/backend/services/playlists/playlistService';
 import { RankingsService } from '../../src/backend/services/rankingsService';
 import { ScrobbleHistoryStorage } from '../../src/backend/services/scrobbleHistoryStorage';
 import { StatsService } from '../../src/backend/services/statsService';
@@ -817,6 +818,59 @@ describe('play identity contract: a collaboration counts for each artist', () =>
       ])
     );
     expect(artists.some(([a]) => a === 'aesop rock, blockhead')).toBe(false);
+  });
+
+  it("Playlists count a song's plays under either credit, and list songs never played", async () => {
+    const tracklists: Record<string, unknown> = {
+      'collections/release-1.json': {
+        tracklist: [
+          { position: 'A1', title: 'Jazz Hands' },
+          { position: 'A2', title: 'Wolf Piss' },
+        ],
+      },
+    };
+    const playlists = new PlaylistService({
+      fileStorage: {
+        readJSON: jest.fn(async (path: string) => tracklists[path] ?? null),
+        writeJSONWithBackup: jest.fn(),
+      } as never,
+      historyStorage: { getIndex: async () => collabIndex },
+      playIdentity: stats.getPlayIdentityService(),
+      loadCollection: async () => owned,
+      discography: { get: jest.fn() },
+      displayArtist: (_key, name) => name,
+    });
+    const rare = await playlists.preview({
+      name: 'Rarely played',
+      source: 'owned+played',
+      rules: [
+        { id: 'a', field: 'artist', op: 'anyOf', values: ['Aesop Rock'] },
+        { id: 'p', field: 'plays', op: 'atMost', value: 4 },
+      ],
+    });
+    const all = await playlists.preview({
+      name: 'All',
+      source: 'owned+played',
+      rules: [
+        { id: 'a', field: 'artist', op: 'anyOf', values: ['Aesop Rock'] },
+      ],
+    });
+    const plays = (songs: typeof all.songs) =>
+      Object.fromEntries(songs.map(s => [s.title.toLowerCase(), s.plays]));
+
+    // Jazz Hands: 3 plays as Aesop Rock's, 2 as Aesop Rock, Blockhead's;
+    // Zero Dark Thirty: 4, like Top Tracks
+    expect(plays(all.songs)).toEqual({
+      'jazz hands': 5,
+      'zero dark thirty': 4,
+      'wolf piss': 0,
+      loose: 1,
+    });
+    expect(plays(rare.songs)).toEqual({
+      'wolf piss': 0,
+      loose: 1,
+      'zero dark thirty': 4,
+    });
   });
 });
 
