@@ -160,9 +160,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Blocking: advisories in code that actually ships.
+      # Blocking: advisories in code that actually ships. Fails on high or
+      # critical ones, except those allowed until a date in the script
+      # (advisories with no fix released yet).
       - name: Run security audit (production dependencies)
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/audit-check.js
 
       # Informational: dev-tooling advisories should be visible but must not block
       # a merge, since they are not part of the shipped artifact and are often
