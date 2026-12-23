@@ -1,3 +1,4 @@
+import { ArtistNameResolver } from '../../../src/backend/services/artistNameResolver';
 import { DiscogsService } from '../../../src/backend/services/discogsService';
 import { ImageService } from '../../../src/backend/services/imageService';
 import { ScrobbleHistoryStorage } from '../../../src/backend/services/scrobbleHistoryStorage';
@@ -708,6 +709,66 @@ describe('WrappedService', () => {
       expect(result.listening.uniqueAlbums).toBe(
         without.listening.uniqueAlbums
       );
+    });
+  });
+
+  describe('a collaboration split into its artists', () => {
+    const withCollab: ScrobbleHistoryIndex = {
+      ...sampleIndex,
+      albums: {
+        ...sampleIndex.albums,
+        'aesop rock, blockhead|garbology': {
+          lastPlayed: new Date('2024-08-01T12:00:00Z').getTime() / 1000,
+          playCount: 2,
+          plays: [
+            {
+              timestamp: new Date('2024-08-01T12:00:00Z').getTime() / 1000,
+              track: 'Jazz Hands',
+            },
+            {
+              timestamp: new Date('2024-08-01T12:05:00Z').getTime() / 1000,
+              track: 'Jazz Hands',
+            },
+          ],
+        },
+      },
+    };
+
+    it('counts each play once in totals and each artist once in the artist count', async () => {
+      const without = await wrappedService.generateWrapped(
+        startDateMs,
+        endDateMs
+      );
+      wrappedService.setArtistNameResolver({
+        resolveArtist: (name: string) => name.toLowerCase(),
+        getDisplayName: (name: string) => name,
+        getFingerprint: () => 'split',
+        splitCredit: (name: string) =>
+          name.toLowerCase() === 'aesop rock, blockhead'
+            ? ['aesop rock', 'blockhead']
+            : undefined,
+      } as unknown as ArtistNameResolver);
+      mockHistoryStorage.getIndex = jest.fn().mockResolvedValue(withCollab);
+
+      const result = await wrappedService.generateWrapped(
+        startDateMs,
+        endDateMs
+      );
+
+      expect(result.listening.totalScrobbles).toBe(
+        without.listening.totalScrobbles + 2
+      );
+      // Aesop Rock and Blockhead, never the credit as a third artist
+      expect(result.listening.uniqueArtists).toBe(
+        without.listening.uniqueArtists + 2
+      );
+      const names = result.listening.newArtistsList.map(a =>
+        a.name.toLowerCase()
+      );
+      expect(names).toEqual(
+        expect.arrayContaining(['aesop rock', 'blockhead'])
+      );
+      expect(names).not.toContain('aesop rock, blockhead');
     });
   });
 

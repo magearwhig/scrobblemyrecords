@@ -4,7 +4,7 @@ import './TrackDetailPage.page.css';
 
 import { TrackDetailResponse } from '../../shared/types';
 import AlbumLink from '../components/AlbumLink';
-import ArtistLink from '../components/ArtistLink';
+import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import PlayTrendChart from '../components/PlayTrendChart';
 import { Badge } from '../components/ui/Badge';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -196,7 +196,7 @@ const TrackDetailPage: React.FC = () => {
         <div className='detail-page-info'>
           <h1 className='detail-page-title'>{trackInfo.track}</h1>
           <p className='detail-page-meta'>
-            by <ArtistLink artist={trackInfo.artist} />
+            by <ArtistCreditLinks credit={trackInfo.artist} />
           </p>
           {trackData && (
             <p className='detail-page-meta'>

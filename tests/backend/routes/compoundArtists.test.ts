@@ -24,7 +24,6 @@ describe('Compound Artist Routes', () => {
       addMapping: jest.fn().mockResolvedValue(undefined),
       removeMapping: jest.fn().mockResolvedValue(true),
       getMapping: jest.fn().mockResolvedValue(null),
-      autoDetectFromAlbumMappings: jest.fn().mockResolvedValue(0),
       load: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<CompoundArtistMappingService>;
 
@@ -132,29 +131,167 @@ describe('Compound Artist Routes', () => {
     });
   });
 
-  describe('POST /auto-detect', () => {
-    it('should trigger auto-detection and rebuild', async () => {
-      mockCompoundService.autoDetectFromAlbumMappings.mockResolvedValue(3);
+  describe('GET /candidates (collaborations you could split)', () => {
+    const record = (id: number, artist: string, title: string) => ({
+      id,
+      date_added: '2024-01-01T00:00:00Z',
+      release: {
+        id,
+        title,
+        artist,
+        format: ['Vinyl'],
+        label: [],
+        resource_url: '',
+      },
+    });
 
-      const res = await request(app).post(
-        '/api/v1/compound-artist-mappings/auto-detect'
+    const appWith = (collection: ReturnType<typeof record>[]) => {
+      const withCollection = express();
+      withCollection.use(express.json());
+      withCollection.use(
+        '/api/v1/compound-artist-mappings',
+        createCompoundArtistRouter(
+          mockCompoundService,
+          mockMappingService,
+          mockResolver,
+          {
+            loadCollection: async () => collection,
+            scrobbleNameOf: credit =>
+              credit === 'Aesop Rock, Blockhead' ? 'aesop rock' : null,
+          }
+        )
       );
+      return withCollection;
+    };
+
+    beforeEach(() => {
+      mockCompoundService.findCandidates = jest.fn(async names =>
+        Array.from(new Set(names))
+          .filter(name => name.includes(', '))
+          .map(name => ({
+            compoundName: name,
+            components: name.split(', '),
+          }))
+      );
+      mockResolver.areSameArtist = jest.fn(
+        (a: string, b: string) =>
+          new Set([a, b].map(n => n.toLowerCase())).size === 1 ||
+          [a, b].every(n => ['the genius', 'gza'].includes(n.toLowerCase()))
+      );
+      mockMappingService.getAllAlbumMappings = jest.fn().mockResolvedValue([
+        {
+          historyArtist: 'Danny Brown, Jane Remover',
+          historyAlbum: 'Stardust',
+          collectionArtist: 'Danny Brown',
+          collectionAlbum: 'Stardust',
+          collectionId: 9,
+          createdAt: 1,
+        },
+      ]);
+    });
+
+    it("lists your collection's collaborations with their records and how they scrobble", async () => {
+      const res = await request(
+        appWith([
+          record(1, 'Aesop Rock, Blockhead', 'Garbology'),
+          record(2, 'Aesop Rock, Blockhead', 'The Recycling Bin'),
+          record(3, 'Aesop Rock', 'Skelethon'),
+        ])
+      ).get('/api/v1/compound-artist-mappings/candidates');
 
       expect(res.status).toBe(200);
-      expect(res.body.data.detected).toBe(3);
+      const garbology = res.body.data.candidates.find(
+        (c: { compoundName: string }) =>
+          c.compoundName === 'Aesop Rock, Blockhead'
+      );
+      expect(garbology).toEqual({
+        compoundName: 'Aesop Rock, Blockhead',
+        components: ['Aesop Rock', 'Blockhead'],
+        records: ['Garbology', 'The Recycling Bin'],
+        scrobblesAs: 'aesop rock',
+        oneArtist: false,
+      });
+      // Nothing is split by listing them
+      expect(mockCompoundService.addMapping).not.toHaveBeenCalled();
+    });
+
+    it('also lists credits from linked plays, after the collection', async () => {
+      const res = await request(
+        appWith([record(1, 'Aesop Rock, Blockhead', 'Garbology')])
+      ).get('/api/v1/compound-artist-mappings/candidates');
+
+      expect(
+        res.body.data.candidates.map(
+          (c: { compoundName: string }) => c.compoundName
+        )
+      ).toEqual(['Aesop Rock, Blockhead', 'Danny Brown, Jane Remover']);
+      expect(res.body.data.candidates[1].records).toEqual([]);
+    });
+
+    it('says when every part is one artist under two names', async () => {
+      const res = await request(
+        appWith([record(4, 'The Genius, GZA', 'Liquid Swords')])
+      ).get('/api/v1/compound-artist-mappings/candidates');
+
+      expect(res.body.data.candidates[0].oneArtist).toBe(true);
+    });
+  });
+
+  describe('POST /dismiss', () => {
+    it('stops suggesting the credit and rebuilds', async () => {
+      mockCompoundService.dismiss = jest.fn().mockResolvedValue(undefined);
+
+      const res = await request(app)
+        .post('/api/v1/compound-artist-mappings/dismiss')
+        .send({ compoundName: 'Prince, The New Power Generation' });
+
+      expect(res.status).toBe(200);
+      expect(mockCompoundService.dismiss).toHaveBeenCalledWith(
+        'Prince, The New Power Generation'
+      );
       expect(mockResolver.rebuild).toHaveBeenCalled();
     });
 
-    it('should not rebuild when nothing detected', async () => {
-      mockCompoundService.autoDetectFromAlbumMappings.mockResolvedValue(0);
+    it('needs a credit', async () => {
+      const res = await request(app)
+        .post('/api/v1/compound-artist-mappings/dismiss')
+        .send({});
 
-      const res = await request(app).post(
-        '/api/v1/compound-artist-mappings/auto-detect'
-      );
-
-      expect(res.status).toBe(200);
-      expect(res.body.data.detected).toBe(0);
-      expect(mockResolver.rebuild).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
     });
+  });
+
+  it('tells the app when a split changes', async () => {
+    const onChange = jest.fn();
+    mockCompoundService.dismiss = jest.fn().mockResolvedValue(undefined);
+    const watched = express();
+    watched.use(express.json());
+    watched.use(
+      '/api/v1/compound-artist-mappings',
+      createCompoundArtistRouter(
+        mockCompoundService,
+        mockMappingService,
+        mockResolver,
+        { onChange }
+      )
+    );
+
+    await request(watched)
+      .post('/api/v1/compound-artist-mappings')
+      .send({ compoundName: 'A, B', components: ['A', 'B'] });
+    await request(watched).delete('/api/v1/compound-artist-mappings/A%2C%20B');
+    await request(watched)
+      .post('/api/v1/compound-artist-mappings/dismiss')
+      .send({ compoundName: 'C, D' });
+
+    expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
+  it('no longer splits anything by itself', async () => {
+    const res = await request(app).post(
+      '/api/v1/compound-artist-mappings/auto-detect'
+    );
+
+    expect(res.status).toBe(404);
   });
 });

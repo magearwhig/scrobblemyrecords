@@ -5,7 +5,7 @@ import { DashboardRecentAlbum } from '../../../shared/types';
 import { formatLocalTimeClean } from '../../utils/dateUtils';
 import { openAlbum, openRecord } from '../../utils/detailLinks';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { IconButton } from '../ui/Button';
 
 interface RecentAlbumsProps {
@@ -84,7 +84,7 @@ export const RecentAlbums: React.FC<RecentAlbumsProps> = ({
                 <AlbumLink artist={album.artist} album={album.album} />
               </div>
               <div className='dashboard-album-artist'>
-                <ArtistLink artist={album.artist} />
+                <ArtistCreditLinks credit={album.artist} />
               </div>
             </div>
             <div className='dashboard-album-time'>

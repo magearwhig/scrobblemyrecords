@@ -5,6 +5,7 @@ import {
   MissingArtist,
 } from '../../shared/types';
 import { stripDiscogsSuffix } from '../../shared/utils/albumMapping';
+import { listeningEntries } from '../utils/historyPlays';
 import { createLogger } from '../utils/logger';
 
 import { ArtistNameResolver } from './artistNameResolver';
@@ -14,7 +15,7 @@ import { PlayIdentityService } from './playIdentity/service';
 import { ScrobbleHistoryStorage } from './scrobbleHistoryStorage';
 
 type ArtistResolver = Pick<ArtistNameResolver, 'resolveArtist'> &
-  Partial<Pick<ArtistNameResolver, 'resolveArtistMulti'>>;
+  Partial<Pick<ArtistNameResolver, 'resolveArtistMulti' | 'splitCredit'>>;
 
 /**
  * Service for analyzing listening patterns and generating analytics
@@ -62,6 +63,55 @@ export class AnalyticsService {
   setArtistNameResolver(resolver: ArtistResolver): void {
     this.artistNameResolver = resolver;
     this.playIdentity.setArtistNameResolver(resolver);
+  }
+
+  /**
+   * Plays, albums and last play per artist, by the artists each play counts
+   * for (play identity): a split credit or a split record counts for each
+   * of its artists, as in Top Artists
+   */
+  private async artistStats(
+    collection: CollectionItem[]
+  ): Promise<
+    Map<string, { playCount: number; albumCount: number; lastPlayed: number }>
+  > {
+    const index = await this.historyStorage.getIndex();
+    const stats = new Map<
+      string,
+      { playCount: number; albums: Set<string>; lastPlayed: number }
+    >();
+    if (!index) return new Map();
+    const identity = await this.playIdentity.resolver(collection);
+    for (const { artist, album, entry } of listeningEntries(index)) {
+      for (const play of entry.plays) {
+        const target = play.track
+          ? identity.play(artist, album, play.track)
+          : album === null
+            ? identity.play(artist, null, '')
+            : identity.album(artist, album);
+        for (const key of target.artistKeys) {
+          const row = stats.get(key) ?? {
+            playCount: 0,
+            albums: new Set<string>(),
+            lastPlayed: 0,
+          };
+          row.playCount++;
+          if (target.albumKey !== null) row.albums.add(target.albumKey);
+          row.lastPlayed = Math.max(row.lastPlayed, play.timestamp);
+          stats.set(key, row);
+        }
+      }
+    }
+    return new Map(
+      Array.from(stats, ([key, row]) => [
+        key,
+        {
+          playCount: row.playCount,
+          albumCount: row.albums.size,
+          lastPlayed: row.lastPlayed,
+        },
+      ])
+    );
   }
 
   /**
@@ -365,7 +415,7 @@ export class AnalyticsService {
     collection: CollectionItem[],
     limit: number = 20
   ): Promise<MissingArtist[]> {
-    const uniqueArtists = await this.historyStorage.getUniqueArtists();
+    const uniqueArtists = await this.artistStats(collection);
     if (uniqueArtists.size === 0) {
       return [];
     }
@@ -445,7 +495,7 @@ export class AnalyticsService {
   /**
    * Get a summary of listening analytics
    */
-  async getAnalyticsSummary(): Promise<{
+  async getAnalyticsSummary(collection: CollectionItem[] = []): Promise<{
     hasHistory: boolean;
     totalScrobbles: number;
     uniqueAlbums: number;
@@ -457,7 +507,7 @@ export class AnalyticsService {
     };
   }> {
     const stats = await this.historyStorage.getStorageStats();
-    const uniqueArtists = await this.historyStorage.getUniqueArtists();
+    const uniqueArtists = await this.artistStats(collection);
     const topArtistsMap = await this.getTopArtistsMap(10);
 
     const hourlyDist = await this.historyStorage.getHourlyDistribution();

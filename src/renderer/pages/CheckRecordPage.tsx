@@ -8,7 +8,7 @@ import {
   RecordCheckWant,
 } from '../../shared/types';
 import AlbumLink from '../components/AlbumLink';
-import ArtistLink from '../components/ArtistLink';
+import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import { Badge, BadgeVariant } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -170,7 +170,7 @@ const ResultCard: React.FC<{
             <AlbumLink artist={group.artist} album={group.title} />
           </h2>
           <p>
-            <ArtistLink artist={group.artist} />
+            <ArtistCreditLinks credit={group.artist} />
             {group.year ? ` · ${group.year}` : ''}
           </p>
           <Badge variant={headline.variant}>{headline.label}</Badge>

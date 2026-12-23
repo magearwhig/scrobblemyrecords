@@ -43,6 +43,11 @@ import { useAuth } from '../context/AuthContext';
 import { useHistorySynced } from '../hooks/useHistorySynced';
 import { navigate, ROUTES } from '../routes';
 import { getApiService } from '../services/api';
+import {
+  artistsOfCredit,
+  listOfArtists,
+  useSplitCredit,
+} from '../utils/artistCredits';
 import { formatLocalTimeClean, formatRelativeTime } from '../utils/dateUtils';
 import { backLink, openAlbum, recordPage } from '../utils/detailLinks';
 import { createLogger } from '../utils/logger';
@@ -165,6 +170,10 @@ const ReleaseDetailsPage: React.FC = () => {
     hasMapping: boolean;
     isOriginal: boolean;
   } | null>(null);
+  // The artists a credit of several artists counts for, when it's split
+  // Split here before the new splits load (a split made elsewhere loads)
+  const [justSplit, setJustSplit] = useState<string[] | null>(null);
+  const splitCredit = useSplitCredit(release?.artist) ?? justSplit;
   const [showDisambiguationWarning, setShowDisambiguationWarning] =
     useState(false);
   const [disambiguationArtists, setDisambiguationArtists] = useState<string[]>(
@@ -231,6 +240,7 @@ const ReleaseDetailsPage: React.FC = () => {
   useEffect(() => {
     if (release?.artist) {
       loadArtistMapping(release.artist);
+      setJustSplit(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [release?.artist]);
@@ -451,6 +461,18 @@ const ReleaseDetailsPage: React.FC = () => {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  /** Count this record for each artist of its credit */
+  const handleCountForEachArtist = async () => {
+    if (!release) return;
+    const artists = artistsOfCredit(release.artist);
+    try {
+      await api.addCompoundArtistMapping(release.artist, artists);
+      setJustSplit(artists);
+    } catch (error) {
+      logger.warn('Failed to split the credit', error);
     }
   };
 
@@ -1009,12 +1031,43 @@ const ReleaseDetailsPage: React.FC = () => {
               {release.title}
             </h1>
             <p className='detail-page-meta album-detail-artist-line'>
-              by <ArtistLink artist={release.artist} />
+              by{' '}
+              {splitCredit ? (
+                // Each artist's own page; the credit's page is the first one's
+                splitCredit.map((name, i) => (
+                  <React.Fragment key={name}>
+                    {i > 0 && ', '}
+                    <ArtistLink artist={name} />
+                  </React.Fragment>
+                ))
+              ) : (
+                <ArtistLink artist={release.artist} />
+              )}
               {artistMapping && artistMapping.hasMapping && (
                 <span className='release-details-artist-mapping'>
                   {' '}
                   &middot; scrobbles as {artistMapping.lastfmName}
                 </span>
+              )}
+              {splitCredit ? (
+                <span className='release-details-artist-mapping'>
+                  {' '}
+                  &middot;{' '}
+                  <a href='#settings?tab=mappings'>
+                    counts for {listOfArtists(splitCredit)}
+                  </a>
+                </span>
+              ) : (
+                artistsOfCredit(release.artist).length > 1 && (
+                  <Button
+                    size='small'
+                    variant='secondary'
+                    className='release-details-split-credit'
+                    onClick={handleCountForEachArtist}
+                  >
+                    Count for each artist
+                  </Button>
+                )
               )}
             </p>
             <p className='detail-page-meta'>

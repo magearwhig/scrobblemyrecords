@@ -15,6 +15,7 @@ import { Button } from '../components/ui/Button';
 import { AlbumCardSkeleton, ListItemSkeleton } from '../components/ui/Skeleton';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import { useLinkArtistsModal } from '../hooks/useLinkArtistsModal';
 import { getApiService } from '../services/api';
 import { createLogger } from '../utils/logger';
 import {
@@ -55,6 +56,7 @@ const DiscoveryPage: React.FC = () => {
   const [searchResults, setSearchResults] = useState<CollectionItem[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [mappingInProgress, setMappingInProgress] = useState(false);
+  const [askLink, LinkModal] = useLinkArtistsModal();
 
   // Monitor list state - track which albums are being added
   const [addingToMonitored, setAddingToMonitored] = useState<Set<string>>(
@@ -211,6 +213,12 @@ const DiscoveryPage: React.FC = () => {
 
   // Create mapping from selected collection item
   const handleSelectMapping = async (item: CollectionItem) => {
+    // A record by another artist name asks about the artists first
+    const choice =
+      mappingModal.type === 'album' && mappingModal.historyAlbum
+        ? await askLink(mappingModal.historyArtist, item.release.artist)
+        : {};
+    if (!choice) return;
     try {
       setMappingInProgress(true);
 
@@ -221,6 +229,7 @@ const DiscoveryPage: React.FC = () => {
           collectionId: item.id,
           collectionArtist: item.release.artist,
           collectionAlbum: item.release.title,
+          ...choice,
         });
         // Remove from local state
         setMissingAlbums(prev =>
@@ -500,6 +509,7 @@ const DiscoveryPage: React.FC = () => {
           </Button>
         </ModalFooter>
       </Modal>
+      {LinkModal}
     </div>
   );
 };

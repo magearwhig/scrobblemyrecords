@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-7898%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8104%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -470,7 +470,8 @@ Find albums and artists you listen to but don't own on vinyl:
 
 **Missing Artists Tab:**
 - **Missing Artists**: Artists you love but don't have on vinyl. Artist name mappings and album mappings count: an artist you own under another spelling, or as one of the artists on a collaboration, isn't listed
-- **Compound artists**: Auto-detect only splits names joined by a comma or " x " ("Danny Brown, Quadeca"); "&" and "and" are left as one band ("Ted Leo and the Pharmacists"). A split you delete in Settings stays deleted
+- **Records by several artists** (Settings → Mappings): a record credited to several artists ("Aesop Rock, Blockhead") counts for each of them in Top Artists, rankings, History, Forgotten Artists, Emerging Favorites, Wrapped and each artist's page, without changing what's scrobbled. Totals count each play once. A play that lands on a split record counts for the record's artists whatever name it was scrobbled under, and a split record you own shows on each artist's page even unplayed. Nothing is split for you: **Find collaborations** lists the credits in your collection (and in plays linked to records) to tick, with group names (Lice) and one artist under two names left unticked; **Don't split** remembers a credit under any spelling. Add or edit one by hand there, or with **Count for each artist** on the record's page
+- **Linked plays**: linking plays to a record never changes what it scrobbles as unless you tick "Also scrobble records by … as …". When the names differ the link asks whether they're the same artist; untick it for another performer of a piece (the plays still count toward the record). Settings → Mappings → Plays linked to a record by another name changes the answer for existing links, and lists the scrobble names older versions made when plays were linked, to undo
 - **Play Count Sorting**: Prioritized by how often you listen
 - **Map to Collection**: Map artist to a release in your collection
 
@@ -821,6 +822,17 @@ Library > Crates: saved groups of albums you own that keep themselves up to date
 - **Elsewhere**: pin crates to What to Play, "Add to crate" on Release Details and Album Detail, "Save as crate" from Collection filters
 - Listening rules use Last.fm scrobbles from any source, so crates talk about scrobbles recorded, never about records played. Crates and suggestion history are included in backups
 
+### 🎵 Playlists
+Library > Playlists: saved song playlists that keep themselves up to date, like crates but for tracks. Example: Aesop Rock songs played fewer than 5 times, including ones never played.
+
+- **A song is one artist's track across every album it's on**: plays on the LP, the deluxe and a single add up. Plays are counted by play identity, so aliases, collaborations, split credits and track mappings count, and plays scrobbled without an album still count toward the song
+- **Songs from**: records you own (Discogs tracklists, so unplayed songs are included), plus songs you've played (default), plus the artist's albums and EPs from MusicBrainz (fetched in the background, cached, with progress shown)
+- **Rules** (all must match): artist, plays all time (at most / at least), plays in the last N days, last played, on a record you own (only / not)
+- **Sort**: fewest plays, most plays, album order, least recently played, title
+- **Leave out** songs you don't want (skits, alternate versions) and put them back later
+- **Export**: copy "Artist - Title" lines, download TXT (Soundiiz and similar services import it) or CSV with listening data, or play any song on Spotify
+- The page says how many owned records have a tracklist and how much of a discography has arrived, since a missing tracklist isn't zero plays
+
 ### 🔍 Check a Record
 Holding a record in a shop? **Check a Record** (the search box in the header, or "Holding a record?" on Home) answers "do I have this?" in one search across your collection, your Discogs wantlist, your monitored wants and your discard pile.
 - Search by artist and/or title (a few letters of each word is enough), or paste a Discogs release link or number
@@ -906,7 +918,7 @@ Protect your user-generated data with manual and automatic backups:
 - Dismissed album merge suggestions (from before Data Quality)
 - Data Quality: ignored issues and applied fixes (with what each changed, so Undo still works after a restore)
 - Track mappings (track names counted as another track, including album page merges)
-- Every page counts a play the same way, through one shared play identity service: lists of plays (Top Tracks, Albums and Artists, Forgotten Favorites, History, the artist and track pages, rankings over time, the dashboard) and a record's plays (the album page, Release Details, label pages, play counts on Collection, Wishlist and Seller Matches, coverage, Dusty Corners, Heavy Rotation, play suggestions, crates, Wrapped, Missing Albums). Rules apply in one order: track mappings (one saved on any version of an album applies to all of them, and can move a play to another album or artist), album mappings, artist aliases, then which record you own. Editions of a record ("(10th Anniversary Edition)", "(2011 - Remaster)", "- Disc 1") count as the record, and so does a collaboration's album scrobbled under one of its artists. A contract test checks the pages agree, and a lint rule stops new code from applying mappings itself (see `AGENTS.md`)
+- Every page counts a play the same way, through one shared play identity service: lists of plays (Top Tracks, Albums and Artists, Forgotten Favorites, History, the artist and track pages, rankings over time, the dashboard) and a record's plays (the album page, Release Details, label pages, play counts on Collection, Wishlist and Seller Matches, coverage, Dusty Corners, Heavy Rotation, play suggestions, crates, Wrapped, Missing Albums). Rules apply in one order: track mappings (one saved on any version of an album applies to all of them, and can move a play to another album or artist), album mappings, artist aliases, then which record you own. Editions of a record ("(10th Anniversary Edition)", "(2011 - Remaster)", "- Disc 1") count as the record, and so does a collaboration's album scrobbled under one of its artists. Lists by artist credit every artist of a split credit or split record (`artistKeys`); totals count the play once. A contract test checks the pages agree, and a lint rule stops new code from applying mappings itself (see `AGENTS.md`)
 - Compound-artist mappings
 - Labels you set for albums you don't own (label pages)
 - Unresolved history: album assignments for albumless plays, hidden tracks, and excluded artists

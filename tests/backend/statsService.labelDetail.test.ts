@@ -231,8 +231,9 @@ describe('StatsService.getLabelDetail', () => {
   it('credits each artist of a collaboration but counts the play once', async () => {
     service.setArtistNameResolver({
       resolveArtist: (name: string) => name.toLowerCase(),
-      resolveArtistMulti: (name: string) =>
-        name.toLowerCase() === 'a, b' ? ['a', 'b'] : [name.toLowerCase()],
+      // "A, B" is split by a compound artist mapping
+      splitCredit: (name: string) =>
+        name.toLowerCase() === 'a, b' ? ['a', 'b'] : undefined,
       getDisplayName: (name: string) => name.toUpperCase(),
     } as unknown as ArtistNameResolver);
     historyStorage.getIndex.mockResolvedValue(
@@ -252,7 +253,6 @@ describe('StatsService.getLabelDetail', () => {
   it('title-cases artist names the resolver has no display spelling for', async () => {
     service.setArtistNameResolver({
       resolveArtist: (name: string) => name.toLowerCase(),
-      resolveArtistMulti: (name: string) => [name.toLowerCase()],
       // No preferred spelling recorded: the lowercase key comes back
       getDisplayName: (name: string) => name,
     } as unknown as ArtistNameResolver);
@@ -518,11 +518,6 @@ describe('StatsService.getLabelDetail', () => {
           name.toLowerCase() === 'the afghan whigs'
             ? 'afghan whigs'
             : name.toLowerCase(),
-        resolveArtistMulti: (name: string) => [
-          name.toLowerCase() === 'the afghan whigs'
-            ? 'afghan whigs'
-            : name.toLowerCase(),
-        ],
         getDisplayName: (name: string) => name,
       } as unknown as ArtistNameResolver);
       historyStorage.getIndex.mockResolvedValue(

@@ -36,6 +36,8 @@ interface Part {
 
 interface Tally {
   artistKey: string;
+  /** Albums and tracks: every artist they count for (PlayIdentity.artistKeys) */
+  artistKeys: readonly string[];
   artists: TrackSpellings;
   /** Albums: the album's spellings. Tracks: the track's */
   names: TrackSpellings;
@@ -89,11 +91,22 @@ export interface EmergingFavoritesOptions {
   now: number;
   /** Display casing for lowercased history names */
   display: (name: string) => string;
+  /**
+   * The name of an artist a split credit counts for (an artist key, see
+   * PlayIdentity.artistKeys); the key itself when not given
+   */
+  artistName?: (artistKey: string) => string;
 }
 
-function newTally(artistKey: string, timestamp: number, weeks: number): Tally {
+function newTally(
+  artistKey: string,
+  artistKeys: readonly string[],
+  timestamp: number,
+  weeks: number
+): Tally {
   return {
     artistKey,
+    artistKeys,
     artists: new TrackSpellings(),
     names: new TrackSpellings(),
     album: null,
@@ -146,6 +159,7 @@ export function findEmergingFavorites(
   options: EmergingFavoritesOptions
 ): EmergingFavoritesRows {
   const { windowDays, minPlays, now, display } = options;
+  const artistName = options.artistName ?? ((key: string) => key);
   const cutoff = now - windowDays * DAY;
   const weekCount = Math.max(1, Math.ceil(windowDays / 7));
   const tallies: Record<EmergingFavoriteKind, Map<string, Tally>> = {
@@ -171,15 +185,19 @@ export function findEmergingFavorites(
       const count = (
         kind: EmergingFavoriteKind,
         key: string | null,
-        name: string | null
+        name: string | null,
+        // An artist row: that artist and their name; else the play's
+        credited?: { key: string; name: string }
       ): Tally | undefined => {
         if (key === null || name === null) return undefined;
         let tally = tallies[kind].get(key);
         if (!tally) {
-          tally = newTally(p.artistKey, ts, weekCount);
+          tally = credited
+            ? newTally(credited.key, [credited.key], ts, weekCount)
+            : newTally(p.artistKey, p.artistKeys, ts, weekCount);
           tallies[kind].set(key, tally);
         }
-        tally.artists.add(p.artist);
+        tally.artists.add(credited?.name ?? p.artist);
         tally.names.add(name);
         tally.first = Math.min(tally.first, ts);
         tally.last = Math.max(tally.last, ts);
@@ -202,7 +220,16 @@ export function findEmergingFavorites(
         return tally;
       };
 
-      const artistTally = count('artists', p.artistKey, p.artist);
+      // Each artist the play counts for (a split credit or record)
+      const artistTallies = p.artistKeys.map(key => {
+        // As scrobbled only when the play counts for that one artist: a
+        // split credit can also be another name for one of its artists
+        const name =
+          p.artistKeys.length === 1 && key === p.artistKey
+            ? p.artist
+            : artistName(key);
+        return count('artists', key, name, { key, name });
+      });
       const albumTally = count('albums', p.albumKey, p.album);
       const trackTally = count(
         'tracks',
@@ -211,18 +238,20 @@ export function findEmergingFavorites(
       );
       if (trackTally) trackTally.album = p.album;
 
-      if (artistTally && p.album !== null && p.albumKey !== null) {
-        addPart(
-          artistTally.albums,
-          p.albumKey,
-          p.artist,
-          p.album,
-          null,
-          p.collectionItem
-        );
+      for (const artistTally of artistTallies) {
+        if (artistTally && p.album !== null && p.albumKey !== null) {
+          addPart(
+            artistTally.albums,
+            p.albumKey,
+            p.artist,
+            p.album,
+            null,
+            p.collectionItem
+          );
+        }
       }
       if (play.track) {
-        for (const tally of [artistTally, albumTally]) {
+        for (const tally of [...artistTallies, albumTally]) {
           if (tally)
             addPart(
               tally.tracks,
@@ -300,7 +329,8 @@ export function findEmergingFavorites(
       return row;
     }
 
-    row.knownArtist = artistFirst(tally.artistKey) < cutoff;
+    // Known when any artist it counts for was played before the window
+    row.knownArtist = tally.artistKeys.some(key => artistFirst(key) < cutoff);
     const record = mostPlayedRecord(tally);
     if (record) row.ownedRecord = record;
     if (kind === 'albums') {

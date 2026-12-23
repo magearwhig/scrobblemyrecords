@@ -832,3 +832,300 @@ describe('merged album owned through a respelled version', () => {
     ).toBeUndefined();
   });
 });
+
+describe('compound credits (artistKeys)', () => {
+  const garbology = item(1, 'Aesop Rock, Blockhead', 'Garbology');
+  const skelethon = item(2, 'Aesop Rock', 'Skelethon');
+  const askAnyone = item(
+    3,
+    'Aesop Rock, Homeboy Sandman, Lice (9)',
+    'Ask Anyone'
+  );
+  const sameMan = item(4, 'The Genius, GZA', 'Liquid Swords');
+  const andWeAreHere = item(5, 'M Slago, Homeboy Sandman', 'And We Are Here');
+  // Configured splits (compound artist mappings), by lowercased credit
+  const splits: Record<string, string[]> = {
+    'aesop rock, blockhead': ['aesop rock', 'blockhead'],
+    'aesop rock, homeboy sandman, lice': [
+      'aesop rock',
+      'homeboy sandman',
+      'lice',
+    ],
+    // Two names of one artist collapse to one key
+    'the genius, gza': ['gza'],
+    'm slago, homeboy sandman': ['m slago', 'homeboy sandman'],
+  };
+  const resolve = createPlayIdentityResolver({
+    albumMappings: [
+      albumMapping(
+        'aesop rock',
+        'garbology',
+        'Aesop Rock, Blockhead',
+        'Garbology',
+        1
+      ),
+      albumMapping(
+        'lice',
+        'ask anyone',
+        askAnyone.release.artist,
+        'Ask Anyone',
+        3
+      ),
+    ],
+    mapTrack: trackMapperFrom([
+      {
+        historyArtist: 'aesop rock',
+        historyAlbum: 'skelethon',
+        historyTrack: 'moved',
+        cacheArtist: 'Aesop Rock, Blockhead',
+        cacheAlbum: 'Garbology',
+        cacheTrack: 'Moved',
+        createdAt: 1,
+      },
+    ]),
+    trackMappings: [
+      {
+        historyArtist: 'aesop rock',
+        historyAlbum: 'skelethon',
+        historyTrack: 'moved',
+        cacheArtist: 'Aesop Rock, Blockhead',
+        cacheAlbum: 'Garbology',
+        cacheTrack: 'Moved',
+        createdAt: 1,
+      },
+    ],
+    resolveArtist: name =>
+      name.toLowerCase() === 'the genius' ? 'gza' : name.toLowerCase(),
+    splitCredit: name => splits[name.toLowerCase().replace(/\s*\(\d+\)/g, '')],
+    collection: [garbology, skelethon, askAnyone, sameMan, andWeAreHere],
+    fuzzyKey: (artist, album) =>
+      `${artist.toLowerCase()}|${album.toLowerCase()}`,
+  });
+
+  it('a play scrobbled under a split credit counts for each artist', () => {
+    const p = resolve.play(
+      'M Slago, Homeboy Sandman',
+      'And We Are Here',
+      'Visitor'
+    );
+
+    expect(p.artistKeys).toEqual(['m slago', 'homeboy sandman']);
+    // Albums and tracks still group under the credit
+    expect(p.artistKey).toBe('m slago, homeboy sandman');
+  });
+
+  it('a play that is not split counts for its own artist', () => {
+    expect(
+      resolve.play('Aesop Rock', 'Skelethon', 'Zero Dark Thirty').artistKeys
+    ).toEqual(['aesop rock']);
+  });
+
+  it("a play that lands on a split record counts for the record's artists", () => {
+    // Scrobbled as Aesop Rock (an artist mapping), linked by an album mapping
+    expect(
+      resolve.play('Aesop Rock', 'Garbology', 'Jazz Hands').artistKeys
+    ).toEqual(['aesop rock', 'blockhead']);
+    // Matched by its title under one of its artists
+    expect(
+      resolve.play('Blockhead', 'Garbology', 'Jazz Hands').artistKeys
+    ).toEqual(['aesop rock', 'blockhead']);
+  });
+
+  it("the record's artists replace a scrobbled artist who isn't one of them", () => {
+    const p = resolve.play('Lice', 'Ask Anyone', 'Ask Anyone');
+
+    expect(p.collectionItem).toBe(askAnyone);
+    expect(p.artistKeys).toEqual(['aesop rock', 'homeboy sandman', 'lice']);
+  });
+
+  it('two names of one artist count once', () => {
+    expect(
+      resolve.play('The Genius, GZA', 'Liquid Swords', 'Duel').artistKeys
+    ).toEqual(['gza']);
+  });
+
+  it('a track mapping that moves a play onto a split record credits its artists', () => {
+    expect(resolve.play('aesop rock', 'skelethon', 'moved').artistKeys).toEqual(
+      ['aesop rock', 'blockhead']
+    );
+  });
+
+  it('a play with no album by a split credit counts for each artist', () => {
+    expect(
+      resolve.play('Aesop Rock, Blockhead', null, 'Loose').artistKeys
+    ).toEqual(['aesop rock', 'blockhead']);
+  });
+
+  it('an album identity carries the same credit', () => {
+    expect(resolve.album('aesop rock', 'garbology').artistKeys).toEqual([
+      'aesop rock',
+      'blockhead',
+    ]);
+    expect(resolve.album('aesop rock', 'skelethon').artistKeys).toEqual([
+      'aesop rock',
+    ]);
+  });
+
+  it('a split record is owned by each of its artists, played or not', () => {
+    expect(resolve.ownedByArtist('Homeboy Sandman')).toEqual(
+      expect.arrayContaining([askAnyone, andWeAreHere])
+    );
+    expect(resolve.ownedByArtist('Blockhead')).toEqual([garbology]);
+    expect(resolve.ownedByArtist('M Slago')).toEqual([andWeAreHere]);
+  });
+
+  it('without splits every play counts for its own artist only', () => {
+    const plain = createPlayIdentityResolver({
+      albumMappings: [],
+      mapTrack: trackMapperFrom([]),
+      resolveArtist: name => name.toLowerCase(),
+      collection: [garbology],
+      fuzzyKey: (artist, album) =>
+        `${artist.toLowerCase()}|${album.toLowerCase()}`,
+    });
+
+    expect(
+      plain.play('Aesop Rock, Blockhead', 'Garbology', 'X').artistKeys
+    ).toEqual(['aesop rock, blockhead']);
+    expect(plain.ownedByArtist('Blockhead')).toEqual([]);
+  });
+
+  describe('mayCredit (which history albums can count for an artist)', () => {
+    const forBlockhead = resolve.mayCredit('blockhead');
+
+    it('accepts an album scrobbled under a split credit', () => {
+      expect(
+        resolve.mayCredit('homeboy sandman')(
+          'M Slago, Homeboy Sandman',
+          'And We Are Here'
+        )
+      ).toBe(true);
+    });
+
+    it('accepts an album that lands on a split record', () => {
+      expect(forBlockhead('aesop rock', 'garbology')).toBe(true);
+    });
+
+    it('accepts an album a track mapping moves plays from', () => {
+      expect(forBlockhead('aesop rock', 'skelethon')).toBe(true);
+    });
+
+    it('rejects an album by an artist with no moves onto the record', () => {
+      expect(forBlockhead('homeboy sandman', 'humble pi')).toBe(false);
+    });
+
+    it('accepts plays with no album by a split credit', () => {
+      expect(forBlockhead('Aesop Rock, Blockhead', null)).toBe(true);
+      expect(forBlockhead('aesop rock', null)).toBe(false);
+    });
+  });
+});
+
+describe('a link that credits the plays to the record’s artist', () => {
+  // A streaming service scrobbled Run The Jewels' RTJ4 as El-P's
+  const rtj4 = item(15872784, 'Run The Jewels', 'Run The Jewels 4');
+  const cancer4Cure = item(3657694, 'EL-P', 'Cancer 4 Cure');
+  const misnamed: AlbumMapping = {
+    ...albumMapping(
+      'el-p',
+      'rtj4',
+      'Run The Jewels',
+      'Run The Jewels 4',
+      15872784
+    ),
+    sameArtist: false,
+    creditRecordArtist: true,
+  };
+  const resolve = resolverWith({
+    albumMappings: [
+      misnamed,
+      albumMapping(
+        'run the jewels',
+        'rtj4',
+        'Run The Jewels',
+        'Run The Jewels 4',
+        15872784
+      ),
+    ],
+    collection: [rtj4, cancer4Cure],
+  });
+
+  it("counts those plays for the record's artist, as the record", () => {
+    const p = resolve.play('El-P', 'RTJ4', 'ooh la la');
+    expect(p.artist).toBe('Run The Jewels');
+    expect(p.artistKey).toBe('run the jewels');
+    expect(p.artistKeys).toEqual(['run the jewels']);
+    expect(p.collectionItem).toBe(rtj4);
+    // The same track as the plays scrobbled under Run The Jewels
+    expect(p.trackKey).toBe(
+      resolve.play('Run The Jewels', 'RTJ4', 'ooh la la').trackKey
+    );
+    // What was scrobbled stays known, for fixing it again
+    expect(p.albumSource).toEqual({ artist: 'El-P', album: 'RTJ4' });
+  });
+
+  it("leaves the plays' artist's other albums with them", () => {
+    const p = resolve.play('El-P', 'Cancer 4 Cure', 'tougher colder killer');
+    expect(p.artistKeys).toEqual(['el-p']);
+    expect(resolve.album('El-P', 'RTJ4').artistKeys).toEqual([
+      'run the jewels',
+    ]);
+  });
+
+  it("doesn't make the record one of the plays' artist's records", () => {
+    expect(resolve.ownedByArtist('El-P')).toEqual([cancer4Cure]);
+    expect(resolve.ownedByArtist('Run The Jewels')).toEqual([rtj4]);
+    expect(resolve.mayCredit('el-p')('el-p', 'rtj4')).toBe(false);
+    expect(resolve.mayCredit('run the jewels')('el-p', 'rtj4')).toBe(true);
+  });
+
+  it('only on that link: a different-artists link keeps the plays’ artist', () => {
+    const different = resolverWith({
+      albumMappings: [{ ...misnamed, creditRecordArtist: undefined }],
+      collection: [rtj4, cancer4Cure],
+    });
+    const p = different.play('El-P', 'RTJ4', 'ooh la la');
+    expect(p.artistKeys).toEqual(['el-p']);
+    expect(p.collectionItem).toBe(rtj4);
+  });
+});
+
+it("credits the record's artist even when the collection isn't loaded", () => {
+  const resolve = resolverWith({
+    albumMappings: [
+      {
+        ...albumMapping(
+          'el-p',
+          'rtj4',
+          'Run The Jewels',
+          'Run The Jewels 4',
+          1
+        ),
+        sameArtist: false,
+        creditRecordArtist: true,
+      },
+    ],
+    collection: [],
+  });
+  expect(resolve.play('El-P', 'RTJ4', 'ooh la la').artistKeys).toEqual([
+    'run the jewels',
+  ]);
+});
+
+it("credits the record's artist by its Last.fm name, Discogs number and all", () => {
+  const resolve = resolverWith({
+    albumMappings: [
+      {
+        ...albumMapping('someone', 'x', 'Destroyer (4)', 'Kaputt', 1),
+        sameArtist: false,
+        creditRecordArtist: true,
+      },
+    ],
+    collection: [],
+    lastfmArtistOf: name =>
+      name === 'Destroyer (4)' ? 'Destroyer (band)' : name,
+  });
+  expect(resolve.play('someone', 'x', 'kaputt').artist).toBe(
+    'Destroyer (band)'
+  );
+});

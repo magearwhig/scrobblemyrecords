@@ -7,7 +7,7 @@ import { navigate } from '../../routes';
 import { openRecord } from '../../utils/detailLinks';
 import { playAlbumOnSpotify } from '../../utils/spotifyUtils';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import './DustyCornersSection.css';
 
 interface DustyCornersSectionProps {
@@ -158,7 +158,7 @@ export const DustyCornersSection: React.FC<DustyCornersSectionProps> = ({
                 <AlbumLink artist={album.artist} album={album.album} />
               </div>
               <div className='dusty-corners-artist' title={album.artist}>
-                <ArtistLink artist={album.artist} />
+                <ArtistCreditLinks credit={album.artist} />
               </div>
               <div className='dusty-corners-last-played'>
                 {formatLastPlayed(album)}

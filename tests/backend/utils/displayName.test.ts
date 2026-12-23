@@ -18,6 +18,11 @@ describe('toDisplayName', () => {
     ['rocky ii', 'Rocky II'],
     ['dr. dog', 'Dr. Dog'],
     ['élan vital', 'Élan Vital'],
+    ["can't help falling in love", "Can't Help Falling in Love"],
+    ["don't stop believin'", "Don't Stop Believin'"],
+    ['it’s a beautiful day', 'It’s a Beautiful Day'],
+    ["'til tuesday", "'Til Tuesday"],
+    ['"heroes"', '"Heroes"'],
   ])('title-cases %s', (input, expected) => {
     expect(toDisplayName(input)).toBe(expected);
   });

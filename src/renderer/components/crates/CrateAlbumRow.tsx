@@ -23,7 +23,7 @@ import {
   formatScrobbleMatch,
 } from '../../../shared/utils/crateReasons';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Badge, BadgeVariant, Button, IconButton } from '../ui';
 
 import CrateCover from './CrateCover';
@@ -180,7 +180,10 @@ const CrateAlbumRow: React.FC<CrateAlbumRowProps> = ({
             album={album.album}
             className='crate-album-title'
           />
-          <ArtistLink artist={album.artist} className='crate-album-artist' />
+          <ArtistCreditLinks
+            credit={album.artist}
+            className='crate-album-artist'
+          />
         </div>
 
         <div className='crate-album-meta'>

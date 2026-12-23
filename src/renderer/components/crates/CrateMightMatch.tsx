@@ -5,7 +5,7 @@ import { CrateEvaluation, CrateRule } from '../../../shared/types';
 import { phraseCount } from '../../../shared/utils/crateCopy';
 import { formatUnknownCount } from '../../../shared/utils/crateReasons';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 
 import './CrateMightMatch.css';
 
@@ -63,7 +63,7 @@ const CrateMightMatch: React.FC<CrateMightMatchProps> = ({
                   {entry.sample.slice(0, 3).map((album, i) => (
                     <React.Fragment key={album.albumKey}>
                       {i > 0 && ', '}
-                      <ArtistLink artist={album.artist} /> –{' '}
+                      <ArtistCreditLinks credit={album.artist} /> –{' '}
                       <AlbumLink artist={album.artist} album={album.album} />
                     </React.Fragment>
                   ))}

@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 
 import { RecommendationResult } from '../../../shared/types';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button } from '../ui/Button';
 import { ProgressBar } from '../ui/ProgressBar';
 
@@ -61,7 +61,7 @@ const RecommendationCard: React.FC<RecommendationCardProps> = React.memo(
             {release.title}
           </button>
           <div className='recommendation-card__artist'>
-            <ArtistLink artist={release.artist} />
+            <ArtistCreditLinks credit={release.artist} />
           </div>
           {!!release.year && (
             <div className='recommendation-card__year'>{release.year}</div>

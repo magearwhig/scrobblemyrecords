@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 
+import { CollectionItem } from '../../shared/types';
 import { ArtistNameResolver } from '../services/artistNameResolver';
 import { CompoundArtistMappingService } from '../services/compoundArtistMappingService';
 import { MappingService } from '../services/mappingService';
@@ -8,7 +9,15 @@ import { logger } from '../utils/logger';
 export function createCompoundArtistRouter(
   compoundMappingService: CompoundArtistMappingService,
   mappingService: MappingService,
-  artistNameResolver?: ArtistNameResolver
+  artistNameResolver?: ArtistNameResolver,
+  options: {
+    /** The cached collection, whose credits are suggested first */
+    loadCollection?: () => Promise<CollectionItem[]>;
+    /** The name a credit scrobbles under (artist mapping), or null */
+    scrobbleNameOf?: (credit: string) => string | null;
+    /** After a split is added, removed or dismissed (clear caches) */
+    onChange?: () => void;
+  } = {}
 ) {
   const router = Router();
 
@@ -68,6 +77,7 @@ export function createCompoundArtistRouter(
         false
       );
       await artistNameResolver?.rebuild();
+      options.onChange?.();
 
       res.json({
         success: true,
@@ -104,6 +114,7 @@ export function createCompoundArtistRouter(
       }
 
       await artistNameResolver?.rebuild();
+      options.onChange?.();
 
       res.json({
         success: true,
@@ -124,29 +135,75 @@ export function createCompoundArtistRouter(
     }
   });
 
-  // Trigger auto-detection from album mappings
-  router.post('/auto-detect', async (_req: Request, res: Response) => {
+  /**
+   * GET /candidates: credits of several artists you could split, from your
+   * collection and then from plays linked to records. Nothing is split here.
+   * Each comes with its records, the name it scrobbles under (an artist
+   * mapping) and whether its parts are one artist under two names.
+   */
+  router.get('/candidates', async (_req: Request, res: Response) => {
     try {
+      const collection = (await options.loadCollection?.()) ?? [];
       const albumMappings = await mappingService.getAllAlbumMappings();
-      const detected =
-        await compoundMappingService.autoDetectFromAlbumMappings(albumMappings);
-
-      if (detected > 0) {
-        await artistNameResolver?.rebuild();
+      const credits = collection.map(item => item.release.artist);
+      const found = await compoundMappingService.findCandidates([
+        ...credits,
+        ...albumMappings.map(m => m.historyArtist),
+      ]);
+      const recordsOf = new Map<string, string[]>();
+      for (const item of collection) {
+        const key = item.release.artist.toLowerCase();
+        const titles = recordsOf.get(key) ?? [];
+        if (!titles.includes(item.release.title)) {
+          titles.push(item.release.title);
+        }
+        recordsOf.set(key, titles);
       }
-
-      res.json({
-        success: true,
-        data: { detected },
-      });
+      const candidates = found.map(({ compoundName, components }) => ({
+        compoundName,
+        components,
+        records: recordsOf.get(compoundName.toLowerCase()) ?? [],
+        scrobblesAs: options.scrobbleNameOf?.(compoundName) ?? null,
+        oneArtist:
+          !!artistNameResolver &&
+          components.every(part =>
+            artistNameResolver.areSameArtist(part, components[0])
+          ),
+      }));
+      res.json({ success: true, data: { candidates } });
     } catch (error) {
-      logger.error('Error auto-detecting compound artists:', error);
+      logger.error('Error finding compound artist candidates:', error);
       res.status(500).json({
         success: false,
         error:
           error instanceof Error
             ? error.message
-            : 'Failed to auto-detect compound artists',
+            : 'Failed to find compound artist candidates',
+      });
+    }
+  });
+
+  /** POST /dismiss: never split this credit, and stop suggesting it */
+  router.post('/dismiss', async (req: Request, res: Response) => {
+    try {
+      const { compoundName } = req.body ?? {};
+      if (typeof compoundName !== 'string' || !compoundName.trim()) {
+        return res
+          .status(400)
+          .json({ success: false, error: 'compoundName is required' });
+      }
+      await compoundMappingService.dismiss(compoundName.trim());
+      await artistNameResolver?.rebuild();
+      options.onChange?.();
+      res.json({ success: true });
+    } catch (error) {
+      logger.error('Error dismissing compound artist:', error);
+      res.status(500).json({
+        success: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Failed to dismiss compound artist',
       });
     }
   });

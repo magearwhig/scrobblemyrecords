@@ -422,6 +422,245 @@ describe('MappingService', () => {
     });
   });
 
+  describe('setAlbumMappingSameArtist (a link between different artists)', () => {
+    const planets = createAlbumMapping({
+      historyArtist: 'john williams/boston pops',
+      historyAlbum: 'the planets',
+      collectionId: 5607050,
+      collectionArtist: 'Gustav Holst, London Symphony Orchestra',
+      collectionAlbum: 'The Planets, Opus 32',
+    });
+
+    it('marks a link as between different artists and keeps it', async () => {
+      await service.addAlbumMapping(planets);
+
+      const found = await service.setAlbumMappingSameArtist(
+        'John Williams/Boston Pops',
+        'The Planets',
+        false
+      );
+
+      expect(found).toBe(true);
+      const [stored] = await service.getAllAlbumMappings();
+      expect(stored.sameArtist).toBe(false);
+      expect(stored.collectionId).toBe(5607050);
+      // Saved
+      const reloaded = new MappingService(fileStorage);
+      expect((await reloaded.getAllAlbumMappings())[0].sameArtist).toBe(false);
+    });
+
+    it('marking it the same artist again goes back to the default', async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      await service.setAlbumMappingSameArtist(
+        planets.historyArtist,
+        planets.historyAlbum,
+        true
+      );
+
+      const [stored] = await service.getAllAlbumMappings();
+      expect(stored.sameArtist).toBeUndefined();
+    });
+
+    it('is false for a link that does not exist', async () => {
+      expect(
+        await service.setAlbumMappingSameArtist('nobody', 'nothing', false)
+      ).toBe(false);
+    });
+
+    it('an album version merged into the link keeps it between different artists', async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      // The deluxe edition's plays merge into the linked album
+      await service.addAlbumMapping({
+        historyArtist: 'john williams/boston pops',
+        historyAlbum: 'the planets (deluxe)',
+        collectionId: 0,
+        collectionArtist: 'john williams/boston pops',
+        collectionAlbum: 'the planets',
+      });
+
+      const deluxe = (await service.getAllAlbumMappings()).find(
+        m => m.historyAlbum === 'the planets (deluxe)'
+      );
+      expect(deluxe?.collectionId).toBe(5607050);
+      expect(deluxe?.sameArtist).toBe(false);
+    });
+
+    it('linking the same plays to the same record again keeps the answer', async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      // e.g. merging album versions on the artist page rewrites every link
+      await service.addAlbumMappings([{ ...planets }]);
+
+      expect((await service.getAllAlbumMappings())[0].sameArtist).toBe(false);
+    });
+
+    it('linking them to another record starts afresh', async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      await service.addAlbumMappings([{ ...planets, collectionId: 99 }]);
+
+      expect(
+        (await service.getAllAlbumMappings())[0].sameArtist
+      ).toBeUndefined();
+    });
+
+    it("another version linked to the record takes the link's answer", async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      // The artist page's merge links every version of an owned album to
+      // the record directly, without saying whether it's the same artist
+      await service.addAlbumMappings([
+        { ...planets },
+        {
+          ...planets,
+          historyArtist: 'John Williams/Boston Pops',
+          historyAlbum: 'the planets (deluxe)',
+        },
+      ]);
+
+      const deluxe = (await service.getAllAlbumMappings()).find(
+        m => m.historyAlbum === 'the planets (deluxe)'
+      );
+      expect(deluxe?.collectionId).toBe(5607050);
+      expect(deluxe?.sameArtist).toBe(false);
+    });
+
+    it("a version linked to the record that says it's the same artist is", async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      await service.addAlbumMapping({
+        ...planets,
+        historyAlbum: 'the planets (deluxe)',
+        sameArtist: true,
+      });
+
+      const deluxe = (await service.getAllAlbumMappings()).find(
+        m => m.historyAlbum === 'the planets (deluxe)'
+      );
+      expect(deluxe?.sameArtist).not.toBe(false);
+    });
+
+    it("another artist's plays linked to the record don't take the answer", async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      await service.addAlbumMapping({
+        ...planets,
+        historyArtist: 'london symphony orchestra',
+      });
+
+      const lso = (await service.getAllAlbumMappings()).find(
+        m => m.historyArtist === 'london symphony orchestra'
+      );
+      expect(lso?.sameArtist).toBeUndefined();
+    });
+
+    it('a new link can say so when it is added', async () => {
+      await service.addAlbumMapping({ ...planets, sameArtist: false });
+
+      expect((await service.getAllAlbumMappings())[0].sameArtist).toBe(false);
+    });
+    describe("plays scrobbled under the wrong artist (credited to the record's)", () => {
+      const rtj4 = createAlbumMapping({
+        historyArtist: 'el-p',
+        historyAlbum: 'rtj4',
+        collectionId: 15872784,
+        collectionArtist: 'Run The Jewels',
+        collectionAlbum: 'Run The Jewels 4',
+      });
+
+      it('marks the link and keeps the artists apart', async () => {
+        await service.addAlbumMapping(rtj4);
+
+        await service.setAlbumMappingSameArtist('El-P', 'RTJ4', false, true);
+
+        const [stored] = await service.getAllAlbumMappings();
+        expect([stored.sameArtist, stored.creditRecordArtist]).toEqual([
+          false,
+          true,
+        ]);
+        const reloaded = new MappingService(fileStorage);
+        expect(
+          (await reloaded.getAllAlbumMappings())[0].creditRecordArtist
+        ).toBe(true);
+      });
+
+      it('going back to different artists or the same artist clears it', async () => {
+        await service.addAlbumMapping({
+          ...rtj4,
+          sameArtist: false,
+          creditRecordArtist: true,
+        });
+
+        await service.setAlbumMappingSameArtist('el-p', 'rtj4', false);
+        let [stored] = await service.getAllAlbumMappings();
+        expect([stored.sameArtist, stored.creditRecordArtist]).toEqual([
+          false,
+          undefined,
+        ]);
+
+        await service.setAlbumMappingSameArtist('el-p', 'rtj4', false, true);
+        await service.setAlbumMappingSameArtist('el-p', 'rtj4', true);
+        [stored] = await service.getAllAlbumMappings();
+        expect([stored.sameArtist, stored.creditRecordArtist]).toEqual([
+          undefined,
+          undefined,
+        ]);
+      });
+
+      it("linking it again keeps its own answer, not another version's", async () => {
+        await service.addAlbumMapping({
+          ...rtj4,
+          historyAlbum: 'rtj4 (deluxe)',
+          sameArtist: false,
+        });
+        await service.addAlbumMapping({
+          ...rtj4,
+          sameArtist: false,
+          creditRecordArtist: true,
+        });
+
+        await service.addAlbumMappings([{ ...rtj4 }]);
+
+        const m = (await service.getAllAlbumMappings()).find(
+          x => x.historyAlbum === 'rtj4'
+        );
+        expect(m?.creditRecordArtist).toBe(true);
+      });
+
+      it('another version linked or merged into the link takes the answer', async () => {
+        await service.addAlbumMapping({
+          ...rtj4,
+          sameArtist: false,
+          creditRecordArtist: true,
+        });
+
+        await service.addAlbumMappings([
+          { ...rtj4, historyAlbum: 'rtj4 (deluxe)' },
+          {
+            historyArtist: 'el-p',
+            historyAlbum: 'rtj4 [explicit]',
+            collectionId: 0,
+            collectionArtist: 'el-p',
+            collectionAlbum: 'rtj4',
+          },
+        ]);
+
+        for (const album of ['rtj4 (deluxe)', 'rtj4 [explicit]']) {
+          const m = (await service.getAllAlbumMappings()).find(
+            x => x.historyAlbum === album
+          );
+          expect([
+            m?.collectionId,
+            m?.sameArtist,
+            m?.creditRecordArtist,
+          ]).toEqual([15872784, false, true]);
+        }
+      });
+    });
+  });
+
   describe('removeAlbumMapping', () => {
     it('should remove existing album mapping', async () => {
       // Arrange

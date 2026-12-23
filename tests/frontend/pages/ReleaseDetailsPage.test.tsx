@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import { AppProvider } from '../../../src/renderer/context/AppContext';
 import { AuthProvider } from '../../../src/renderer/context/AuthContext';
 import ReleaseDetailsPage from '../../../src/renderer/pages/ReleaseDetailsPage';
+import { forgetSplitCredits } from '../../../src/renderer/utils/artistCredits';
 
 // Mock the API service
 const mockApiService = {
@@ -1722,4 +1723,128 @@ describe('ReleaseDetailsPage per-track play counts', () => {
     expect(await screen.findByText('2 plays')).toBeInTheDocument();
     expect(screen.getByText('1 play')).toBeInTheDocument();
   });
+});
+
+describe('ReleaseDetailsPage records by several artists', () => {
+  const api = mockApiService as typeof mockApiService & {
+    getCompoundArtistMappings: jest.Mock;
+    addCompoundArtistMapping: jest.Mock;
+  };
+
+  const showRecordBy = (artist: string) => {
+    const release = { ...mockRelease, artist };
+    mockLocalStorage.clear();
+    mockLocalStorage.setItem('selectedRelease', JSON.stringify(release));
+    mockApiService.getReleaseDetails.mockResolvedValue(release);
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Object.defineProperty(window, 'localStorage', {
+      value: localStorageMock,
+      writable: true,
+      configurable: true,
+    });
+    mockApiService.getAlbumHistory.mockResolvedValue({ found: false });
+    forgetSplitCredits();
+    api.getCompoundArtistMappings = jest.fn().mockResolvedValue({
+      mappings: [
+        {
+          compoundName: 'Aesop Rock, Blockhead',
+          components: ['Aesop Rock', 'Blockhead'],
+          autoDetected: false,
+          createdAt: 1,
+        },
+      ],
+      total: 1,
+    });
+    api.addCompoundArtistMapping = jest.fn().mockResolvedValue({});
+  });
+
+  it('says a split record counts for each of its artists', async () => {
+    showRecordBy('Aesop Rock, Blockhead');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+
+    expect(
+      await screen.findByText(/counts for Aesop Rock and Blockhead/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /count for each artist/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("links to each artist's page on a split record, not the credit's", async () => {
+    showRecordBy('Aesop Rock, Blockhead');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+    await screen.findByText(/counts for Aesop Rock and Blockhead/);
+
+    expect(
+      screen.getByRole('link', { name: 'View artist details for Aesop Rock' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', {
+        name: 'View artist details for Aesop Rock, Blockhead',
+      })
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('link', { name: 'View artist details for Blockhead' })
+    );
+    expect(mockLocalStorage.getItem('selectedArtist')).toBe('Blockhead');
+  });
+
+  it("names a split record's artists as the credit spells them", async () => {
+    api.getCompoundArtistMappings = jest.fn().mockResolvedValue({
+      mappings: [
+        {
+          compoundName: 'dr. dre, ice cube',
+          components: ['dr. dre', 'ice cube'],
+          autoDetected: true,
+          createdAt: 1,
+        },
+      ],
+      total: 1,
+    });
+    showRecordBy('Dr. Dre, Ice Cube');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+
+    expect(
+      await screen.findByRole('link', {
+        name: 'View artist details for Ice Cube',
+      })
+    ).toBeInTheDocument();
+  });
+
+  it('offers to count a collaboration for each of its artists', async () => {
+    showRecordBy('Billy Woods, Kenny Segal (2)');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: /count for each artist/i })
+    );
+
+    expect(api.addCompoundArtistMapping).toHaveBeenCalledWith(
+      'Billy Woods, Kenny Segal (2)',
+      ['Billy Woods', 'Kenny Segal']
+    );
+    expect(
+      await screen.findByText(/counts for Billy Woods and Kenny Segal/)
+    ).toBeInTheDocument();
+  });
+
+  it.each(['Test Artist', 'Bobby Bare, Jr.'])(
+    'offers nothing for one artist (%s)',
+    async artist => {
+      showRecordBy(artist);
+
+      renderWithProviders(<ReleaseDetailsPage />);
+      await screen.findByRole('heading', { name: mockRelease.title });
+
+      expect(
+        screen.queryByRole('button', { name: /count for each artist/i })
+      ).not.toBeInTheDocument();
+    }
+  );
 });

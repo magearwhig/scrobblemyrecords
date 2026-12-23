@@ -5,6 +5,7 @@ import {
   clearApiToken,
   setApiToken,
 } from '../../../src/renderer/services/apiToken';
+import { onCompoundMappingsChanged } from '../../../src/renderer/utils/compoundMappingEvents';
 import { PocketListOptions } from '../../../src/shared/types';
 
 // Sentinel payload returned as `data` in the standard envelope
@@ -162,11 +163,19 @@ const specs: EndpointSpec[] = [
     expected: DATA,
   },
   {
-    name: 'autoDetectCompoundArtists',
+    name: 'getCompoundArtistCandidates',
+    verb: 'get',
+    url: '/compound-artist-mappings/candidates',
+    call: api => api.getCompoundArtistCandidates(),
+    reply: { success: true, data: { candidates: [DATA] } },
+    expected: [DATA],
+  },
+  {
+    name: 'dismissCompoundArtist',
     verb: 'post',
-    url: '/compound-artist-mappings/auto-detect',
-    call: api => api.autoDetectCompoundArtists(),
-    expected: DATA,
+    url: '/compound-artist-mappings/dismiss',
+    call: api => api.dismissCompoundArtist('Prince, The New Power Generation'),
+    expected: RESOLVES,
   },
 
   // Album labels (label pages: albums you don't own)
@@ -490,6 +499,14 @@ const specs: EndpointSpec[] = [
         collectionAlbum: 'd',
       }),
     expected: undefined,
+  },
+  {
+    name: 'setAlbumMappingSameArtist',
+    verb: 'put',
+    url: '/suggestions/mappings/albums/same-artist',
+    call: api =>
+      api.setAlbumMappingSameArtist('john williams', 'the planets', false),
+    expected: RESOLVES,
   },
   {
     name: 'createAlbumMappingsBatch',
@@ -2015,5 +2032,27 @@ describe('ApiService.exportPocketList', () => {
     await expect(api.exportPocketList(options)).rejects.toThrow(
       'The PDF took too long to generate. Please try again.'
     );
+  });
+});
+
+describe('ApiService: changing splits tells the artist links', () => {
+  it.each([
+    [
+      'adding',
+      (api: ApiService) => api.addCompoundArtistMapping('A, B', ['A', 'B']),
+    ],
+    ['removing', (api: ApiService) => api.deleteCompoundArtistMapping('A, B')],
+    ['dismissing', (api: ApiService) => api.dismissCompoundArtist('A, B')],
+  ])('after %s a split', async (_, change) => {
+    const api = new ApiService('http://localhost:3001');
+    const mock = new MockAdapter((api as any).api);
+    mock.onAny().reply(200, { success: true, data: {} });
+    const heard = jest.fn();
+    const stop = onCompoundMappingsChanged(heard);
+
+    await change(api);
+
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

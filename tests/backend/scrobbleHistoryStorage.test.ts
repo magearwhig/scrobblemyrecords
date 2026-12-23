@@ -1449,36 +1449,6 @@ describe('ScrobbleHistoryStorage', () => {
     });
   });
 
-  describe('getUniqueArtists', () => {
-    it('should aggregate artists with play counts', async () => {
-      // Arrange
-      await fileStorage.writeJSON(
-        'history/scrobble-history-index.json',
-        createMockIndex({
-          albums: {
-            'radiohead|kid a': { lastPlayed: 100, playCount: 10, plays: [] },
-            'radiohead|ok computer': {
-              lastPlayed: 200,
-              playCount: 15,
-              plays: [],
-            },
-            'pink floyd|animals': { lastPlayed: 50, playCount: 5, plays: [] },
-          },
-        })
-      );
-
-      // Act
-      const artists = await storage.getUniqueArtists();
-
-      // Assert
-      expect(artists.size).toBe(2);
-      const radiohead = artists.get('radiohead');
-      expect(radiohead?.playCount).toBe(25); // 10 + 15
-      expect(radiohead?.albumCount).toBe(2);
-      expect(radiohead?.lastPlayed).toBe(200); // Most recent
-    });
-  });
-
   describe('getAlbumsPaginated', () => {
     it('should return empty result when no index exists', async () => {
       // Act
@@ -1774,7 +1744,6 @@ describe('ScrobbleHistoryStorage', () => {
       );
 
       const albums = await storage.getAlbumsPaginated(1, 1);
-      const artists = await storage.getArtistsPaginated();
       const tracks = await storage.getTracksPaginated(1, 50, 'track', 'asc');
 
       expect(albums.maxPlayCount).toBe(3);
@@ -1782,8 +1751,6 @@ describe('ScrobbleHistoryStorage', () => {
         album: 'kid a',
         firstPlayed: 100,
       });
-      expect(artists.items[0]).toMatchObject({ playCount: 5, firstPlayed: 20 });
-      expect(artists.maxPlayCount).toBe(5);
       expect(tracks.maxPlayCount).toBe(2);
       expect(tracks.items.find(t => t.track === 'Kid A')).toMatchObject({
         firstPlayed: 100,
@@ -2100,175 +2067,6 @@ describe('ScrobbleHistoryStorage', () => {
     });
   });
 
-  describe('getArtistsPaginated', () => {
-    it('should return empty result when no index exists', async () => {
-      const result = await storage.getArtistsPaginated();
-
-      expect(result.items).toEqual([]);
-      expect(result.total).toBe(0);
-      expect(result.totalPages).toBe(0);
-      expect(result.page).toBe(1);
-    });
-
-    it('should aggregate play counts across albums per artist', async () => {
-      await fileStorage.writeJSON(
-        'history/scrobble-history-index.json',
-        createMockIndex({
-          albums: {
-            'radiohead|kid a': { lastPlayed: 100, playCount: 10, plays: [] },
-            'radiohead|ok computer': {
-              lastPlayed: 200,
-              playCount: 30,
-              plays: [],
-            },
-            'pink floyd|animals': { lastPlayed: 300, playCount: 50, plays: [] },
-          },
-        })
-      );
-
-      const result = await storage.getArtistsPaginated();
-
-      expect(result.items).toHaveLength(2);
-      expect(result.total).toBe(2);
-
-      // Pink Floyd has 50 plays, Radiohead has 40 (10+30)
-      expect(result.items[0].artist).toBe('pink floyd');
-      expect(result.items[0].playCount).toBe(50);
-      expect(result.items[0].albumCount).toBe(1);
-
-      expect(result.items[1].artist).toBe('radiohead');
-      expect(result.items[1].playCount).toBe(40);
-      expect(result.items[1].albumCount).toBe(2);
-    });
-
-    it('should use most recent lastPlayed across albums', async () => {
-      await fileStorage.writeJSON(
-        'history/scrobble-history-index.json',
-        createMockIndex({
-          albums: {
-            'radiohead|kid a': { lastPlayed: 100, playCount: 10, plays: [] },
-            'radiohead|ok computer': {
-              lastPlayed: 500,
-              playCount: 30,
-              plays: [],
-            },
-          },
-        })
-      );
-
-      const result = await storage.getArtistsPaginated(
-        1,
-        10,
-        'lastPlayed',
-        'desc'
-      );
-
-      expect(result.items[0].lastPlayed).toBe(500);
-    });
-
-    it('should sort by albumCount', async () => {
-      await fileStorage.writeJSON(
-        'history/scrobble-history-index.json',
-        createMockIndex({
-          albums: {
-            'radiohead|kid a': { lastPlayed: 100, playCount: 10, plays: [] },
-            'radiohead|ok computer': {
-              lastPlayed: 200,
-              playCount: 30,
-              plays: [],
-            },
-            'radiohead|amnesiac': {
-              lastPlayed: 150,
-              playCount: 15,
-              plays: [],
-            },
-            'pink floyd|animals': { lastPlayed: 300, playCount: 50, plays: [] },
-          },
-        })
-      );
-
-      const result = await storage.getArtistsPaginated(
-        1,
-        10,
-        'albumCount',
-        'desc'
-      );
-
-      expect(result.items[0].artist).toBe('radiohead');
-      expect(result.items[0].albumCount).toBe(3);
-      expect(result.items[1].artist).toBe('pink floyd');
-      expect(result.items[1].albumCount).toBe(1);
-    });
-
-    it('should sort by artist name', async () => {
-      await fileStorage.writeJSON(
-        'history/scrobble-history-index.json',
-        createMockIndex({
-          albums: {
-            'radiohead|kid a': { lastPlayed: 100, playCount: 10, plays: [] },
-            'pink floyd|animals': { lastPlayed: 300, playCount: 50, plays: [] },
-          },
-        })
-      );
-
-      const result = await storage.getArtistsPaginated(1, 10, 'artist', 'asc');
-
-      expect(result.items[0].artist).toBe('pink floyd');
-      expect(result.items[1].artist).toBe('radiohead');
-    });
-
-    it('should filter by search query', async () => {
-      await fileStorage.writeJSON(
-        'history/scrobble-history-index.json',
-        createMockIndex({
-          albums: {
-            'radiohead|kid a': { lastPlayed: 100, playCount: 10, plays: [] },
-            'pink floyd|animals': { lastPlayed: 300, playCount: 50, plays: [] },
-            'the beatles|abbey road': {
-              lastPlayed: 200,
-              playCount: 25,
-              plays: [],
-            },
-          },
-        })
-      );
-
-      const result = await storage.getArtistsPaginated(
-        1,
-        10,
-        'playCount',
-        'desc',
-        'floyd'
-      );
-
-      expect(result.items).toHaveLength(1);
-      expect(result.total).toBe(1);
-      expect(result.items[0].artist).toBe('pink floyd');
-    });
-
-    it('should support pagination', async () => {
-      await fileStorage.writeJSON(
-        'history/scrobble-history-index.json',
-        createMockIndex({
-          albums: {
-            'artist a|album 1': { lastPlayed: 100, playCount: 30, plays: [] },
-            'artist b|album 2': { lastPlayed: 200, playCount: 20, plays: [] },
-            'artist c|album 3': { lastPlayed: 300, playCount: 10, plays: [] },
-          },
-        })
-      );
-
-      const page1 = await storage.getArtistsPaginated(1, 2);
-      expect(page1.items).toHaveLength(2);
-      expect(page1.totalPages).toBe(2);
-      expect(page1.total).toBe(3);
-
-      const page2 = await storage.getArtistsPaginated(2, 2);
-      expect(page2.items).toHaveLength(1);
-      expect(page2.page).toBe(2);
-    });
-  });
-
   describe('getStorageStats', () => {
     it('should return zero stats when no index exists', async () => {
       // Act
@@ -2388,47 +2186,6 @@ describe('ScrobbleHistoryStorage', () => {
       const decades = await storage.getDecadeDistribution();
 
       expect(decades.get(2020)).toBe(5);
-    });
-
-    it('getArtistsPaginated adds unresolved plays without counting albums', async () => {
-      await writeIndex(true);
-
-      const result = await storage.getArtistsPaginated(1, 50);
-
-      expect(result.total).toBe(2);
-      const radiohead = result.items.find(i => i.artist === 'radiohead');
-      expect(radiohead).toEqual({
-        artist: 'radiohead',
-        playCount: 3,
-        albumCount: 1,
-        firstPlayed: tueAt9,
-        lastPlayed: satAt22,
-      });
-      const singles = result.items.find(i => i.artist === 'singles only');
-      expect(singles).toEqual({
-        artist: 'singles only',
-        playCount: 2,
-        albumCount: 0,
-        firstPlayed: sunAt23 - 600,
-        lastPlayed: sunAt23,
-      });
-    });
-
-    it('getUniqueArtists adds unresolved plays without counting albums', async () => {
-      await writeIndex(true);
-
-      const artists = await storage.getUniqueArtists();
-
-      expect(artists.get('radiohead')).toEqual({
-        playCount: 3,
-        albumCount: 1,
-        lastPlayed: satAt22,
-      });
-      expect(artists.get('singles only')).toEqual({
-        playCount: 2,
-        albumCount: 0,
-        lastPlayed: sunAt23,
-      });
     });
 
     it('getTracksPaginated shows unresolved plays as a separate Unknown album row', async () => {

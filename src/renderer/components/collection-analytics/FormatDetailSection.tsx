@@ -3,7 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 
 import { FormatBreakdown } from '../../../shared/types';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 
 interface FormatDetailSectionProps {
   formats: FormatBreakdown;
@@ -111,7 +111,7 @@ const FormatDetailSection: React.FC<FormatDetailSectionProps> = ({
                 {cat.examples.slice(0, 3).map((ex, i) => (
                   <React.Fragment key={`${ex.artist}-${ex.title}-${i}`}>
                     {i > 0 && ', '}
-                    <ArtistLink artist={ex.artist} /> -{' '}
+                    <ArtistCreditLinks credit={ex.artist} /> -{' '}
                     <AlbumLink artist={ex.artist} album={ex.title} />
                   </React.Fragment>
                 ))}

@@ -38,9 +38,10 @@ const ROMAN_NUMERAL = /^(?=[ivxlc]+$)c{0,3}(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/;
 function capitalizeWord(word: string): string {
   if (ROMAN_NUMERAL.test(word)) return word.toUpperCase();
   // Capitalize the first letter, and the first letter after a hyphen, slash,
-  // opening bracket or quote ("go-betweens", "(live)", "'til")
+  // opening bracket or quote ("go-betweens", "(live)", "'til"). An
+  // apostrophe after a letter is inside the word, so "can't" stays "Can't".
   return word.replace(
-    /(^|[-/([{"'‘“])(\p{L})/gu,
+    /(^|[-/([{"“]|(?<![\p{L}\p{N}])['‘])(\p{L})/gu,
     (_match, before: string, letter: string) => before + letter.toUpperCase()
   );
 }

@@ -196,9 +196,29 @@ describe('Modal', () => {
         Content
       </Modal>
     );
-    expect(screen.getByRole('dialog')).toHaveAttribute(
-      'aria-labelledby',
-      'modal-title'
+    const dialog = screen.getByRole('dialog');
+    const id = dialog.getAttribute('aria-labelledby');
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id as string)).toHaveTextContent('My Title');
+    expect(dialog).toHaveAccessibleName('My Title');
+  });
+
+  it('gives each open dialog its own title, so a dialog opened over another is named right', () => {
+    render(
+      <>
+        <Modal isOpen={true} onClose={mockOnClose} title='Outer'>
+          Outer content
+        </Modal>
+        <Modal isOpen={true} onClose={mockOnClose} title='Inner'>
+          Inner content
+        </Modal>
+      </>
+    );
+    const [outer, inner] = screen.getAllByRole('dialog', { hidden: true });
+    expect(outer).toHaveAccessibleName('Outer');
+    expect(inner).toHaveAccessibleName('Inner');
+    expect(outer.getAttribute('aria-labelledby')).not.toBe(
+      inner.getAttribute('aria-labelledby')
     );
   });
 
@@ -219,6 +239,36 @@ describe('Modal', () => {
     );
     expect(document.body.style.overflow).toBe('hidden');
 
+    unmount();
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('keeps the page from scrolling until the last open dialog closes', () => {
+    const Stack: React.FC<{ inner: boolean; outer: boolean }> = ({
+      inner,
+      outer,
+    }) => (
+      <>
+        <Modal isOpen={outer} onClose={mockOnClose} title='Outer'>
+          Outer content
+        </Modal>
+        <Modal isOpen={inner} onClose={mockOnClose} title='Inner'>
+          Inner content
+        </Modal>
+      </>
+    );
+    const { rerender, unmount } = render(<Stack outer inner={false} />);
+    expect(document.body.style.overflow).toBe('hidden');
+
+    rerender(<Stack outer inner />);
+    expect(document.body.style.overflow).toBe('hidden');
+
+    // The dialog opened over the other one closes
+    rerender(<Stack outer inner={false} />);
+    expect(document.body.style.overflow).toBe('hidden');
+
+    rerender(<Stack outer={false} inner={false} />);
+    expect(document.body.style.overflow).toBe('');
     unmount();
     expect(document.body.style.overflow).toBe('');
   });

@@ -3,6 +3,7 @@ import React from 'react';
 
 import { DashboardTopAlbum, DashboardTopArtist } from '../../../shared/types';
 import AlbumLink from '../AlbumLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import ArtistLink from '../ArtistLink';
 
 interface MonthlyHighlightsProps {
@@ -89,7 +90,7 @@ export const MonthlyHighlights: React.FC<MonthlyHighlightsProps> = ({
                       <AlbumLink artist={album.artist} album={album.album} />
                     </span>
                     <span className='dashboard-highlight-artist'>
-                      <ArtistLink artist={album.artist} />
+                      <ArtistCreditLinks credit={album.artist} />
                     </span>
                     <span className='dashboard-highlight-count'>
                       {album.playCount} plays

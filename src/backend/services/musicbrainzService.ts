@@ -1,3 +1,5 @@
+import https from 'https';
+
 import axios, { AxiosInstance } from 'axios';
 
 import { MusicBrainzArtistMatch, MusicBrainzRelease } from '../../shared/types';
@@ -6,10 +8,20 @@ import { createLogger } from '../utils/logger';
 
 // Rate limiting: MusicBrainz requires 1 request/sec max
 const MUSICBRAINZ_DELAY_MS = 1100; // 1 req/sec + buffer
+// MusicBrainz's largest page for a release browse with recordings
+const RELEASES_WITH_RECORDINGS_PAGE = 25;
+const RELEASES_WITH_RECORDINGS_MAX = 200;
 const COVER_ART_DELAY_MS = 100; // Cover Art Archive is more generous
 
-// Exponential backoff for rate limit errors
+// Exponential backoff for rate limit errors. MusicBrainz also answers 503
+// when busy, sometimes several times in a row. Pages wait on most calls, so
+// they get few tries; background fetches (discography) get more.
 const MAX_RETRIES = 3;
+const BACKGROUND_RETRIES = 5;
+// Connecting to MusicBrainz (Germany) often takes 200-300 ms from the US.
+// Node gives each address 250 ms by default, then tries IPv6, which fails on
+// networks without it.
+const CONNECT_ATTEMPT_TIMEOUT_MS = 2000;
 const INITIAL_BACKOFF_MS = 2000;
 const MAX_BACKOFF_MS = 30000;
 
@@ -41,6 +53,54 @@ interface MBReleaseGroup {
       name: string;
     };
   }>;
+}
+
+/** An album or EP of an artist's discography (a release group) */
+export interface MusicBrainzAlbumGroup {
+  id: string;
+  title: string;
+  primaryType?: string;
+  /** "Compilation", "Live", "Remix", ... */
+  secondaryTypes: string[];
+  /** yyyy, yyyy-mm or yyyy-mm-dd */
+  firstReleaseDate?: string;
+}
+
+interface MBReleaseWithMedia {
+  id: string;
+  date?: string;
+  media?: Array<{
+    position?: number;
+    tracks?: Array<{ number?: string; position?: number; title?: string }>;
+  }>;
+}
+
+/** The earliest-dated release's tracks; undated releases come last */
+export function earliestReleaseTracks(releases: MBReleaseWithMedia[]): {
+  releaseId: string;
+  tracks: Array<{ position: string; title: string }>;
+} | null {
+  const withTracks = releases.filter(r =>
+    (r.media ?? []).some(m => (m.tracks ?? []).length > 0)
+  );
+  if (withTracks.length === 0) return null;
+  const [release] = [...withTracks].sort((a, b) =>
+    (a.date || '9999').localeCompare(b.date || '9999')
+  );
+  const media = release.media ?? [];
+  const tracks = media.flatMap((medium, i) =>
+    (medium.tracks ?? [])
+      .filter(t => t.title)
+      .map(t => {
+        const number = t.number || String(t.position ?? '');
+        return {
+          position:
+            media.length > 1 ? `${medium.position ?? i + 1}-${number}` : number,
+          title: t.title as string,
+        };
+      })
+  );
+  return { releaseId: release.id, tracks };
 }
 
 /**
@@ -196,6 +256,10 @@ export class MusicBrainzService {
     this.axios = axios.create({
       baseURL: 'https://musicbrainz.org/ws/2',
       timeout: 10000,
+      httpsAgent: new https.Agent({
+        keepAlive: true,
+        autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_TIMEOUT_MS,
+      } as https.AgentOptions),
       headers: {
         'User-Agent': userAgent,
         Accept: 'application/json',
@@ -249,24 +313,29 @@ export class MusicBrainzService {
    */
   private async executeWithBackoff<T>(
     operation: () => Promise<T>,
-    context: string
+    context: string,
+    maxRetries: number = MAX_RETRIES
   ): Promise<T> {
     let delay = INITIAL_BACKOFF_MS;
 
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         return await operation();
       } catch (error) {
-        const isRateLimited =
-          axios.isAxiosError(error) &&
-          (error.response?.status === 429 || error.response?.status === 503);
+        // Rate limited, busy (503) or a passing server error (MusicBrainz
+        // answers 500 to the same request that works a moment later)
+        const status = axios.isAxiosError(error)
+          ? error.response?.status
+          : undefined;
+        const isTransient =
+          status !== undefined && (status === 429 || status >= 500);
 
-        if (!isRateLimited || attempt === MAX_RETRIES) {
+        if (!isTransient || attempt === maxRetries) {
           throw error;
         }
 
         this.logger.warn(
-          `Rate limited (${context}), retry ${attempt}/${MAX_RETRIES} in ${delay}ms`
+          `MusicBrainz answered ${status} (${context}), retry ${attempt}/${maxRetries} in ${delay}ms`
         );
         await new Promise(resolve => setTimeout(resolve, delay));
         delay = Math.min(delay * 2, MAX_BACKOFF_MS);
@@ -861,6 +930,95 @@ export class MusicBrainzService {
         throw error;
       }
     }, `getArtistGenres(${artistMbid})`);
+  }
+
+  /**
+   * An artist's albums and EPs: every release group they're credited on
+   * (collaborations too), browsed rather than searched so none is missed.
+   * Capped at 500.
+   */
+  async getArtistAlbumGroups(
+    artistMbid: string
+  ): Promise<MusicBrainzAlbumGroup[]> {
+    const groups: MusicBrainzAlbumGroup[] = [];
+    let offset = 0;
+    let total = 0;
+    do {
+      await this.enforceRateLimit();
+      const response = await this.executeWithBackoff(
+        () =>
+          this.axios.get('/release-group', {
+            params: {
+              artist: artistMbid,
+              type: 'album|ep',
+              limit: 100,
+              offset,
+              fmt: 'json',
+            },
+          }),
+        `getArtistAlbumGroups(${artistMbid})`,
+        BACKGROUND_RETRIES
+      );
+      const page: MBReleaseGroup[] = response.data['release-groups'] ?? [];
+      total = response.data['release-group-count'] ?? page.length;
+      for (const rg of page) {
+        groups.push({
+          id: rg.id,
+          title: rg.title,
+          primaryType: rg['primary-type'],
+          secondaryTypes: rg['secondary-types'] ?? [],
+          firstReleaseDate: rg['first-release-date'] || undefined,
+        });
+      }
+      if (page.length === 0) break;
+      offset += page.length;
+    } while (offset < total && offset < 500);
+    return groups;
+  }
+
+  /**
+   * The tracks of a release group's earliest official release (the
+   * original edition), or null when it has none. Positions are track
+   * numbers, prefixed by disc on releases of more than one ("2-3").
+   */
+  async getReleaseGroupTracks(releaseGroupMbid: string): Promise<{
+    releaseId: string;
+    tracks: Array<{ position: string; title: string }>;
+  } | null> {
+    // Every edition, so the earliest isn't missed. MusicBrainz answers 500
+    // to a browse with recordings asking for more than 25 at once.
+    const releases: unknown[] = [];
+    let offset = 0;
+    let total = 0;
+    do {
+      await this.enforceRateLimit();
+      const response = await this.executeWithBackoff(
+        () =>
+          this.axios.get('/release', {
+            params: {
+              'release-group': releaseGroupMbid,
+              status: 'official',
+              inc: 'recordings',
+              limit: Math.min(
+                RELEASES_WITH_RECORDINGS_PAGE,
+                RELEASES_WITH_RECORDINGS_MAX - offset
+              ),
+              offset,
+              fmt: 'json',
+            },
+          }),
+        `getReleaseGroupTracks(${releaseGroupMbid})`,
+        BACKGROUND_RETRIES
+      );
+      const page: unknown[] = response.data.releases ?? [];
+      total = response.data['release-count'] ?? page.length;
+      releases.push(...page);
+      if (page.length === 0) break;
+      offset += page.length;
+    } while (offset < total && offset < RELEASES_WITH_RECORDINGS_MAX);
+    return earliestReleaseTracks(
+      releases as Parameters<typeof earliestReleaseTracks>[0]
+    );
   }
 
   /**

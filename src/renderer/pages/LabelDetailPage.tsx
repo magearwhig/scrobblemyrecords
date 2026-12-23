@@ -5,6 +5,7 @@ import './LabelDetailPage.page.css';
 
 import { AlbumLabelStatus, LabelDetailResponse } from '../../shared/types';
 import AlbumLink from '../components/AlbumLink';
+import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import ArtistLink from '../components/ArtistLink';
 import PlayTrendChart from '../components/PlayTrendChart';
 import TrackLink from '../components/TrackLink';
@@ -306,7 +307,7 @@ const LabelDetailPage: React.FC = () => {
                 <span className='label-detail-name'>
                   <AlbumLink artist={album.artist} album={album.album} />
                   <span className='label-detail-sub'>
-                    <ArtistLink artist={album.artist} />{' '}
+                    <ArtistCreditLinks credit={album.artist} />{' '}
                     <Badge
                       variant={album.owned ? 'success' : 'default'}
                       size='small'

@@ -482,6 +482,61 @@ describe('DiscoveryPage', () => {
     );
   });
 
+  it('asks about the artists before linking plays to a record by another name', async () => {
+    mockSearchCollection.mockResolvedValue([
+      {
+        id: 8,
+        release: {
+          id: 8,
+          title: 'OK Computer OKNOTOK',
+          artist: 'Radiohead (2)',
+          year: 2017,
+          cover_image: '',
+        },
+      },
+      {
+        id: 9,
+        release: {
+          id: 9,
+          title: 'OK Computer',
+          artist: 'The London Symphony Orchestra',
+          year: 2000,
+          cover_image: '',
+        },
+      },
+    ]);
+    mockCreateDiscoveryAlbumMapping.mockResolvedValue(undefined);
+    renderDiscoveryPage();
+
+    await user.click((await screen.findAllByText('Map'))[0]);
+    await user.type(
+      screen.getByPlaceholderText('Search by artist or album...'),
+      'ok computer{Enter}'
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: /OK Computer.*London Symphony Orchestra/,
+      })
+    );
+
+    // Nothing saved until you answer
+    expect(mockCreateDiscoveryAlbumMapping).not.toHaveBeenCalled();
+    await user.click(
+      await screen.findByRole('checkbox', { name: /same artist/i })
+    );
+    await user.click(screen.getByRole('button', { name: /^link plays$/i }));
+
+    await waitFor(() =>
+      expect(mockCreateDiscoveryAlbumMapping).toHaveBeenCalledWith(
+        expect.objectContaining({
+          collectionId: 9,
+          sameArtist: false,
+          scrobbleAs: false,
+        })
+      )
+    );
+  });
+
   it('shows empty state when no missing albums', async () => {
     mockGetMissingAlbums.mockResolvedValue([]);
 

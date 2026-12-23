@@ -8,7 +8,7 @@ import {
 import { formatRelativeTime } from '../utils/dateUtils';
 
 import AlbumLink from './AlbumLink';
-import ArtistLink from './ArtistLink';
+import ArtistCreditLinks from './ArtistCreditLinks';
 import { Button } from './ui/Button';
 
 interface WishlistItemCardProps {
@@ -78,7 +78,7 @@ const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
           <AlbumLink artist={item.artist} album={item.title} />
         </h4>
         <p className='wishlist-card-artist'>
-          <ArtistLink artist={item.artist} />
+          <ArtistCreditLinks credit={item.artist} />
         </p>
         {!!item.year && <p className='wishlist-card-year'>{item.year}</p>}
         <div className='wishlist-card-meta'>

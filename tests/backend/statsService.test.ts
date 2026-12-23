@@ -1144,7 +1144,7 @@ describe('StatsService', () => {
       const warmBlock = {
         warmedAt: Math.floor(Date.now() / 1000),
         syncTimestamp,
-        version: 10,
+        version: 12,
         artistAliasFingerprint: '',
         historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
         streaks: { currentStreak: 5, longestStreak: 10 },
@@ -1218,7 +1218,7 @@ describe('StatsService', () => {
         warm: {
           warmedAt: 0,
           syncTimestamp,
-          version: 10,
+          version: 12,
           artistAliasFingerprint: '',
           historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
           topAlbums: { all: [{ artist: 'cached', album: 'cached' }] },
@@ -1232,6 +1232,36 @@ describe('StatsService', () => {
       // Assert — recomputed live from the (empty) index
       expect(topAlbums).toEqual([]);
       expect(mockHistoryStorage.getIndex).toHaveBeenCalled();
+    });
+
+    it('should ignore a warm cache built from another collection', async () => {
+      // A split record's plays count for each of its artists in Top
+      // Artists, so the collection is part of what the cache was built from
+      const syncTimestamp = 1700000000000;
+      mockHistoryStorage.getLastSyncTimestamp.mockResolvedValue(syncTimestamp);
+      mockHistoryStorage.getIndex.mockResolvedValue(createMockIndex({}));
+      mockFileStorage.readJSON.mockResolvedValue({
+        schemaVersion: 1,
+        lastUpdated: 0,
+        streaks: { currentStreak: 5, longestStreak: 10 },
+        milestoneHistory: [],
+        warm: {
+          warmedAt: 0,
+          syncTimestamp,
+          version: 12,
+          artistAliasFingerprint: '',
+          historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
+          // Built with no collection
+          topArtists: { all: [{ artist: 'cached', playCount: 1 }] },
+        },
+      });
+      statsService.setCollectionLoader(async () => [
+        createMockCollectionItem(),
+      ]);
+
+      const topArtists = await statsService.getTopArtists('all', 10);
+
+      expect(topArtists).toEqual([]);
     });
 
     it('should ignore a warm cache built before a resolution rule changed', async () => {
@@ -1251,7 +1281,7 @@ describe('StatsService', () => {
         warm: {
           warmedAt: 0,
           syncTimestamp,
-          version: 10,
+          version: 12,
           artistAliasFingerprint: '',
           // Built when a rule pointed somewhere else (same counts)
           historyFingerprint: computeHistoryFingerprint(
@@ -1277,7 +1307,7 @@ describe('StatsService', () => {
       const warmBlock = {
         warmedAt: 0,
         syncTimestamp,
-        version: 10,
+        version: 12,
         artistAliasFingerprint: '',
         historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
         // Built when there were no album mappings
@@ -1513,7 +1543,7 @@ describe('StatsService', () => {
       warm: {
         warmedAt: Math.floor(Date.now() / 1000),
         syncTimestamp,
-        version: 10,
+        version: 12,
         artistAliasFingerprint: '',
         historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
         streaks: { currentStreak: 7, longestStreak: 21 },
@@ -6238,7 +6268,7 @@ describe('StatsService', () => {
           expect.stringContaining('stats-cache'),
           expect.objectContaining({
             warm: expect.objectContaining({
-              version: 10,
+              version: 12,
               historyFingerprint: 'scrobbles:8;unresolved:5',
             }),
           })

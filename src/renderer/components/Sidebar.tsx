@@ -9,6 +9,7 @@ import {
   FileText,
   Gift,
   Home,
+  ListMusic,
   Package,
   Search,
   Settings,
@@ -119,6 +120,12 @@ const Sidebar: React.FC<SidebarProps> = ({
           icon: <Boxes size={18} aria-hidden='true' />,
           enabled: authStatus.discogs.authenticated,
           disabledReason: discogsReason,
+        },
+        {
+          id: ROUTES.PLAYLISTS,
+          label: 'Playlists',
+          icon: <ListMusic size={18} aria-hidden='true' />,
+          enabled: true,
         },
         {
           id: ROUTES.DISCARD_PILE,

@@ -143,7 +143,7 @@ const LIVE = /\blive\b/i;
 /** "bee thousand" -> "Bee Thousand" (history album keys are lowercase) */
 function titleCase(name: string): string {
   return name.replace(
-    /(^|[\s([{"'/-])(\p{L})/gu,
+    /(^|[\s([{"/-]|(?<![\p{L}\p{N}])')(\p{L})/gu,
     (_match, before, letter) => `${before}${letter.toUpperCase()}`
   );
 }

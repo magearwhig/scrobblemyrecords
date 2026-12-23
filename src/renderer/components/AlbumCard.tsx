@@ -5,7 +5,7 @@ import { CollectionItem, DiscogsRelease } from '../../shared/types';
 import { formatRelativeTime } from '../utils/dateUtils';
 
 import AlbumLink from './AlbumLink';
-import ArtistLink from './ArtistLink';
+import ArtistCreditLinks from './ArtistCreditLinks';
 import LabelLink from './LabelLink';
 import { Button } from './ui/Button';
 
@@ -97,7 +97,7 @@ const AlbumCard: React.FC<AlbumCardProps> = ({
         </div>
 
         <div className='album-artist' title={release.artist}>
-          <ArtistLink artist={release.artist} />
+          <ArtistCreditLinks credit={release.artist} />
         </div>
 
         <div className='album-year'>{release.year || 'Unknown Year'}</div>

@@ -1,7 +1,10 @@
 import { createHash } from 'crypto';
 
 import { AlbumMapping, CompoundArtistMapping } from '../../shared/types';
-import { isCollectionLinked } from '../../shared/utils/albumMapping';
+import {
+  isCollectionLinked,
+  stripDiscogsSuffixes,
+} from '../../shared/utils/albumMapping';
 import { createLogger } from '../utils/logger';
 
 import { ArtistMapping as DiscogsArtistMapping } from './artistMappingService';
@@ -33,12 +36,6 @@ export function foldArtistName(name: string): string | null {
     .replace(/[:;\-\u2010-\u2015]/g, ' ');
   if (!HAS_LETTER_OR_DIGIT.test(folded)) return null;
   return folded.replace(/&/g, ' and ').replace(/\s+/g, ' ').trim();
-}
-
-/** Result from detecting missing scrobble mappings */
-export interface MissingScrobbleMapping {
-  discogsName: string;
-  lastfmName: string;
 }
 
 /**
@@ -275,6 +272,9 @@ export class ArtistNameResolver {
       // Unlinked mappings only merge album names; they don't assert that the
       // two artists are the same.
       if (!isCollectionLinked(mapping)) continue;
+      // A link between different artists (e.g. another orchestra's
+      // recording of a piece) counts plays toward the record only
+      if (mapping.sameArtist === false) continue;
       if (
         GENERIC_COLLECTION_ARTISTS.has(mapping.collectionArtist.toLowerCase())
       )
@@ -526,6 +526,13 @@ export class ArtistNameResolver {
       }
 
       this.compoundToComponents.set(compoundKey, resolvedComponents);
+      // Also under the credit without Discogs "(N)" suffixes
+      const plainKey = stripDiscogsSuffixes(mapping.compoundName)
+        .trim()
+        .toLowerCase();
+      if (!this.compoundToComponents.has(plainKey)) {
+        this.compoundToComponents.set(plainKey, resolvedComponents);
+      }
 
       // Build reverse map
       for (const canonical of resolvedComponents) {
@@ -676,6 +683,22 @@ export class ArtistNameResolver {
   }
 
   /**
+   * The artist keys a credit is split into by a compound artist mapping, or
+   * undefined when it isn't split. Looks the credit up as given and without
+   * Discogs "(N)" suffixes, never through an alias: a play scrobbled under
+   * another name for a split credit (e.g. a group name) is that name's.
+   */
+  splitCredit(name: string): readonly string[] | undefined {
+    if (!name) return undefined;
+    return (
+      this.compoundToComponents.get(name.toLowerCase()) ??
+      this.compoundToComponents.get(
+        stripDiscogsSuffixes(name).trim().toLowerCase()
+      )
+    );
+  }
+
+  /**
    * Reverse lookup: returns compound names that include the given artist
    * as a component.
    */
@@ -693,57 +716,5 @@ export class ArtistNameResolver {
     if (!name) return false;
     const key = name.toLowerCase();
     return this.compoundToComponents.has(key);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Analysis
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Finds album mappings where the history artist differs from the collection
-   * artist but no corresponding artistMappingService entry exists.
-   */
-  async detectMissingScrobbleMappings(): Promise<MissingScrobbleMapping[]> {
-    const albumMappings = await this.mappingService.getAllAlbumMappings();
-    const missing: MissingScrobbleMapping[] = [];
-
-    for (const mapping of albumMappings) {
-      if (!mapping.historyArtist || !mapping.collectionArtist) continue;
-      // Unlinked mappings have no Discogs artist to map from
-      if (!isCollectionLinked(mapping)) continue;
-
-      // Only consider cases where artists actually differ
-      if (
-        mapping.historyArtist.toLowerCase() ===
-        mapping.collectionArtist.toLowerCase()
-      ) {
-        continue;
-      }
-
-      // Check if artistMappingService already has a mapping for the collection artist
-      // (artistMappingService maps discogsName -> lastfmName, keyed by discogsName)
-      if (!this.artistMappingService.hasMapping(mapping.collectionArtist)) {
-        missing.push({
-          discogsName: mapping.collectionArtist,
-          lastfmName: mapping.historyArtist,
-        });
-      }
-    }
-
-    // Deduplicate by discogsName (case-insensitive)
-    const seen = new Set<string>();
-    const deduplicated: MissingScrobbleMapping[] = [];
-    for (const entry of missing) {
-      const key = entry.discogsName.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        deduplicated.push(entry);
-      }
-    }
-
-    log.info(
-      `Detected ${deduplicated.length} missing scrobble artist mappings`
-    );
-    return deduplicated;
   }
 }

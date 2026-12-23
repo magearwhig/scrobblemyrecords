@@ -1,4 +1,4 @@
-import { AlbumMapping } from '../../shared/types';
+import { AlbumMapping, CollectionItem } from '../../shared/types';
 import {
   TrackSpellings,
   trackMatchKey,
@@ -11,7 +11,11 @@ import {
 import { createLogger } from '../utils/logger';
 
 import { ArtistNameResolver } from './artistNameResolver';
-import { buildPlayIdentityResolver } from './playIdentity';
+import {
+  buildPlayIdentityResolver,
+  PlayIdentityResolver,
+} from './playIdentity';
+import type { PlayIdentityService } from './playIdentity/service';
 import { ScrobbleHistoryStorage } from './scrobbleHistoryStorage';
 import { TrackMappingService } from './trackMappingService';
 
@@ -51,14 +55,16 @@ export class RankingsService {
   } | null = null;
   private artistNameResolver:
     | (Pick<ArtistNameResolver, 'resolveArtist'> &
-        Partial<
-          Pick<ArtistNameResolver, 'resolveArtistMulti' | 'getDisplayName'>
-        >)
+        Partial<Pick<ArtistNameResolver, 'splitCredit' | 'getDisplayName'>>)
     | null = null;
   private trackMappingService: Pick<
     TrackMappingService,
     'createLookup'
   > | null = null;
+  private playIdentity: {
+    service: Pick<PlayIdentityService, 'resolver'>;
+    loadCollection: () => Promise<CollectionItem[]>;
+  } | null = null;
   private logger = createLogger('RankingsService');
 
   constructor(historyStorage: ScrobbleHistoryStorage) {
@@ -68,9 +74,20 @@ export class RankingsService {
   /** Optional: album rankings group spellings of one artist (see ArtistNameResolver). */
   setArtistNameResolver(
     resolver: Pick<ArtistNameResolver, 'resolveArtist'> &
-      Partial<Pick<ArtistNameResolver, 'resolveArtistMulti' | 'getDisplayName'>>
+      Partial<Pick<ArtistNameResolver, 'splitCredit' | 'getDisplayName'>>
   ): void {
     this.artistNameResolver = resolver;
+  }
+
+  /**
+   * The shared play identity service and the cached collection, so rankings
+   * count plays like every other page (a split record credits its artists)
+   */
+  setPlayIdentity(
+    service: Pick<PlayIdentityService, 'resolver'>,
+    loadCollection: () => Promise<CollectionItem[]>
+  ): void {
+    this.playIdentity = { service, loadCollection };
   }
 
   /** Optional: album rankings count versions merged by album mappings as one album. */
@@ -85,6 +102,33 @@ export class RankingsService {
     service: Pick<TrackMappingService, 'createLookup'>
   ): void {
     this.trackMappingService = service;
+  }
+
+  /**
+   * Every ranking groups by play identity, the same way Top Tracks, Top
+   * Albums and Top Artists do: track mappings (which can move a play to
+   * another album or artist), merged album versions, artist aliases, and
+   * split credits and records counting for each of their artists
+   */
+  private async resolver(): Promise<PlayIdentityResolver> {
+    if (this.playIdentity) {
+      let collection: CollectionItem[] = [];
+      try {
+        collection = await this.playIdentity.loadCollection();
+      } catch (error) {
+        this.logger.warn('Could not load the collection for rankings', error);
+      }
+      return this.playIdentity.service.resolver(collection);
+    }
+    const resolver = this.artistNameResolver;
+    return buildPlayIdentityResolver({
+      mappingService: this.mappingService,
+      trackMappingService: this.trackMappingService,
+      resolveArtist: name =>
+        resolver ? resolver.resolveArtist(name) : name.toLowerCase(),
+      splitCredit: name => resolver?.splitCredit?.(name),
+      historyStorage: this.historyStorage,
+    });
   }
 
   /**
@@ -123,33 +167,10 @@ export class RankingsService {
       trackArtist?: string;
       trackAlbum?: string | null;
       /** Artist rankings: each artist the play counts for (compound credits split) */
-      artistKeys: string[];
+      artistKeys: readonly string[];
     }> = [];
 
-    const resolver = this.artistNameResolver;
-    // Every ranking groups by play identity, the same way Top Tracks, Top
-    // Albums and Top Artists do: track mappings (which can move a play to
-    // another album or artist), merged album versions, artist aliases
-    const identity = await buildPlayIdentityResolver({
-      mappingService: this.mappingService,
-      trackMappingService: this.trackMappingService,
-      resolveArtist: name =>
-        resolver ? resolver.resolveArtist(name) : name.toLowerCase(),
-      historyStorage: this.historyStorage,
-    });
-    // Artist rankings count like Top Artists: aliases are one artist, and a
-    // compound credit counts for each artist it splits into
-    const keysFor = new Map<string, string[]>();
-    const artistKeysOf = (artist: string) => {
-      let keys = keysFor.get(artist);
-      if (!keys) {
-        keys = resolver?.resolveArtistMulti
-          ? resolver.resolveArtistMulti(artist)
-          : [resolver ? resolver.resolveArtist(artist) : artist.toLowerCase()];
-        keysFor.set(artist, keys);
-      }
-      return keys;
-    };
+    const identity = await this.resolver();
     const scrobbleOf = (
       timestamp: number,
       artist: string,
@@ -168,18 +189,18 @@ export class RankingsService {
           trackKey: target.trackKey,
           trackArtist: target.artist,
           trackAlbum: target.album,
-          artistKeys: artistKeysOf(target.artist),
+          artistKeys: target.artistKeys,
         };
       }
       const target =
         historyAlbum === null ? null : identity.album(artist, historyAlbum);
       return {
         timestamp,
-        artist,
+        artist: target?.artist ?? artist,
         album: target?.album ?? UNKNOWN_ALBUM_LABEL,
-        albumArtist: artist,
+        albumArtist: target?.artist ?? artist,
         albumKey: target?.albumKey ?? null,
-        artistKeys: artistKeysOf(artist),
+        artistKeys: target?.artistKeys ?? identity.artistKeysOf(artist),
       };
     };
 
@@ -290,7 +311,7 @@ export class RankingsService {
       trackKey?: string;
       trackArtist?: string;
       trackAlbum?: string | null;
-      artistKeys: string[];
+      artistKeys: readonly string[];
     }>,
     type: RankingType,
     topN: number

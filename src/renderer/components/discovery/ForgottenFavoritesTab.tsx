@@ -14,7 +14,7 @@ import { openRecord } from '../../utils/detailLinks';
 import { createLogger } from '../../utils/logger';
 import { playTrackOnSpotify } from '../../utils/spotifyUtils';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import TrackLink from '../TrackLink';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -420,7 +420,7 @@ const ForgottenFavoritesTab: React.FC<ForgottenFavoritesTabProps> = ({
                       )}
                     </div>
                     <div className='missing-item-artist'>
-                      <ArtistLink artist={track.artist} />
+                      <ArtistCreditLinks credit={track.artist} />
                       <span className='missing-item-album'>
                         {' '}
                         &middot;{' '}

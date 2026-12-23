@@ -22,6 +22,7 @@ import {
   wishlistMatchItem,
 } from '../../utils/wishlistMatch';
 import AlbumLink from '../AlbumLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import ArtistLink from '../ArtistLink';
 import TrackLink from '../TrackLink';
 import { Button } from '../ui/Button';
@@ -344,7 +345,7 @@ export const EmergingFavoritesSection: React.FC = () => {
             album={row.album ?? undefined}
           />
           <span className='emerging-row-by'>
-            <ArtistLink artist={row.artist} />
+            <ArtistCreditLinks credit={row.artist} />
           </span>
         </>
       );
@@ -354,7 +355,7 @@ export const EmergingFavoritesSection: React.FC = () => {
         <>
           <AlbumLink artist={row.artist} album={row.album} />
           <span className='emerging-row-by'>
-            <ArtistLink artist={row.artist} />
+            <ArtistCreditLinks credit={row.artist} />
           </span>
         </>
       );

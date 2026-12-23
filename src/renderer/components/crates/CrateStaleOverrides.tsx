@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { CrateOverride } from '../../../shared/types';
 import { phrase } from '../../../shared/utils/crateCopy';
 import AlbumLink from '../AlbumLink';
-import ArtistLink from '../ArtistLink';
+import ArtistCreditLinks from '../ArtistCreditLinks';
 import { Button, Modal } from '../ui';
 
 import CrateCover from './CrateCover';
@@ -71,7 +71,7 @@ const CrateStaleOverrides: React.FC<CrateStaleOverridesProps> = ({
                 />
               </span>
               <span className='crate-stale-artist'>
-                <ArtistLink artist={override.snapshot.artist} />
+                <ArtistCreditLinks credit={override.snapshot.artist} />
               </span>
             </span>
             <span className='crate-stale-action'>
