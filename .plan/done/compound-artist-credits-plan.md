@@ -1,6 +1,6 @@
 # Compound artist credits
 
-Status: Built -- 2026-12-18 on branch feat/compound-credits (not committed yet). All six parts, see "As built". Decisions taken 2026-12-18; none open.
+Status: Complete -- built 2026-12-18 on branch feat/compound-credits, shipped 2026-12-22 in one PR with Playlists; follow-ups on the branch: split records link to each artist's page, and a link can credit plays scrobbled under the wrong artist to the record's artist on that album only (RTJ4 as El-P). All six parts, see "As built". Decisions taken 2026-12-18; none open.
 
 ## Why
 
