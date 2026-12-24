@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8132%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8157%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -277,7 +277,7 @@ Your personalized dashboard showing key metrics and insights at a glance:
 Comprehensive listening statistics and visualizations, most-used first:
 
 - **Overview**: four cards (plays this month, collection coverage, new artists, listening streak) and one line under them with all-time and yearly plays, the next scrobble milestone, estimated listening time (plays times an average track length) and the share scrobbled through this app. Two cards per row on a phone
-- **Rankings**: Top Albums, Labels, Artists and Tracks with one period control for all four (week/month/year/30/90/365 days/all time/custom), cover art, "Owned" badges and Spotify play buttons. On a phone one list shows at a time, picked from a menu. **View all-time** links open the full list on the History page
+- **Rankings**: Top Albums, Labels, Artists and Tracks with one period control for all four (week/month/year/30/90/365 days/all time/custom), cover art, "Owned" badges and Spotify play buttons. On a phone one list shows at a time, picked from a menu. **View all albums / labels / artists / tracks** opens that ranking's whole list, 50 a page, for the same period (custom ranges included); the address keeps the list, period and page
   - **Top Labels** count like the label page: albums you own by your copies' labels, others by their looked-up label. Each opens its label page
   - **Rankings over time** (the animated race) sit behind a button and load only when opened. Track rankings count tracks the same way Top Tracks does: per album, after track mappings and merged album versions, with plays that have no album as their own rows. Two tracks with the same name show the album in their label
   - **Plays without album info**: a note links to the Unresolved tab to fix them

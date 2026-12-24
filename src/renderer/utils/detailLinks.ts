@@ -17,6 +17,7 @@ export const PAGE_NAMES: Record<string, string> = {
   [ROUTES.COLLECTION]: 'Collection',
   [ROUTES.HISTORY]: 'History',
   [ROUTES.STATS]: 'Stats',
+  [ROUTES.RANKINGS]: 'Rankings',
   [ROUTES.DISCOVERY]: 'Discovery',
   [ROUTES.DISCARD_PILE]: 'Discard Pile',
   [ROUTES.WHAT_TO_PLAY]: 'What to Play',

@@ -23,7 +23,7 @@ import { MappingService } from '../services/mappingService';
 import { RankingsService } from '../services/rankingsService';
 import { ScrobbleHistoryStorage } from '../services/scrobbleHistoryStorage';
 import { SellerMonitoringService } from '../services/sellerMonitoringService';
-import { StatsService } from '../services/statsService';
+import { RankingPage, StatsService } from '../services/statsService';
 import { WishlistService } from '../services/wishlistService';
 import { getAllCachedCollectionItems } from '../utils/collectionCache';
 import { FileStorage } from '../utils/fileStorage';
@@ -32,6 +32,27 @@ import { createLogger } from '../utils/logger';
 /**
  * Create stats routes with dependency injection
  */
+/** Most rows one page of a ranking ("View all") can ask for */
+const RANKING_PAGE_MAX = 200;
+
+/**
+ * A ranking page when the request gives an offset (the Stats "View all"
+ * lists), with its limit capped; otherwise the top of the ranking
+ */
+function rankingRequest(req: Request): {
+  limit: number;
+  page?: RankingPage;
+} {
+  const limit = Math.max(1, parseInt(req.query.limit as string) || 10);
+  if (req.query.offset === undefined) return { limit };
+  const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
+  return { limit: Math.min(limit, RANKING_PAGE_MAX), page: { offset } };
+}
+
+/** The page's place in the ranking, for the response */
+const pageInfo = (page?: RankingPage) =>
+  page ? { total: page.total ?? 0, offset: page.offset } : {};
+
 export default function createStatsRouter(
   fileStorage: FileStorage,
   authService: AuthService,
@@ -394,7 +415,7 @@ export default function createStatsRouter(
         | 'days90'
         | 'days365'
         | 'custom';
-      const limit = parseInt(req.query.limit as string) || 10;
+      const { limit, page } = rankingRequest(req);
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -432,7 +453,8 @@ export default function createStatsRouter(
         period,
         limit,
         startDate,
-        endDate
+        endDate,
+        page
       );
       // Records each artist owns (play identity), for the "N owned" badges
       const settings = await authService.getUserSettings();
@@ -446,6 +468,7 @@ export default function createStatsRouter(
             ? await statsService.withArtistOwnership(topArtists, collection)
             : topArtists,
         period,
+        ...pageInfo(page),
         ...(period === 'custom' && { startDate, endDate }),
       });
     } catch (error) {
@@ -476,7 +499,7 @@ export default function createStatsRouter(
         | 'days90'
         | 'days365'
         | 'custom';
-      const limit = parseInt(req.query.limit as string) || 10;
+      const { limit, page } = rankingRequest(req);
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -527,13 +550,15 @@ export default function createStatsRouter(
         limit,
         startDate,
         endDate,
-        collection
+        collection,
+        page
       );
 
       res.json({
         success: true,
         data: topAlbums,
         period,
+        ...pageInfo(page),
         ...(period === 'custom' && { startDate, endDate }),
       });
     } catch (error) {
@@ -581,7 +606,7 @@ export default function createStatsRouter(
             'Invalid period. Must be week, month, year, all, days30, days90, days365, or custom',
         });
       }
-      const limit = parseInt(req.query.limit as string) || 10;
+      const { limit, page } = rankingRequest(req);
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -604,12 +629,14 @@ export default function createStatsRouter(
         startDate,
         endDate,
         includeUnowned: req.query.includeUnowned !== 'false',
+        page,
       });
 
       res.json({
         success: true,
         data,
         period,
+        ...pageInfo(page),
         ...(period === 'custom' && { startDate, endDate }),
       });
     } catch (error) {
@@ -640,7 +667,7 @@ export default function createStatsRouter(
         | 'days90'
         | 'days365'
         | 'custom';
-      const limit = parseInt(req.query.limit as string) || 10;
+      const { limit, page } = rankingRequest(req);
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -678,13 +705,15 @@ export default function createStatsRouter(
         period,
         limit,
         startDate,
-        endDate
+        endDate,
+        page
       );
 
       res.json({
         success: true,
         data: topTracks,
         period,
+        ...pageInfo(page),
         ...(period === 'custom' && { startDate, endDate }),
       });
     } catch (error) {

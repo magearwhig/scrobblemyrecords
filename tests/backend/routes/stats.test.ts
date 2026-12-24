@@ -333,6 +333,57 @@ describe('Stats Routes', () => {
   });
 
   describe('GET /api/v1/stats/top/artists/:period', () => {
+    it('a page of the ranking: from an offset, with the total', async () => {
+      mockStatsService.getTopArtists.mockImplementationOnce(
+        async (...args: unknown[]) => {
+          const page = args[4] as { offset: number; total?: number };
+          page.total = 230;
+          return [];
+        }
+      );
+
+      const response = await request(app).get(
+        '/api/v1/stats/top/artists/year?limit=50&offset=100'
+      );
+
+      expect(mockStatsService.getTopArtists).toHaveBeenCalledWith(
+        'year',
+        50,
+        undefined,
+        undefined,
+        expect.objectContaining({ offset: 100 })
+      );
+      expect(response.body).toEqual(
+        expect.objectContaining({ total: 230, offset: 100 })
+      );
+    });
+
+    it('a page asks for at least one row', async () => {
+      await request(app).get('/api/v1/stats/top/artists/all?limit=-1&offset=0');
+
+      expect(mockStatsService.getTopArtists).toHaveBeenCalledWith(
+        'all',
+        1,
+        undefined,
+        undefined,
+        expect.objectContaining({ offset: 0 })
+      );
+    });
+
+    it('a page asks for at most 200 rows', async () => {
+      await request(app).get(
+        '/api/v1/stats/top/artists/all?limit=5000&offset=0'
+      );
+
+      expect(mockStatsService.getTopArtists).toHaveBeenCalledWith(
+        'all',
+        200,
+        undefined,
+        undefined,
+        expect.objectContaining({ offset: 0 })
+      );
+    });
+
     it('should return top artists for valid period', async () => {
       // Act
       const response = await request(app).get(
@@ -348,7 +399,8 @@ describe('Stats Routes', () => {
         'month',
         10,
         undefined,
-        undefined
+        undefined,
+        undefined // not a page
       );
     });
 
@@ -364,7 +416,8 @@ describe('Stats Routes', () => {
         'all',
         5,
         undefined,
-        undefined
+        undefined,
+        undefined // not a page
       );
     });
 
@@ -383,7 +436,8 @@ describe('Stats Routes', () => {
         'custom',
         10,
         1704067200,
-        1706745600
+        1706745600,
+        undefined // not a page
       );
     });
 
@@ -456,7 +510,8 @@ describe('Stats Routes', () => {
         10,
         1704067200,
         1706745600,
-        [] // Empty collection from loadCollection (no cached data)
+        [], // Empty collection from loadCollection (no cached data)
+        undefined // not a page
       );
     });
 

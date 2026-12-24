@@ -1144,7 +1144,7 @@ describe('StatsService', () => {
       const warmBlock = {
         warmedAt: Math.floor(Date.now() / 1000),
         syncTimestamp,
-        version: 12,
+        version: 13,
         artistAliasFingerprint: '',
         historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
         streaks: { currentStreak: 5, longestStreak: 10 },
@@ -1205,6 +1205,19 @@ describe('StatsService', () => {
         { historyFingerprint: 'scrobbles:0;unresolved:5' },
       ],
       ['has no history fingerprint', { historyFingerprint: undefined }],
+      [
+        'was built in an earlier month (its month and year lists are another period)',
+        {
+          warmedAt:
+            new Date(
+              new Date().getFullYear(),
+              new Date().getMonth(),
+              1
+            ).getTime() /
+              1000 -
+            60,
+        },
+      ],
     ])('should ignore a warm cache that %s', async (_reason, overrides) => {
       // Arrange
       const syncTimestamp = 1700000000000;
@@ -1216,9 +1229,9 @@ describe('StatsService', () => {
         streaks: { currentStreak: 5, longestStreak: 10 },
         milestoneHistory: [],
         warm: {
-          warmedAt: 0,
+          warmedAt: Math.floor(Date.now() / 1000),
           syncTimestamp,
-          version: 12,
+          version: 13,
           artistAliasFingerprint: '',
           historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
           topAlbums: { all: [{ artist: 'cached', album: 'cached' }] },
@@ -1246,9 +1259,9 @@ describe('StatsService', () => {
         streaks: { currentStreak: 5, longestStreak: 10 },
         milestoneHistory: [],
         warm: {
-          warmedAt: 0,
+          warmedAt: Math.floor(Date.now() / 1000),
           syncTimestamp,
-          version: 12,
+          version: 13,
           artistAliasFingerprint: '',
           historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
           // Built with no collection
@@ -1279,9 +1292,9 @@ describe('StatsService', () => {
         streaks: { currentStreak: 0, longestStreak: 0 },
         milestoneHistory: [],
         warm: {
-          warmedAt: 0,
+          warmedAt: Math.floor(Date.now() / 1000),
           syncTimestamp,
-          version: 12,
+          version: 13,
           artistAliasFingerprint: '',
           // Built when a rule pointed somewhere else (same counts)
           historyFingerprint: computeHistoryFingerprint(
@@ -1305,9 +1318,9 @@ describe('StatsService', () => {
       mockHistoryStorage.getIndex.mockResolvedValue(createMockIndex({}));
       const cached = [{ artist: 'cached', album: 'cached' }];
       const warmBlock = {
-        warmedAt: 0,
+        warmedAt: Math.floor(Date.now() / 1000),
         syncTimestamp,
-        version: 12,
+        version: 13,
         artistAliasFingerprint: '',
         historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
         // Built when there were no album mappings
@@ -1543,7 +1556,7 @@ describe('StatsService', () => {
       warm: {
         warmedAt: Math.floor(Date.now() / 1000),
         syncTimestamp,
-        version: 12,
+        version: 13,
         artistAliasFingerprint: '',
         historyFingerprint: computeHistoryFingerprint(createMockIndex({})),
         streaks: { currentStreak: 7, longestStreak: 21 },
@@ -6268,7 +6281,7 @@ describe('StatsService', () => {
           expect.stringContaining('stats-cache'),
           expect.objectContaining({
             warm: expect.objectContaining({
-              version: 12,
+              version: 13,
               historyFingerprint: 'scrobbles:8;unresolved:5',
             }),
           })

@@ -113,7 +113,17 @@ const AVG_TRACK_DURATION_SECONDS = 210;
  * Bump when a change alters what warm-cached stats contain (e.g. how albums
  * are grouped), so caches built by older code are recomputed.
  */
-const WARM_CACHE_VERSION = 12;
+const WARM_CACHE_VERSION = 13;
+
+/**
+ * A page of a Stats ranking (its "View all" list): rows from `offset`; the
+ * method sets `total` to the ranking's length. Without one, a ranking starts
+ * at its top and may come from the warm cache.
+ */
+export interface RankingPage {
+  offset: number;
+  total?: number;
+}
 
 // Album shown for unresolved plays; re-exported for existing importers
 export { UNKNOWN_ALBUM_LABEL };
@@ -651,6 +661,14 @@ export class StatsService {
     if (lastSyncTimestamp === null) return null;
     if (cache.warm.syncTimestamp !== lastSyncTimestamp) return null;
     if (cache.warm.version !== WARM_CACHE_VERSION) return null;
+    // Built in an earlier month: its month and year lists cover another
+    // period than now (the Stats boxes would disagree with their full lists)
+    if (
+      cache.warm.warmedAt <
+      this.getStartOfMonth(new Date()).getTime() / 1000
+    ) {
+      return null;
+    }
     if (cache.warm.artistAliasFingerprint !== this.artistAliasFingerprint()) {
       return null;
     }
@@ -1048,12 +1066,14 @@ export class StatsService {
       | 'custom',
     limit: number = 10,
     startDate?: number,
-    endDate?: number
+    endDate?: number,
+    page?: RankingPage
   ): Promise<ArtistPlayCount[]> {
     // Serve from warm cache for standard periods at default limit
     if (
       (period === 'month' || period === 'year' || period === 'all') &&
       limit === 10 &&
+      !page &&
       startDate === undefined &&
       endDate === undefined
     ) {
@@ -1110,15 +1130,17 @@ export class StatsService {
     }
 
     // Sort and return top artists
-    return Array.from(artistCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit)
-      .map(([artist, playCount]) => ({
-        artist: this.artistNameResolver
-          ? this.artistNameResolver.getDisplayName(artist)
-          : this.capitalizeArtist(artist),
-        playCount,
-      }));
+    const ranked = Array.from(artistCounts.entries()).sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
+    );
+    if (page) page.total = ranked.length;
+    const from = page?.offset ?? 0;
+    return ranked.slice(from, from + limit).map(([artist, playCount]) => ({
+      artist: this.artistNameResolver
+        ? this.artistNameResolver.getDisplayName(artist)
+        : this.capitalizeArtist(artist),
+      playCount,
+    }));
   }
 
   /**
@@ -1137,12 +1159,14 @@ export class StatsService {
     limit: number = 10,
     startDate?: number,
     endDate?: number,
-    collection?: CollectionItem[]
+    collection?: CollectionItem[],
+    page?: RankingPage
   ): Promise<AlbumPlayCount[]> {
     // Serve from warm cache for standard periods at default limit (without collection enrichment)
     if (
       (period === 'month' || period === 'year' || period === 'all') &&
       limit === 10 &&
+      !page &&
       startDate === undefined &&
       endDate === undefined &&
       !collection
@@ -1221,9 +1245,14 @@ export class StatsService {
     }
 
     // Sort by play count and take top results
-    const topEntries = Array.from(albumCounts.values())
-      .sort((a, b) => b.playCount - a.playCount)
-      .slice(0, limit);
+    const ranked = Array.from(albumCounts.entries())
+      .sort(
+        (a, b) => b[1].playCount - a[1].playCount || a[0].localeCompare(b[0])
+      )
+      .map(([, entry]) => entry);
+    if (page) page.total = ranked.length;
+    const from = page?.offset ?? 0;
+    const topEntries = ranked.slice(from, from + limit);
     const result: AlbumPlayCount[] = topEntries.map(entry => {
       const [topArtist] = Array.from(entry.artistPlays.entries()).sort(
         (a, b) => b[1] - a[1]
@@ -1295,12 +1324,14 @@ export class StatsService {
       | 'custom',
     limit: number = 10,
     startDate?: number,
-    endDate?: number
+    endDate?: number,
+    page?: RankingPage
   ): Promise<TrackPlayCount[]> {
     // Serve from warm cache for standard periods at default limit
     if (
       (period === 'month' || period === 'year' || period === 'all') &&
       limit === 10 &&
+      !page &&
       startDate === undefined &&
       endDate === undefined
     ) {
@@ -1382,16 +1413,18 @@ export class StatsService {
     }
 
     // Sort and return top tracks, each named by its most-played spelling
-    return Array.from(trackCounts.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, limit)
-      .map(item => ({
-        artist: this.capitalizeArtist(item.artists.best),
-        album: this.displayAlbum(item.album),
-        track: this.capitalizeTitle(item.spellings.best),
-        playCount: item.count,
-        lastPlayed: item.lastPlayed,
-      }));
+    const ranked = Array.from(trackCounts.entries())
+      .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+      .map(([, item]) => item);
+    if (page) page.total = ranked.length;
+    const from = page?.offset ?? 0;
+    return ranked.slice(from, from + limit).map(item => ({
+      artist: this.capitalizeArtist(item.artists.best),
+      album: this.displayAlbum(item.album),
+      track: this.capitalizeTitle(item.spellings.best),
+      playCount: item.count,
+      lastPlayed: item.lastPlayed,
+    }));
   }
 
   /**
@@ -3204,6 +3237,7 @@ export class StatsService {
       startDate?: number;
       endDate?: number;
       includeUnowned?: boolean;
+      page?: RankingPage;
     } = {}
   ): Promise<LabelPlayCount[]> {
     const custom =
@@ -3330,7 +3364,7 @@ export class StatsService {
         (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
       )[0]?.[0];
 
-    return Array.from(tallies.entries())
+    const rows = Array.from(tallies.entries())
       .filter(([, tally]) => tally.plays.size > 0)
       .map(([key, tally]) => {
         const row: LabelPlayCount = {
@@ -3349,8 +3383,10 @@ export class StatsService {
       })
       .sort(
         (a, b) => b.playCount - a.playCount || a.label.localeCompare(b.label)
-      )
-      .slice(0, limit);
+      );
+    if (options.page) options.page.total = rows.length;
+    const from = options.page?.offset ?? 0;
+    return rows.slice(from, from + limit);
   }
 
   /**
