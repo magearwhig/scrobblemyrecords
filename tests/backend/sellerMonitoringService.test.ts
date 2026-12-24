@@ -680,7 +680,19 @@ describe('SellerMonitoringService', () => {
           // On the Monitoring list
           createMatch({ id: '3', listingId: 3, masterId: 444 }),
           createMatch({ id: '4', listingId: 4, masterId: 222, dismissedAt: 1 }),
-          createMatch({ id: '5', listingId: 5, masterId: undefined }),
+          // No master: shown while its release is wanted
+          createMatch({
+            id: '5',
+            listingId: 5,
+            masterId: undefined,
+            releaseId: 555,
+          }),
+          createMatch({
+            id: '6',
+            listingId: 6,
+            masterId: undefined,
+            releaseId: 666,
+          }),
         ],
       } as SellerMatchesStore;
       mockFileStorage.readJSON.mockImplementation(async (path: string) =>
@@ -690,7 +702,10 @@ describe('SellerMonitoringService', () => {
             ? { schemaVersion: 1, sellers: [] }
             : null
       );
-      mockWishlistService.getWishlistItems.mockResolvedValue([wanted(222)]);
+      mockWishlistService.getWishlistItems.mockResolvedValue([
+        wanted(222),
+        { ...wanted(0), releaseId: 555 },
+      ]);
       mockWishlistService.getLocalWantList.mockResolvedValue([
         wanted(444) as never,
       ]);
@@ -1962,10 +1977,26 @@ describe('SellerMonitoringService', () => {
       {
         storeSize = 4,
         stillListed = [2],
-      }: { storeSize?: number; stillListed?: number[] } = {}
+        quickCheckedAgo = 2 * DAY,
+        wantedRelease,
+      }: {
+        storeSize?: number;
+        stillListed?: number[];
+        quickCheckedAgo?: number;
+        // A wishlist release with no Discogs master
+        wantedRelease?: number;
+      } = {}
     ) => {
       const now = Date.now();
+      // What the app writes is what it reads back
+      const written: Record<string, unknown> = {};
+      const remember = async (path: string, data: unknown) => {
+        written[path] = JSON.parse(JSON.stringify(data));
+      };
+      mockFileStorage.writeJSON.mockImplementation(remember);
+      mockFileStorage.writeJSONWithBackup.mockImplementation(remember);
       mockFileStorage.readJSON.mockImplementation(async (path: string) => {
+        if (path in written) return written[path];
         if (path === 'sellers/settings.json') {
           return {
             schemaVersion: 1,
@@ -1986,7 +2017,7 @@ describe('SellerMonitoringService', () => {
                 matchCount: 0,
                 // Full scan 3 days ago, so this is a quick check
                 lastScanned: now - 3 * DAY,
-                lastQuickCheck: now - 2 * DAY,
+                lastQuickCheck: now - quickCheckedAgo,
               },
             ],
           };
@@ -2030,8 +2061,8 @@ describe('SellerMonitoringService', () => {
       mockWishlistService.getWishlistItems.mockResolvedValue([
         {
           id: 1,
-          masterId: wantedMasterId,
-          releaseId: 1,
+          masterId: wantedRelease ? 0 : wantedMasterId,
+          releaseId: wantedRelease ?? 1,
           artist: 'Test',
           title: 'Wanted',
           dateAdded: '2026-12-22',
@@ -2103,12 +2134,96 @@ describe('SellerMonitoringService', () => {
       ]);
     });
 
+    it('Scan right after a quick check still looks through the saved inventory', async () => {
+      // Checked an hour ago, so the store itself is skipped
+      setUp(200, { quickCheckedAgo: 60 * 60 * 1000 });
+
+      await sellerMonitoringService.startScan();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      expect(savedMatches().map(m => m.listingId)).toEqual([2]);
+      const asked: string[] = mockAxiosInstance.get.mock.calls.map(
+        (c: unknown[]) => c[0] as string
+      );
+      expect(asked).toEqual(['/marketplace/listings/2']);
+    });
+
+    it('checks every saved inventory on request (after a wishlist sync)', async () => {
+      setUp(200, { quickCheckedAgo: 60 * 60 * 1000 });
+
+      const added = await sellerMonitoringService.checkSavedInventories();
+
+      expect(added).toBe(1);
+      expect(savedMatches().map(m => m.listingId)).toEqual([2]);
+    });
+
+    it("leaves the scan status alone, and doesn't add a listing it couldn't confirm", async () => {
+      setUp(200, { quickCheckedAgo: 60 * 60 * 1000 });
+      mockAxiosInstance.get.mockRejectedValue(new Error('timeout'));
+
+      const added = await sellerMonitoringService.checkSavedInventories();
+
+      expect(added).toBe(0);
+      expect(savedMatches()).toEqual([]);
+      const statusWrites = mockFileStorage.writeJSON.mock.calls.filter(
+        call => call[0] === 'sellers/scan-status.json'
+      );
+      expect(statusWrites).toEqual([]);
+    });
+
+    it("doesn't confirm listings that wouldn't be finds (not vinyl)", async () => {
+      setUp(200, { quickCheckedAgo: 60 * 60 * 1000 });
+      const read = mockFileStorage.readJSON.getMockImplementation()!;
+      mockFileStorage.readJSON.mockImplementation(async (path: string) => {
+        if (path === 'sellers/settings.json') {
+          return {
+            schemaVersion: 1,
+            scanFrequencyDays: 7,
+            quickCheckFrequencyHours: 24,
+            notifyOnNewMatch: true,
+            vinylFormatsOnly: true,
+          };
+        }
+        if (path === 'sellers/inventory-cache/testshop.json') {
+          return {
+            username: 'TestShop',
+            fetchedAt: Date.now() - 3 * DAY,
+            totalItems: 1,
+            items: [{ ...saved(2, 20), format: ['CD', 'Album'] }],
+          };
+        }
+        return read(path);
+      });
+
+      await sellerMonitoringService.checkSavedInventories();
+
+      expect(mockAxiosInstance.get).not.toHaveBeenCalled();
+    });
+
+    it('finds a wishlist release that has no Discogs master', async () => {
+      setUp(999, {
+        quickCheckedAgo: 60 * 60 * 1000,
+        wantedRelease: 30,
+        stillListed: [3],
+      });
+      catalogueFiles['discogs/pressings.json'] = {
+        schemaVersion: 1,
+        releases: {},
+        masters: {},
+      };
+
+      await sellerMonitoringService.checkSavedInventories();
+
+      expect(savedMatches().map(m => m.listingId)).toEqual([3]);
+    });
+
     it("doesn't show a saved listing that has sold since the full scan", async () => {
       mockedAxios.isAxiosError.mockImplementation(
         (e: unknown) =>
           Boolean(e) && typeof e === 'object' && 'isAxiosError' in (e as object)
       );
       setUp(200, { stillListed: [] });
+      // (a quick check)
 
       await sellerMonitoringService.startScan();
       await jest.advanceTimersByTimeAsync(1000);

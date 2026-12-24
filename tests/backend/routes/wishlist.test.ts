@@ -327,6 +327,52 @@ describe('Wishlist Routes', () => {
       );
     });
 
+    it('fetches pressings of new albums, then checks the saved store inventories', async () => {
+      const order: string[] = [];
+      const sellers = {
+        updateCacheForMasters: jest.fn(async () => {
+          order.push('pressings');
+          return { mastersProcessed: 1, releasesAdded: 3 };
+        }),
+        checkSavedInventories: jest.fn(async () => {
+          order.push('inventories');
+          return 1;
+        }),
+      };
+      mockWishlistService.getWishlistItems
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([
+          {
+            id: 1,
+            masterId: 671582,
+            releaseId: 1,
+            artist: 'Manchester Orchestra',
+            title: 'Cope',
+            dateAdded: '2026-12-23',
+            vinylStatus: 'has_vinyl',
+            vinylVersions: [],
+          },
+        ] as never);
+      const withSellers = express();
+      withSellers.use(express.json());
+      withSellers.use(
+        '/api/v1/wishlist',
+        createWishlistRouter(
+          mockFileStorage,
+          mockAuthService,
+          mockWishlistService,
+          sellers as never
+        )
+      );
+
+      const response = await request(withSellers).post('/api/v1/wishlist/sync');
+
+      expect(response.status).toBe(200);
+      expect(sellers.updateCacheForMasters).toHaveBeenCalledWith([671582]);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(order).toEqual(['pressings', 'inventories']);
+    });
+
     it('should return 401 when not authenticated', async () => {
       // Arrange
       mockAuthService.getUserSettings.mockResolvedValue({
