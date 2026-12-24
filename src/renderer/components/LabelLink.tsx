@@ -5,6 +5,7 @@ import {
   labelDisplayName,
 } from '../../shared/utils/labels';
 import { ROUTES, navigate } from '../routes';
+import { currentPage } from '../utils/detailLinks';
 
 /**
  * Open a label's page, with the current page as `?from=` for the back link.
@@ -12,9 +13,9 @@ import { ROUTES, navigate } from '../routes';
  */
 export function openLabel(label: string): void {
   if (isPlaceholderLabel(label)) return;
-  const currentPage = window.location.hash.replace('#', '').split('?')[0];
   localStorage.setItem('selectedLabel', label);
-  navigate(ROUTES.LABEL_DETAIL, { from: currentPage });
+  // The whole page address, so Back returns to the same tab or list page
+  navigate(ROUTES.LABEL_DETAIL, { ...currentPage() });
 }
 
 interface LabelLinkProps {

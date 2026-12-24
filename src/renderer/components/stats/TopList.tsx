@@ -25,11 +25,12 @@ import './TopList.css';
 
 import { Period, PeriodSelector } from './PeriodSelector';
 
-/** Lists with an all-time view on the history page */
-const VIEW_ALL_LABELS: Partial<Record<TopListProps['type'], string>> = {
-  artists: 'Artists',
-  albums: 'Albums',
-  tracks: 'Tracks',
+/** "View all ..." link text per list */
+const VIEW_ALL_LABELS: Record<TopListProps['type'], string> = {
+  artists: 'artists',
+  albums: 'albums',
+  tracks: 'tracks',
+  labels: 'labels',
 };
 
 type TopListItem =
@@ -51,6 +52,10 @@ interface TopListProps {
   currentPeriod?: Period;
   loading?: boolean;
   customDateRange?: DateRange;
+  /** Where "View all" goes: the full list for the same period */
+  viewAllHref?: string;
+  /** Rows before these (a later page of the full list) */
+  rankOffset?: number;
 }
 
 /**
@@ -64,6 +69,8 @@ export const TopList: React.FC<TopListProps> = ({
   currentPeriod,
   loading,
   customDateRange,
+  viewAllHref,
+  rankOffset = 0,
 }) => {
   const isLabelData = (item: TopListItem): item is LabelPlayCount =>
     'labelKey' in item;
@@ -121,13 +128,13 @@ export const TopList: React.FC<TopListProps> = ({
           </div>
         ) : (
           <>
-            <ol className='ranked-list'>
+            <ol className='ranked-list' start={rankOffset + 1}>
               {(data as TopListItem[]).map((item, index) => {
                 if (isLabelData(item)) {
                   return (
                     <RankedRow
                       key={item.labelKey}
-                      rank={index + 1}
+                      rank={rankOffset + index + 1}
                       imageKind='album'
                       imageUrl={item.coverUrl}
                       imageAlt={`${item.label} record`}
@@ -150,7 +157,7 @@ export const TopList: React.FC<TopListProps> = ({
                   return (
                     <RankedRow
                       key={index}
-                      rank={index + 1}
+                      rank={rankOffset + index + 1}
                       imageKind='album'
                       imageAlt={`${item.album} cover`}
                       title={
@@ -174,7 +181,7 @@ export const TopList: React.FC<TopListProps> = ({
                   return (
                     <RankedRow
                       key={index}
-                      rank={index + 1}
+                      rank={rankOffset + index + 1}
                       imageKind='album'
                       imageUrl={item.coverUrl}
                       imageAlt={`${item.album} cover`}
@@ -199,7 +206,7 @@ export const TopList: React.FC<TopListProps> = ({
                 return (
                   <RankedRow
                     key={index}
-                    rank={index + 1}
+                    rank={rankOffset + index + 1}
                     imageKind='artist'
                     imageUrl={
                       (item as ArtistPlayCount).imageUrl || ownedCoverUrl
@@ -226,13 +233,10 @@ export const TopList: React.FC<TopListProps> = ({
                 );
               })}
             </ol>
-            {VIEW_ALL_LABELS[type] && (
+            {viewAllHref && (
               <div className='top-list-view-all'>
-                <a
-                  href={`#history?view=${type}`}
-                  className='top-list-view-all-link'
-                >
-                  View all-time {VIEW_ALL_LABELS[type].toLowerCase()}
+                <a href={viewAllHref} className='top-list-view-all-link'>
+                  View all {VIEW_ALL_LABELS[type]}
                 </a>
               </div>
             )}

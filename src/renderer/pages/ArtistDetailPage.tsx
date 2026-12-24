@@ -5,6 +5,7 @@ import './ArtistDetailPage.page.css';
 
 import { ArtistDetailResponse } from '../../shared/types';
 import AlbumLink from '../components/AlbumLink';
+import ListenedTracks from '../components/ListenedTracks';
 import PlayTrendChart from '../components/PlayTrendChart';
 import { AlbumListeningArc } from '../components/stats/AlbumListeningArc';
 import TrackLink from '../components/TrackLink';
@@ -395,6 +396,11 @@ const ArtistDetailPage: React.FC = () => {
               <> &middot; Last played: {lastPlayedDisplay}</>
             )}
           </p>
+          <ListenedTracks
+            firstTrack={data.firstTrack}
+            lastTrack={data.lastTrack}
+            pageArtist={data.artist}
+          />
           <div className='detail-page-external-links'>
             <a
               href={`https://open.spotify.com/search/${encodedArtist}`}

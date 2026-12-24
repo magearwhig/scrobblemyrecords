@@ -75,6 +75,8 @@ const historyStorage = {
     .mockResolvedValue({ entry: null, matchType: 'none' }),
   fuzzyNormalizeKey: (artist: string, album: string) =>
     `${artist.toLowerCase()}|${album.toLowerCase()}`,
+  normalizeKey: (artist: string, album: string) =>
+    `${artist.toLowerCase().trim()}|${album.toLowerCase().trim()}`,
 } as unknown as ScrobbleHistoryStorage;
 
 const mappingService = {
@@ -198,6 +200,23 @@ describe('play identity contract', () => {
       rows.filter(t => isDogProblems(t.album)).map(t => t.playCount)
     ).toEqual([6]);
     expect(rows).toHaveLength(3);
+  });
+
+  it('the artist and album pages agree on the first and most recent track', async () => {
+    const artist = await stats.getArtistDetail('The Format', 'month', []);
+    const album = await stats.getAlbumDetail('The Format', 'Dog Problems');
+
+    // The latest play is on the bonus-track version, which counts as
+    // Dog Problems
+    expect(artist.lastTrack).toEqual({
+      track: 'Time Bomb',
+      artist: 'The Format',
+      album: 'Dog Problems',
+      timestamp: now - DAY,
+    });
+    expect(album.lastTrack).toEqual(artist.lastTrack);
+    expect(artist.firstTrack?.timestamp).toBe(longAgo - 2);
+    expect(album.firstTrack).toEqual(artist.firstTrack);
   });
 
   it('the track page agrees, for the album and for the track as a whole', async () => {

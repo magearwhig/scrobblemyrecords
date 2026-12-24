@@ -18,6 +18,7 @@ import React, {
 import './ReleaseDetailsPage.page.css';
 
 import {
+  ListenedTrack,
   DiscogsRelease,
   DiscardReason,
   AddDiscardPileItemRequest,
@@ -34,6 +35,7 @@ import AlbumScrobbleHistory from '../components/AlbumScrobbleHistory';
 import ArtistLink from '../components/ArtistLink';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
 import LabelLink from '../components/LabelLink';
+import ListenedTracks from '../components/ListenedTracks';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -72,6 +74,9 @@ interface AlbumHistoryData {
   trackStats?: Record<string, { count: number; lastPlayed: number }>;
   /** trackMatchKey of a mapped track name -> key of the track it counts as */
   trackAliases?: Record<string, string>;
+  /** The record's first and most recent track, as they count */
+  firstTrack?: ListenedTrack;
+  lastTrack?: ListenedTrack;
 }
 
 /**
@@ -246,21 +251,26 @@ const ReleaseDetailsPage: React.FC = () => {
   }, [release?.artist]);
 
   // Load album history function (must be defined before useEffect that uses it)
+  // Only the latest request's answer is shown, so a slow answer for the
+  // record opened before can't replace this one's
+  const albumHistoryRequest = useRef(0);
   const loadAlbumHistory = useCallback(
     async (artist: string, album: string) => {
+      const request = ++albumHistoryRequest.current;
       try {
         const data = await api.getAlbumHistory(artist, album);
-        setAlbumHistory(data);
+        if (request === albumHistoryRequest.current) setAlbumHistory(data);
       } catch (err) {
         logger.warn('Failed to load album history for track stats', err);
-        setAlbumHistory(null);
+        if (request === albumHistoryRequest.current) setAlbumHistory(null);
       }
     },
     [api]
   );
 
-  // Fetch album history when release is loaded
+  // Fetch album history when release is loaded (another record's is cleared)
   useEffect(() => {
+    setAlbumHistory(null);
     if (release?.artist && release?.title) {
       loadAlbumHistory(release.artist, release.title);
     }
@@ -1093,6 +1103,12 @@ const ReleaseDetailsPage: React.FC = () => {
                 <> &middot; Catalog: {release.catalog_number}</>
               )}
             </p>
+            <ListenedTracks
+              firstTrack={albumHistory?.firstTrack}
+              lastTrack={albumHistory?.lastTrack}
+              pageArtist={release.artist}
+              pageAlbum={release.title}
+            />
 
             <div className='album-detail-actions'>
               <Button

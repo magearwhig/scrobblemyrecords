@@ -24,6 +24,7 @@ export const ROUTES = {
   MEMORY_SCROBBLE: 'memory-scrobble',
   CRATES: 'crates',
   PLAYLISTS: 'playlists',
+  RANKINGS: 'rankings',
   CHECK_RECORD: 'check',
 } as const;
 

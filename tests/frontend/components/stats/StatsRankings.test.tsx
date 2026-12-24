@@ -127,6 +127,33 @@ describe('StatsRankings', () => {
     );
   });
 
+  it("each box's View all opens its full list for the period chosen", async () => {
+    const user = userEvent.setup();
+    render(<StatsRankings />);
+    await screen.findByText('Gimme Fiction');
+
+    expect(screen.getByText('View all albums')).toHaveAttribute(
+      'href',
+      '#rankings?type=albums&period=month'
+    );
+    await user.click(screen.getByRole('button', { name: 'Year' }));
+
+    await waitFor(() =>
+      expect(screen.getByText('View all labels')).toHaveAttribute(
+        'href',
+        '#rankings?type=labels&period=year'
+      )
+    );
+    expect(screen.getByText('View all artists')).toHaveAttribute(
+      'href',
+      '#rankings?type=artists&period=year'
+    );
+    expect(screen.getByText('View all tracks')).toHaveAttribute(
+      'href',
+      '#rankings?type=tracks&period=year'
+    );
+  });
+
   it('keeps the newest period when an older request finishes later', async () => {
     const user = userEvent.setup();
     let finishYear: (value: unknown) => void = () => undefined;

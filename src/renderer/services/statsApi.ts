@@ -72,6 +72,26 @@ async function authedFetch(
 /**
  * Stats API service for the frontend
  */
+
+type RankingType = 'albums' | 'labels' | 'artists' | 'tracks';
+type Period =
+  | 'week'
+  | 'month'
+  | 'year'
+  | 'all'
+  | 'days30'
+  | 'days90'
+  | 'days365'
+  | 'custom';
+/** The row type of each ranking */
+type RankingRow<T extends RankingType> = T extends 'albums'
+  ? AlbumPlayCount
+  : T extends 'labels'
+    ? LabelPlayCount
+    : T extends 'artists'
+      ? ArtistPlayCount
+      : TrackPlayCount;
+
 export const statsApi = {
   /**
    * Get full stats overview
@@ -229,6 +249,27 @@ export const statsApi = {
       url += `&startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
     }
 
+    const response = await authedFetch(url);
+    return response.json();
+  },
+
+  /**
+   * A page of a ranking's full list (the Stats boxes' "View all"), counted
+   * like the box: `total` is the ranking's length
+   */
+  async getRankingPage<T extends RankingType>(
+    type: T,
+    period: Period,
+    offset: number,
+    limit: number,
+    dateRange?: DateRange
+  ): Promise<
+    ApiResponse<RankingRow<T>[]> & { total?: number; offset?: number }
+  > {
+    let url = `${API_BASE}/stats/top/${type}/${period}?limit=${limit}&offset=${offset}`;
+    if (period === 'custom' && dateRange) {
+      url += `&startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
+    }
     const response = await authedFetch(url);
     return response.json();
   },

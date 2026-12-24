@@ -6,6 +6,7 @@ import {
   SuggestionSettings,
   SyncSettings,
 } from '../../shared/types';
+import { toDisplayName } from '../../shared/utils/displayName';
 import { trackMatchKey } from '../../shared/utils/trackNormalization';
 import { AIPromptBuilder, AIPromptContext } from '../services/aiPromptBuilder';
 import { AnalyticsService } from '../services/analyticsService';
@@ -31,6 +32,7 @@ import {
 import { TrackMappingService } from '../services/trackMappingService';
 import { getAllCachedCollectionItems } from '../utils/collectionCache';
 import { FileStorage } from '../utils/fileStorage';
+import { firstAndLastTrack } from '../utils/firstAndLastTrack';
 import { createLogger } from '../utils/logger';
 
 const SUGGESTION_SETTINGS_FILE = 'settings/suggestion-settings.json';
@@ -895,6 +897,12 @@ export default function createSuggestionsRouter(
             playCount: combinedResult.entry.playCount,
             trackStats: Object.fromEntries(trackStats),
             trackAliases: Object.fromEntries(trackAliases),
+            // The record's first and most recent track, as they count
+            ...firstAndLastTrack(found.plays, {
+              track: toDisplayName,
+              artist: toDisplayName,
+              album: toDisplayName,
+            }),
             plays: [...mappedPlays]
               .sort((a, b) => b.timestamp - a.timestamp)
               .slice(0, 50), // Most recent 50 plays

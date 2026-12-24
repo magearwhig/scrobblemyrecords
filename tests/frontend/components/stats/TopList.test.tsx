@@ -266,24 +266,45 @@ describe('TopList', () => {
 
   describe('View all link', () => {
     it.each([
-      ['artists', 'View all-time artists'],
-      ['albums', 'View all-time albums'],
-      ['tracks', 'View all-time tracks'],
-    ] as const)('links %s to the matching History view', (type, label) => {
+      ['artists', 'View all artists'],
+      ['albums', 'View all albums'],
+      ['tracks', 'View all tracks'],
+      ['labels', 'View all labels'],
+    ] as const)('links %s to its full list for the period', (type, label) => {
       render(
         <TopList
           title='Top'
           type={type}
           data={type === 'artists' ? mockArtists : mockAlbums}
           currentPeriod='month'
-          onPeriodChange={mockOnPeriodChange}
+          viewAllHref={`#rankings?type=${type}&period=year`}
         />
       );
 
       expect(screen.getByText(label)).toHaveAttribute(
         'href',
-        `#history?view=${type}`
+        `#rankings?type=${type}&period=year`
       );
+    });
+
+    it('has no link without one to go to (the full list itself)', () => {
+      render(<TopList title='Top' type='artists' data={mockArtists} />);
+
+      expect(screen.queryByText(/View all/)).not.toBeInTheDocument();
+    });
+
+    it('numbers a later page from where it starts', () => {
+      render(
+        <TopList
+          title='Top'
+          type='artists'
+          data={mockArtists}
+          rankOffset={50}
+        />
+      );
+
+      expect(screen.getByRole('list')).toHaveAttribute('start', '51');
+      expect(screen.getByText('51')).toBeInTheDocument();
     });
   });
 

@@ -1122,6 +1122,9 @@ export interface ArtistDetailResponse {
   totalPlayCount: number;
   firstPlayed: number | null; // Unix timestamp (seconds)
   lastPlayed: number | null; // Unix timestamp (seconds)
+  /** The first and most recent track listened to (plays with a track) */
+  firstTrack?: ListenedTrack;
+  lastTrack?: ListenedTrack;
   periodCounts: {
     thisWeek: number;
     thisMonth: number;
@@ -1220,6 +1223,9 @@ export interface LabelDetailResponse {
   includeUnowned: boolean;
   firstPlayed: number | null; // Unix timestamp (seconds)
   lastPlayed: number | null; // Unix timestamp (seconds)
+  /** The first and most recent track listened to (plays with a track) */
+  firstTrack?: ListenedTrack;
+  lastTrack?: ListenedTrack;
   periodCounts: {
     thisWeek: number;
     thisMonth: number;
@@ -1377,6 +1383,9 @@ export interface AlbumDetailResponse {
   playCount: number;
   firstPlayed: number | null; // Unix timestamp (seconds)
   lastPlayed: number | null; // Unix timestamp (seconds)
+  /** The first and most recent track listened to (plays with a track) */
+  firstTrack?: ListenedTrack;
+  lastTrack?: ListenedTrack;
   tracks: AlbumDetailTrack[];
   /** Artist and album that track merges on this page are saved under */
   trackMappingAlbum?: { artist: string; album: string };
@@ -5067,4 +5076,17 @@ export interface PlaylistEvaluation {
 export interface PlaylistSummary {
   playlist: Playlist;
   songCount: number;
+}
+
+/**
+ * A track listened to, as a stats page shows it: the first or most recent on
+ * an artist, album, label or record page
+ */
+export interface ListenedTrack {
+  track: string;
+  artist: string;
+  /** null for a play scrobbled with no album */
+  album: string | null;
+  /** Unix seconds */
+  timestamp: number;
 }

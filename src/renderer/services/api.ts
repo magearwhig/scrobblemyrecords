@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 
 import {
+  ListenedTrack,
   AddDiscardPileItemRequest,
   AlbumIdentifier,
   AlbumLabelInfo,
@@ -1191,6 +1192,8 @@ class ApiService {
     trackStats?: Record<string, { count: number; lastPlayed: number }>;
     /** trackMatchKey of a mapped track name -> key of the track it counts as */
     trackAliases?: Record<string, string>;
+    firstTrack?: ListenedTrack;
+    lastTrack?: ListenedTrack;
   }> {
     const response = await this.api.get(
       `/suggestions/album-history/${encodeURIComponent(artist)}/${encodeURIComponent(album)}`
