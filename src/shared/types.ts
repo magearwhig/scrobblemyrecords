@@ -2041,6 +2041,7 @@ export interface SellerMatch {
   statusConfidence?: 'verified' | 'unverified'; // Confidence level of sold status
   coverImage?: string; // Album cover URL
   lastVerifiedAt?: number; // When status was last verified via API
+  dismissedAt?: number; // Dismissed by the user: hidden, kept so scans don't find it again
 }
 
 /**
@@ -2053,15 +2054,23 @@ export interface SellerMatchesStore {
 }
 
 /**
+ * How fresh the seller data is. A quick check reads each store's newest
+ * listings (daily); a full scan reads its whole inventory (weekly).
+ */
+export interface SellerMatchesCacheInfo {
+  lastUpdated: number; // When matches were last updated
+  oldestScanAge: number; // ms since the least recent full scan of a store
+  newListingsAge: number; // ms since the least recent check (quick or full) of a store
+  nextScanDue: number; // ms until a full scan is due (0 if overdue)
+  refreshRecommended: boolean; // A quick check or full scan is overdue
+}
+
+/**
  * Response for matches endpoint with cache metadata
  */
 export interface SellerMatchesResponse {
   matches: SellerMatch[];
-  cacheInfo: {
-    lastUpdated: number; // When matches were last updated
-    oldestScanAge: number; // Age of oldest seller scan in ms
-    nextScanDue: number; // When next scan should run (ms from now, 0 if overdue)
-  };
+  cacheInfo: SellerMatchesCacheInfo;
 }
 
 /**

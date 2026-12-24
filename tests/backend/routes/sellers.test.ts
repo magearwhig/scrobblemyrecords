@@ -99,7 +99,18 @@ describe('Sellers Routes', () => {
       mockWishlistService
     ) as jest.Mocked<SellerMonitoringService>;
 
-    // Setup default mocks
+    // Setup default mocks (the list shows counts from the finds shown)
+    mockSellerMonitoringService.getSellersWithMatchCounts = jest
+      .fn()
+      .mockResolvedValue([
+        createSeller({
+          username: 'localvinyl',
+          displayName: 'Local Vinyl Shop',
+          inventorySize: 500,
+          matchCount: 3,
+          lastScanned: Date.now() - 3600000,
+        }),
+      ]);
     mockSellerMonitoringService.getSellers = jest.fn().mockResolvedValue([
       createSeller({
         username: 'localvinyl',
@@ -241,7 +252,9 @@ describe('Sellers Routes', () => {
     });
 
     it('should handle empty seller list', async () => {
-      mockSellerMonitoringService.getSellers.mockResolvedValue([]);
+      mockSellerMonitoringService.getSellersWithMatchCounts.mockResolvedValue(
+        []
+      );
 
       const response = await request(app).get('/api/v1/sellers');
 
@@ -252,7 +265,7 @@ describe('Sellers Routes', () => {
     });
 
     it('should handle errors gracefully', async () => {
-      mockSellerMonitoringService.getSellers.mockRejectedValue(
+      mockSellerMonitoringService.getSellersWithMatchCounts.mockRejectedValue(
         new Error('Database error')
       );
 

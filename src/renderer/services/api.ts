@@ -2000,6 +2000,10 @@ class ApiService {
     await this.api.post(`/sellers/matches/${matchId}/seen`);
   }
 
+  async dismissMatch(matchId: string): Promise<void> {
+    await this.api.post(`/sellers/matches/${matchId}/dismiss`);
+  }
+
   async markMatchAsNotified(matchId: string): Promise<void> {
     await this.api.post(`/sellers/matches/${matchId}/notified`);
   }

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import './MarketplacePage.page.css';
 
 import {
+  SellerMatchesCacheInfo,
   AlbumIdentifier,
   AlbumPlayCountResult,
   MonitoredSeller,
@@ -21,12 +22,6 @@ import { createLogger } from '../utils/logger';
 const logger = createLogger('SellerMatchesPage');
 
 type SortOption = 'newest' | 'price' | 'artist';
-
-interface CacheInfo {
-  lastUpdated: number;
-  oldestScanAge: number;
-  nextScanDue: number;
-}
 
 interface SellerMatchesPageProps {
   embedded?: boolean;
@@ -48,7 +43,9 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [showSold, setShowSold] = useState(false);
   const [markingAsSeen, setMarkingAsSeen] = useState<Set<string>>(new Set());
-  const [cacheInfo, setCacheInfo] = useState<CacheInfo | null>(null);
+  const [cacheInfo, setCacheInfo] = useState<SellerMatchesCacheInfo | null>(
+    null
+  );
   const [verifying, setVerifying] = useState<Set<string>>(new Set());
   const [playCounts, setPlayCounts] = useState<
     Map<string, AlbumPlayCountResult>
@@ -161,6 +158,19 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
     }
   };
 
+  // Dismiss a find: it's hidden for good
+  const handleDismiss = async (matchId: string) => {
+    try {
+      await api.dismissMatch(matchId);
+      setMatches(prev => prev.filter(m => m.id !== matchId));
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to dismiss'
+      );
+    }
+  };
+
   // Handle verify listing status
   const handleVerify = async (matchId: string) => {
     try {
@@ -215,15 +225,6 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
   };
 
   // Format cache age
-  const formatCacheAge = (ageMs: number): string => {
-    const hours = Math.floor(ageMs / (1000 * 60 * 60));
-    const minutes = Math.floor((ageMs % (1000 * 60 * 60)) / (1000 * 60));
-
-    if (hours === 0) {
-      return `${minutes} minute${minutes !== 1 ? 's' : ''} ago`;
-    }
-    return `${hours}h ${minutes}m ago`;
-  };
 
   // Get seller display name
   const getSellerDisplayName = (sellerId: string): string => {
@@ -322,10 +323,7 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
           <span className='cache-info-icon'>
             <Info size={14} aria-hidden='true' />
           </span>
-          <span>
-            Data from {formatCacheAge(cacheInfo.oldestScanAge)}
-            {cacheInfo.nextScanDue === 0 && ' (refresh recommended)'}
-          </span>
+          <span>{describeFreshness(cacheInfo)}</span>
         </div>
       )}
 
@@ -418,6 +416,7 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
                 getSellerDisplayName={getSellerDisplayName}
                 onMarkAsSeen={handleMarkAsSeen}
                 onVerify={handleVerify}
+                onDismiss={handleDismiss}
                 markingAsSeen={markingAsSeen.has(match.id)}
                 verifying={verifying.has(match.id)}
                 playCount={pcData?.playCount}
@@ -432,3 +431,35 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
 };
 
 export default SellerMatchesPage;
+
+/** "3 days", "1 hour", "12 minutes" */
+function formatSpan(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  const hours = Math.round(ms / 3_600_000);
+  const days = Math.round(ms / 86_400_000);
+  const plural = (n: number, unit: string) =>
+    `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (minutes < 60) return plural(minutes, 'minute');
+  if (hours < 24) return plural(hours, 'hour');
+  return plural(days, 'day');
+}
+
+/**
+ * When each store's newest listings (quick check) and whole inventory (full
+ * scan) were last read, and whether a refresh is due. Scans run when you
+ * press Scan, so "due" is a recommendation, not a schedule.
+ */
+export function describeFreshness(info: SellerMatchesCacheInfo): string {
+  const overdue = info.refreshRecommended ? ' (refresh recommended)' : '';
+  if (info.oldestScanAge === 0 && info.refreshRecommended) {
+    return `Stores not scanned yet${overdue}`;
+  }
+  const next =
+    info.nextScanDue > 0
+      ? `due again in ${formatSpan(info.nextScanDue)}`
+      : 'due now';
+  return (
+    `New listings checked ${formatSpan(info.newListingsAge)} ago · ` +
+    `full inventory checked ${formatSpan(info.oldestScanAge)} ago, ${next}${overdue}`
+  );
+}

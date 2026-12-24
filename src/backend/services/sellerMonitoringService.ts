@@ -10,6 +10,7 @@ import {
   SellerInventoryCache,
   SellerInventoryItem,
   SellerMatch,
+  SellerMatchesCacheInfo,
   SellerMatchesStore,
   SellerMonitoringSettings,
   SellerScanStatus,
@@ -31,6 +32,8 @@ import { WishlistService } from './wishlistService';
 const FULL_SCAN_INTERVAL_DAYS = 7;
 const QUICK_CHECK_INTERVAL_HOURS = 24;
 const INVENTORY_CACHE_HOURS = 6; // Reduced from 24h for fresher data
+/** Saved listings of newly wanted albums checked with Discogs per store per scan */
+const SAVED_LISTINGS_CHECKED_PER_SCAN = 10;
 const STALE_MATCH_PRUNE_DAYS = 30;
 
 // Retry constants for rate limiting
@@ -51,6 +54,9 @@ const VINYL_FORMATS = [
   "10''",
   "7''",
 ];
+
+// The Discogs wishlist cache, written by WishlistService
+const WISHLIST_FILE = 'wishlist/wishlist-items.json';
 
 export class SellerMonitoringService {
   private fileStorage: FileStorage;
@@ -555,11 +561,84 @@ export class SellerMonitoringService {
   }
 
   /**
+   * The finds to show: not dismissed, and still on the wishlist or
+   * Monitoring list (a record you bought and took off the wishlist stays in
+   * the store until its listing goes, but isn't a find any more)
+   */
+  private async shownMatches(matches: SellerMatch[]): Promise<SellerMatch[]> {
+    const wanted = await this.wantedMasterIds();
+    return matches.filter(m => !m.dismissedAt && isStillWanted(m, wanted));
+  }
+
+  /**
+   * Albums on the wishlist or Monitoring list, or null when the wishlist
+   * hasn't been synced yet (then nothing can be said to be unwanted). A
+   * synced, empty wishlist is an empty set.
+   */
+  private async wantedMasterIds(): Promise<Set<number> | null> {
+    const ids = await this.getWishlistMasterIds();
+    if (ids.size > 0) return ids;
+    try {
+      const store = await this.fileStorage.readJSON<{
+        schemaVersion?: number;
+        items?: unknown;
+      }>(WISHLIST_FILE);
+      return store?.schemaVersion === 1 && Array.isArray(store.items)
+        ? ids
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Sellers, each with the number of finds shown for it (not sold,
+   * dismissed or no longer wanted)
+   */
+  async getSellersWithMatchCounts(): Promise<MonitoredSeller[]> {
+    const [sellers, shown] = await Promise.all([
+      this.getSellers(),
+      this.getAllMatches(),
+    ]);
+    const counts = new Map<string, number>();
+    for (const m of shown) {
+      if (m.status === 'sold') continue;
+      const key = m.sellerId.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return sellers.map(seller => ({
+      ...seller,
+      matchCount: counts.get(seller.username.toLowerCase()) ?? 0,
+    }));
+  }
+
+  /**
+   * Before a scan saves its copy of the matches: keep dismissals and "seen"
+   * marks made while it ran
+   */
+  private async keepChoicesMadeMeanwhile(
+    store: SellerMatchesStore
+  ): Promise<void> {
+    const latest = await this.getMatchesStore();
+    const byListing = new Map(latest.matches.map(m => [m.listingId, m]));
+    for (const match of store.matches) {
+      const now = byListing.get(match.listingId);
+      if (!now) continue;
+      if (now.dismissedAt && !match.dismissedAt) {
+        match.dismissedAt = now.dismissedAt;
+      }
+      if (now.status === 'seen' && match.status === 'active') {
+        match.status = 'seen';
+      }
+    }
+  }
+
+  /**
    * Get all matches
    */
   async getAllMatches(): Promise<SellerMatch[]> {
     const store = await this.getMatchesStore();
-    return store.matches;
+    return this.shownMatches(store.matches);
   }
 
   /**
@@ -567,9 +646,27 @@ export class SellerMonitoringService {
    */
   async getMatchesBySeller(username: string): Promise<SellerMatch[]> {
     const store = await this.getMatchesStore();
-    return store.matches.filter(
-      m => m.sellerId.toLowerCase() === username.toLowerCase()
+    return this.shownMatches(
+      store.matches.filter(
+        m => m.sellerId.toLowerCase() === username.toLowerCase()
+      )
     );
+  }
+
+  /**
+   * Dismiss a find: hidden from now on, and kept so a scan doesn't find it
+   * again
+   */
+  async dismissMatch(matchId: string): Promise<void> {
+    const store = await this.getMatchesStore();
+    const match = store.matches.find(m => m.id === matchId);
+
+    if (match) {
+      match.dismissedAt = Date.now();
+      store.lastUpdated = Date.now();
+      await this.fileStorage.writeJSONWithBackup(this.MATCHES_FILE, store);
+      this.logger.debug(`Dismissed match ${matchId}`);
+    }
   }
 
   /**
@@ -746,42 +843,44 @@ export class SellerMonitoringService {
    */
   async getAllMatchesWithCacheInfo(): Promise<{
     matches: SellerMatch[];
-    cacheInfo: {
-      lastUpdated: number;
-      oldestScanAge: number;
-      nextScanDue: number;
-    };
+    cacheInfo: SellerMatchesCacheInfo;
   }> {
     const store = await this.getMatchesStore();
-    this.logger.debug(
-      `[getAllMatchesWithCacheInfo] Loaded ${store.matches.length} matches`
-    );
-    this.logger.debug(
-      `[getAllMatchesWithCacheInfo] Match statuses: ${JSON.stringify(store.matches.map(m => ({ id: m.id, status: m.status })))}`
-    );
-    const sellers = await this.getSellers();
+    const [sellers, settings] = await Promise.all([
+      this.getSellers(),
+      this.getSettings(),
+    ]);
+    const now = Date.now();
 
-    // Calculate oldest scan age
-    let oldestScanTime = Date.now();
+    // The least recently checked store decides how fresh the data is
+    let oldestScanAge = 0;
+    let newListingsAge = 0;
     for (const seller of sellers) {
-      const scanTime = seller.lastScanned || 0;
-      if (scanTime > 0 && scanTime < oldestScanTime) {
-        oldestScanTime = scanTime;
-      }
+      if (!seller.lastScanned) continue;
+      const lastCheck = Math.max(
+        seller.lastScanned,
+        seller.lastQuickCheck ?? 0
+      );
+      oldestScanAge = Math.max(oldestScanAge, now - seller.lastScanned);
+      newListingsAge = Math.max(newListingsAge, now - lastCheck);
     }
 
-    const oldestScanAge = Date.now() - oldestScanTime;
-
-    // Calculate when next scan is due based on cache TTL
-    const cacheMaxAge = INVENTORY_CACHE_HOURS * 60 * 60 * 1000;
-    const nextScanDue = Math.max(0, cacheMaxAge - oldestScanAge);
+    const fullScanEvery = settings.scanFrequencyDays * 24 * 60 * 60 * 1000;
+    const quickCheckEvery = settings.quickCheckFrequencyHours * 60 * 60 * 1000;
+    // A store never scanned is due now
+    const unscanned = sellers.some(s => !s.lastScanned);
 
     return {
-      matches: store.matches,
+      matches: await this.shownMatches(store.matches),
       cacheInfo: {
         lastUpdated: store.lastUpdated,
         oldestScanAge,
-        nextScanDue,
+        newListingsAge,
+        nextScanDue: unscanned ? 0 : Math.max(0, fullScanEvery - oldestScanAge),
+        refreshRecommended:
+          unscanned ||
+          oldestScanAge > fullScanEvery ||
+          newListingsAge > quickCheckEvery,
       },
     };
   }
@@ -847,6 +946,66 @@ export class SellerMonitoringService {
   /**
    * Save inventory cache for a seller
    */
+  /** The seller's saved inventory, however old */
+  private async readSavedInventory(
+    username: string
+  ): Promise<SellerInventoryCache | null> {
+    try {
+      const cache = await this.fileStorage.readJSON<SellerInventoryCache>(
+        `${this.INVENTORY_CACHE_DIR}/${this.getCacheKey(username)}.json`
+      );
+      return cache && Array.isArray(cache.items) ? cache : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Saved listings that are pressings of an album you want, as far as the
+   * pressings catalogue knows (no Discogs requests)
+   */
+  private async listingsOfWantedAlbums(
+    listings: SellerInventoryItem[]
+  ): Promise<SellerInventoryItem[]> {
+    if (listings.length === 0) return [];
+    const wanted = await this.getWishlistMasterIds();
+    const found: SellerInventoryItem[] = [];
+    for (const listing of listings) {
+      const masterId = await this.pressings.masterOf(listing.releaseId);
+      if (masterId !== undefined && wanted.has(masterId)) found.push(listing);
+    }
+    return found;
+  }
+
+  /**
+   * Of saved listings of wanted albums, the ones Discogs says are still for
+   * sale (they may have sold since the full scan). Listings already found are
+   * kept without asking; at most a few are asked per scan, the rest wait for
+   * the next one. A check that fails keeps the listing.
+   */
+  private async savedListingsStillForSale(
+    listings: SellerInventoryItem[],
+    alreadyFound: Set<number>
+  ): Promise<{ stillListed: SellerInventoryItem[]; gone: Set<number> }> {
+    const stillListed: SellerInventoryItem[] = [];
+    const gone = new Set<number>();
+    let asked = 0;
+    for (const listing of listings) {
+      if (alreadyFound.has(listing.listingId)) {
+        stillListed.push(listing);
+        continue;
+      }
+      if (asked >= SAVED_LISTINGS_CHECKED_PER_SCAN) continue;
+      asked++;
+      const { available, error } = await this.verifyListingStatus(
+        listing.listingId
+      );
+      if (available || error) stillListed.push(listing);
+      else gone.add(listing.listingId);
+    }
+    return { stillListed, gone };
+  }
+
   private async cacheInventory(cache: SellerInventoryCache): Promise<void> {
     const cacheKey = this.getCacheKey(cache.username);
     await this.fileStorage.writeJSON(
@@ -1579,6 +1738,7 @@ export class SellerMonitoringService {
   ): Promise<SellerMatch[]> {
     const settings = await this.getSettings();
     const wishlistMasterIds = await this.getWishlistMasterIds();
+    const wantedNow = await this.wantedMasterIds();
     const matches: SellerMatch[] = [];
 
     // Map existing matches by listing ID for lookup
@@ -1659,7 +1819,13 @@ export class SellerMonitoringService {
 
       // Check if we already have this match (use existing master_id if available)
       const existing = existingByListingId.get(item.listingId);
-      if (existing) {
+      // A find whose album you no longer want isn't kept: it goes through
+      // the wishlist check below like any listing. A dismissed find is kept
+      // (hidden), so it stays dismissed if the album is wanted again.
+      if (
+        existing &&
+        (existing.dismissedAt || isStillWanted(existing, wantedNow))
+      ) {
         // Update existing match (keep existing status, notified flag, masterId, etc.)
         matches.push({
           ...existing,
@@ -1792,6 +1958,8 @@ export class SellerMonitoringService {
     let items: SellerInventoryItem[];
     let totalItems: number;
     let fetchWasComplete = true; // Track whether we got a complete inventory
+    // What to save as the seller's inventory, when it isn't `items`
+    let inventoryToSave: SellerInventoryItem[] | undefined;
 
     // Check for fresh cached inventory (unless forceFresh is set)
     const inventoryCache = !forceFresh
@@ -1826,9 +1994,34 @@ export class SellerMonitoringService {
         totalItems = partialCache.totalItems;
         fetchWasComplete = false; // Partial is not complete
       } else {
-        // No valid cache, fetch from API
+        // No fresh cache: fetch page 1 (the newest listings) and add it to
+        // the inventory saved by the last full scan, which is kept. Saved
+        // listings of albums you've wanted since that scan are matched too,
+        // once Discogs confirms they're still for sale, so they're found
+        // before the next full scan.
         const result = await this.fetchSellerInventory(seller.username, 1);
-        items = result.items;
+        const wholeStore = result.items.length >= result.totalItems;
+        const savedItems = wholeStore
+          ? []
+          : ((await this.readSavedInventory(seller.username))?.items ?? []);
+        const onPageOne = new Set(result.items.map(i => i.listingId));
+        const savedRest = savedItems.filter(i => !onPageOne.has(i.listingId));
+        const alreadyFound = new Set(
+          matchesStore.matches
+            .filter(
+              m => m.sellerId.toLowerCase() === seller.username.toLowerCase()
+            )
+            .map(m => m.listingId)
+        );
+        const { stillListed, gone } = await this.savedListingsStillForSale(
+          await this.listingsOfWantedAlbums(savedRest),
+          alreadyFound
+        );
+        items = [...result.items, ...stillListed];
+        inventoryToSave = [
+          ...result.items,
+          ...savedRest.filter(i => !gone.has(i.listingId)),
+        ];
         totalItems = result.totalItems;
         fetchWasComplete = result.isComplete;
       }
@@ -1953,10 +2146,13 @@ export class SellerMonitoringService {
       // Mark matches as sold if they're no longer in full scan results
       // Only do this for full scans - quick checks can't detect sold items
       const currentListingIds = new Set(matches.map(m => m.listingId));
+      // Finds whose album you no longer want are dropped below, not checked
+      const wanted = await this.wantedMasterIds();
       const sellerExistingMatches = existingMatches.filter(
         m =>
           m.sellerId.toLowerCase() === seller.username.toLowerCase() &&
-          m.status !== 'sold'
+          m.status !== 'sold' &&
+          (Boolean(m.dismissedAt) || isStillWanted(m, wanted))
       );
 
       // Verify up to 5 items before marking as sold to reduce false positives
@@ -2077,7 +2273,7 @@ export class SellerMonitoringService {
         fetchedAt: fullScan ? Date.now() : seller.lastScanned || Date.now(),
         quickCheckAt: fullScan ? undefined : Date.now(),
         totalItems,
-        items,
+        items: inventoryToSave ?? items,
       };
       await this.cacheInventory(cache);
     } else {
@@ -2249,6 +2445,7 @@ export class SellerMonitoringService {
             sellersScanned: i,
           });
           // Save any partial matches accumulated so far
+          await this.keepChoicesMadeMeanwhile(matchesStore);
           matchesStore.lastUpdated = Date.now();
           await this.fileStorage.writeJSONWithBackup(
             this.MATCHES_FILE,
@@ -2318,6 +2515,7 @@ export class SellerMonitoringService {
       }
 
       // Save final matches (includes sold matches that were marked during scanning)
+      await this.keepChoicesMadeMeanwhile(matchesStore);
       matchesStore.lastUpdated = Date.now();
       await this.fileStorage.writeJSONWithBackup(
         this.MATCHES_FILE,
@@ -2343,4 +2541,20 @@ export class SellerMonitoringService {
       this.scanAborted = false;
     }
   }
+}
+
+/**
+ * Whether a find's album is still on the wishlist or Monitoring list. Before
+ * the wishlist is synced (null) every find is kept, and a find with no
+ * master ID can't be checked.
+ */
+function isStillWanted(
+  match: SellerMatch,
+  wanted: Set<number> | null
+): boolean {
+  return (
+    wanted === null ||
+    match.masterId === undefined ||
+    wanted.has(match.masterId)
+  );
 }

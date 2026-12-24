@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import React from 'react';
 
 import { SellerMatch } from '../../shared/types';
@@ -13,6 +14,7 @@ interface MatchCardProps {
   getSellerDisplayName: (sellerId: string) => string;
   onMarkAsSeen: (matchId: string) => void;
   onVerify: (matchId: string) => void;
+  onDismiss: (matchId: string) => void;
   markingAsSeen: boolean;
   verifying: boolean;
   playCount?: number;
@@ -26,6 +28,7 @@ const MatchCard: React.FC<MatchCardProps> = ({
   getSellerDisplayName,
   onMarkAsSeen,
   onVerify,
+  onDismiss,
   markingAsSeen,
   verifying,
   playCount,
@@ -127,6 +130,16 @@ const MatchCard: React.FC<MatchCardProps> = ({
           }
         >
           View on Discogs
+        </Button>
+        <Button
+          variant='ghost'
+          size='small'
+          iconLeft={<X size={16} aria-hidden='true' />}
+          onClick={() => onDismiss(match.id)}
+          aria-label={`Dismiss ${match.artist} - ${match.title}`}
+          title='Hide this find'
+        >
+          Dismiss
         </Button>
       </div>
     </div>
