@@ -657,6 +657,169 @@ describe('SellerMonitoringService', () => {
     });
   });
 
+  describe('finds you no longer want', () => {
+    const wanted = (masterId: number) => ({
+      id: masterId,
+      masterId,
+      releaseId: masterId + 1,
+      artist: 'A',
+      title: 'T',
+      dateAdded: '2026-01-01',
+      vinylStatus: 'has_vinyl' as const,
+      vinylVersions: [],
+    });
+
+    it('hides finds for albums off the wishlist and Monitoring list, and dismissed finds', async () => {
+      const store = {
+        schemaVersion: 1,
+        lastUpdated: Date.now(),
+        matches: [
+          createMatch({ id: '1', listingId: 1, masterId: 222 }),
+          // Bought, then taken off the wishlist
+          createMatch({ id: '2', listingId: 2, masterId: 333, status: 'seen' }),
+          // On the Monitoring list
+          createMatch({ id: '3', listingId: 3, masterId: 444 }),
+          createMatch({ id: '4', listingId: 4, masterId: 222, dismissedAt: 1 }),
+          createMatch({ id: '5', listingId: 5, masterId: undefined }),
+        ],
+      } as SellerMatchesStore;
+      mockFileStorage.readJSON.mockImplementation(async (path: string) =>
+        path === 'sellers/matches.json'
+          ? store
+          : path === 'sellers/monitored-sellers.json'
+            ? { schemaVersion: 1, sellers: [] }
+            : null
+      );
+      mockWishlistService.getWishlistItems.mockResolvedValue([wanted(222)]);
+      mockWishlistService.getLocalWantList.mockResolvedValue([
+        wanted(444) as never,
+      ]);
+
+      const ids = (await sellerMonitoringService.getAllMatches()).map(
+        m => m.id
+      );
+      const withInfo =
+        await sellerMonitoringService.getAllMatchesWithCacheInfo();
+      const bySeller =
+        await sellerMonitoringService.getMatchesBySeller('TestShop');
+
+      expect(ids).toEqual(['1', '3', '5']);
+      expect(withInfo.matches.map(m => m.id)).toEqual(['1', '3', '5']);
+      expect(bySeller.map(m => m.id)).toEqual(['1', '3', '5']);
+    });
+
+    it("keeps every find when the wishlist hasn't been loaded", async () => {
+      mockFileStorage.readJSON.mockResolvedValue({
+        schemaVersion: 1,
+        lastUpdated: Date.now(),
+        matches: [createMatch({ id: '1', masterId: 333 })],
+      } as SellerMatchesStore);
+
+      expect(await sellerMonitoringService.getAllMatches()).toHaveLength(1);
+    });
+
+    it('hides every unwanted find once the wishlist is loaded and empty', async () => {
+      const store = {
+        schemaVersion: 1,
+        lastUpdated: Date.now(),
+        matches: [createMatch({ id: '1', masterId: 333 })],
+      } as SellerMatchesStore;
+      mockFileStorage.readJSON.mockImplementation(async (path: string) =>
+        path === 'sellers/matches.json'
+          ? store
+          : path === 'wishlist/wishlist-items.json'
+            ? { schemaVersion: 1, lastUpdated: Date.now(), items: [] }
+            : null
+      );
+
+      expect(await sellerMonitoringService.getAllMatches()).toEqual([]);
+    });
+
+    it("counts each store's matches from the finds shown", async () => {
+      const store = {
+        schemaVersion: 1,
+        lastUpdated: Date.now(),
+        matches: [
+          createMatch({
+            id: '1',
+            listingId: 1,
+            sellerId: 'ShopA',
+            masterId: 222,
+          }),
+          createMatch({
+            id: '2',
+            listingId: 2,
+            sellerId: 'ShopA',
+            masterId: 333,
+          }),
+          createMatch({
+            id: '3',
+            listingId: 3,
+            sellerId: 'ShopA',
+            masterId: 222,
+            status: 'sold',
+          }),
+          createMatch({
+            id: '4',
+            listingId: 4,
+            sellerId: 'ShopB',
+            masterId: 222,
+            dismissedAt: 1,
+          }),
+        ],
+      } as SellerMatchesStore;
+      mockFileStorage.readJSON.mockImplementation(async (path: string) =>
+        path === 'sellers/matches.json'
+          ? store
+          : path === 'sellers/monitored-sellers.json'
+            ? {
+                schemaVersion: 1,
+                sellers: [
+                  {
+                    username: 'ShopA',
+                    displayName: 'A',
+                    addedAt: 0,
+                    matchCount: 3,
+                  },
+                  {
+                    username: 'ShopB',
+                    displayName: 'B',
+                    addedAt: 0,
+                    matchCount: 1,
+                  },
+                ],
+              }
+            : null
+      );
+      mockWishlistService.getWishlistItems.mockResolvedValue([wanted(222)]);
+
+      const sellers = await sellerMonitoringService.getSellersWithMatchCounts();
+
+      expect(sellers.map(s => [s.username, s.matchCount])).toEqual([
+        ['ShopA', 1],
+        ['ShopB', 0],
+      ]);
+    });
+
+    it('dismisses a find', async () => {
+      jest.setSystemTime(new Date('2026-12-23T12:00:00Z'));
+      mockFileStorage.readJSON.mockResolvedValue({
+        schemaVersion: 1,
+        lastUpdated: 0,
+        matches: [createMatch({ id: '7', listingId: 7 })],
+      } as SellerMatchesStore);
+
+      await sellerMonitoringService.dismissMatch('7');
+
+      const [path, store] = mockFileStorage.writeJSONWithBackup.mock
+        .calls[0] as [string, SellerMatchesStore];
+      expect(path).toBe('sellers/matches.json');
+      expect(store.matches[0].dismissedAt).toBe(
+        new Date('2026-12-23T12:00:00Z').getTime()
+      );
+    });
+  });
+
   describe('getMatchesBySeller', () => {
     beforeEach(() => {
       mockFileStorage.readJSON.mockResolvedValue({
@@ -1517,6 +1680,251 @@ describe('SellerMonitoringService', () => {
         call => call[0] === 'sellers/matches.json'
       ) as [string, SellerMatchesStore] | undefined;
       expect(matchesCall?.[1].matches[0].id).toBe('987654321');
+    });
+  });
+
+  describe('a full scan and finds you no longer want', () => {
+    it("drops a find whose album left the wishlist, without checking if it's sold", async () => {
+      const now = Date.now();
+      mockFileStorage.readJSON.mockImplementation(async (path: string) => {
+        if (path === 'sellers/settings.json') {
+          return {
+            schemaVersion: 1,
+            scanFrequencyDays: 7,
+            quickCheckFrequencyHours: 24,
+            notifyOnNewMatch: true,
+            vinylFormatsOnly: false,
+          };
+        }
+        if (path === 'sellers/monitored-sellers.json') {
+          return {
+            schemaVersion: 1,
+            sellers: [
+              {
+                username: 'TestShop',
+                displayName: 'Test',
+                addedAt: now - 86400000,
+                matchCount: 0,
+              },
+            ],
+          };
+        }
+        if (path === 'sellers/scan-status.json') {
+          return {
+            status: 'idle',
+            progress: 0,
+            sellersScanned: 0,
+            totalSellers: 0,
+            newMatches: 0,
+          };
+        }
+        if (path === 'sellers/matches.json') {
+          return {
+            schemaVersion: 1,
+            lastUpdated: now,
+            matches: [
+              // Still listed, but bought and off the wishlist
+              createMatch({
+                id: '555',
+                listingId: 555,
+                releaseId: 222,
+                masterId: 333,
+                status: 'seen',
+              }),
+              // No longer listed, and no longer wanted
+              createMatch({
+                id: '556',
+                listingId: 556,
+                releaseId: 223,
+                masterId: 334,
+              }),
+              // Dismissed, then taken off the wishlist: kept, so it stays
+              // dismissed if the album is wanted again
+              createMatch({
+                id: '557',
+                listingId: 557,
+                releaseId: 224,
+                masterId: 335,
+                dismissedAt: 1,
+              }),
+            ],
+          };
+        }
+        if (path === 'sellers/release-master-cache.json') return null;
+        throw new Error('File not found');
+      });
+      mockWishlistService.getWishlistItems.mockResolvedValue([
+        {
+          id: 1,
+          masterId: 12345,
+          releaseId: 67890,
+          artist: 'Test',
+          title: 'Album',
+          dateAdded: '2024-01-15',
+          vinylStatus: 'has_vinyl' as const,
+          vinylVersions: [],
+        },
+      ]);
+      const listing = (id: number, releaseId: number) => ({
+        id,
+        release: {
+          id: releaseId,
+          artist: 'Test',
+          title: 'Album',
+          format: 'LP',
+          thumbnail: 'https://example.com/thumb.jpg',
+        },
+        condition: 'VG+',
+        sleeve_condition: 'VG',
+        price: { value: 25, currency: 'USD' },
+        uri: `https://discogs.com/sell/item/${id}`,
+        posted: '2024-01-15T12:00:00Z',
+      });
+      mockAxiosInstance.get.mockImplementation((url: string) => {
+        if (url.includes('/inventory')) {
+          return Promise.resolve({
+            data: {
+              pagination: { pages: 1, items: 3 },
+              listings: [
+                listing(987654321, 111),
+                listing(555, 222),
+                listing(557, 224),
+              ],
+            },
+          });
+        }
+        if (url.includes('/releases/111')) {
+          return Promise.resolve({ data: { master_id: 12345 } });
+        }
+        if (url.includes('/releases/222')) {
+          return Promise.resolve({ data: { master_id: 333 } });
+        }
+        return Promise.reject(new Error(`Unexpected URL: ${url}`));
+      });
+
+      await sellerMonitoringService.startScan();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      const writes = mockFileStorage.writeJSONWithBackup.mock.calls.filter(
+        call => call[0] === 'sellers/matches.json'
+      ) as Array<[string, SellerMatchesStore]>;
+      const saved = writes[writes.length - 1][1];
+      expect(saved.matches.map(m => m.id)).toEqual(['987654321', '557']);
+      const asked: string[] = mockAxiosInstance.get.mock.calls.map(
+        (c: unknown[]) => c[0] as string
+      );
+      expect(
+        asked.some((u: string) => u.includes('/marketplace/listings/'))
+      ).toBe(false);
+    });
+  });
+
+  describe('a find dismissed while a scan runs', () => {
+    it('stays dismissed when the scan saves', async () => {
+      const now = Date.now();
+      const find = createMatch({
+        id: '987654321',
+        listingId: 987654321,
+        releaseId: 111,
+        masterId: 12345,
+      });
+      let matchReads = 0;
+      mockFileStorage.readJSON.mockImplementation(async (path: string) => {
+        if (path === 'sellers/settings.json') {
+          return {
+            schemaVersion: 1,
+            scanFrequencyDays: 7,
+            quickCheckFrequencyHours: 24,
+            notifyOnNewMatch: true,
+            vinylFormatsOnly: false,
+          };
+        }
+        if (path === 'sellers/monitored-sellers.json') {
+          return {
+            schemaVersion: 1,
+            sellers: [
+              {
+                username: 'TestShop',
+                displayName: 'Test',
+                addedAt: now - 86400000,
+                matchCount: 0,
+              },
+            ],
+          };
+        }
+        if (path === 'sellers/scan-status.json') {
+          return {
+            status: 'idle',
+            progress: 0,
+            sellersScanned: 0,
+            totalSellers: 0,
+            newMatches: 0,
+          };
+        }
+        if (path === 'sellers/matches.json') {
+          // The scan's first read is before the user dismisses the find
+          matchReads++;
+          return {
+            schemaVersion: 1,
+            lastUpdated: now,
+            matches: [
+              matchReads === 1 ? { ...find } : { ...find, dismissedAt: 42 },
+            ],
+          };
+        }
+        if (path === 'sellers/release-master-cache.json') return null;
+        throw new Error('File not found');
+      });
+      mockWishlistService.getWishlistItems.mockResolvedValue([
+        {
+          id: 1,
+          masterId: 12345,
+          releaseId: 67890,
+          artist: 'Test',
+          title: 'Album',
+          dateAdded: '2024-01-15',
+          vinylStatus: 'has_vinyl' as const,
+          vinylVersions: [],
+        },
+      ]);
+      mockAxiosInstance.get.mockImplementation((url: string) => {
+        if (url.includes('/inventory')) {
+          return Promise.resolve({
+            data: {
+              pagination: { pages: 1, items: 1 },
+              listings: [
+                {
+                  id: 987654321,
+                  release: {
+                    id: 111,
+                    artist: 'Test',
+                    title: 'Album',
+                    format: 'LP',
+                    thumbnail: 'https://example.com/thumb.jpg',
+                  },
+                  condition: 'VG+',
+                  sleeve_condition: 'VG',
+                  price: { value: 25, currency: 'USD' },
+                  uri: 'https://discogs.com/sell/item/987654321',
+                  posted: '2024-01-15T12:00:00Z',
+                },
+              ],
+            },
+          });
+        }
+        return Promise.reject(new Error(`Unexpected URL: ${url}`));
+      });
+
+      await sellerMonitoringService.startScan();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      const writes = mockFileStorage.writeJSONWithBackup.mock.calls.filter(
+        call => call[0] === 'sellers/matches.json'
+      ) as Array<[string, SellerMatchesStore]>;
+      expect(writes.length).toBeGreaterThan(0);
+      for (const [, saved] of writes) {
+        expect(saved.matches[0].dismissedAt).toBe(42);
+      }
     });
   });
 

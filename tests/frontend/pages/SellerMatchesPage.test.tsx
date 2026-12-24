@@ -17,6 +17,7 @@ const mockGetSellerMatchesWithCacheInfo = jest.fn();
 const mockGetSellers = jest.fn();
 const mockMarkMatchAsSeen = jest.fn();
 const mockVerifyMatch = jest.fn();
+const mockDismissMatch = jest.fn();
 const mockGetAlbumPlayCounts = jest.fn();
 
 jest.mock('../../../src/renderer/services/api', () => ({
@@ -25,6 +26,7 @@ jest.mock('../../../src/renderer/services/api', () => ({
     getSellers: mockGetSellers,
     markMatchAsSeen: mockMarkMatchAsSeen,
     verifyMatch: mockVerifyMatch,
+    dismissMatch: mockDismissMatch,
     getAlbumPlayCounts: mockGetAlbumPlayCounts,
   }),
 }));
@@ -35,6 +37,7 @@ jest.mock('../../../src/renderer/components/MatchCard', () => {
     match,
     onMarkAsSeen,
     onVerify,
+    onDismiss,
     markingAsSeen,
     verifying,
     playCount,
@@ -45,6 +48,7 @@ jest.mock('../../../src/renderer/components/MatchCard', () => {
     getSellerDisplayName: (id: string) => string;
     onMarkAsSeen: (id: string) => void;
     onVerify: (id: string) => void;
+    onDismiss: (id: string) => void;
     markingAsSeen: boolean;
     verifying: boolean;
     playCount?: number;
@@ -65,6 +69,7 @@ jest.mock('../../../src/renderer/components/MatchCard', () => {
         <button onClick={() => onVerify(match.id)} disabled={verifying}>
           Verify
         </button>
+        <button onClick={() => onDismiss(match.id)}>Dismiss</button>
       </div>
     );
   };
@@ -361,6 +366,19 @@ describe('SellerMatchesPage', () => {
     await user.click(markSeenButtons[0]);
 
     expect(mockMarkMatchAsSeen).toHaveBeenCalledWith('match-1');
+  });
+
+  it('dismissing a find takes it off the list', async () => {
+    mockDismissMatch.mockResolvedValue(undefined);
+    renderSellerMatchesPage();
+    await screen.findByTestId('match-card-match-1');
+
+    await user.click(screen.getAllByText('Dismiss')[0]);
+
+    expect(mockDismissMatch).toHaveBeenCalledWith('match-1');
+    await waitFor(() =>
+      expect(screen.queryByTestId('match-card-match-1')).not.toBeInTheDocument()
+    );
   });
 
   it('verifies a match listing', async () => {

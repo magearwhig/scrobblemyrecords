@@ -161,6 +161,19 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
     }
   };
 
+  // Dismiss a find: it's hidden for good
+  const handleDismiss = async (matchId: string) => {
+    try {
+      await api.dismissMatch(matchId);
+      setMatches(prev => prev.filter(m => m.id !== matchId));
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to dismiss'
+      );
+    }
+  };
+
   // Handle verify listing status
   const handleVerify = async (matchId: string) => {
     try {
@@ -418,6 +431,7 @@ const SellerMatchesPage: React.FC<SellerMatchesPageProps> = ({
                 getSellerDisplayName={getSellerDisplayName}
                 onMarkAsSeen={handleMarkAsSeen}
                 onVerify={handleVerify}
+                onDismiss={handleDismiss}
                 markingAsSeen={markingAsSeen.has(match.id)}
                 verifying={verifying.has(match.id)}
                 playCount={pcData?.playCount}

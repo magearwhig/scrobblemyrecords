@@ -22,7 +22,8 @@ export default function createSellersRouter(
   // GET /api/v1/sellers - List monitored sellers
   router.get('/', async (_req, res) => {
     try {
-      const sellers = await sellerMonitoringService.getSellers();
+      // Match counts from the finds shown, not every stored match
+      const sellers = await sellerMonitoringService.getSellersWithMatchCounts();
       res.json({ success: true, data: sellers, total: sellers.length });
     } catch (error) {
       logger.error('Error getting sellers', error);
@@ -299,6 +300,21 @@ export default function createSellersRouter(
       res.json({ success: true, message: 'Match marked as seen' });
     } catch (error) {
       logger.error('Error marking match as seen', error);
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  });
+
+  // POST /api/v1/sellers/matches/:matchId/dismiss - Hide a find for good
+  router.post('/matches/:matchId/dismiss', async (req, res) => {
+    try {
+      const { matchId } = req.params;
+      await sellerMonitoringService.dismissMatch(matchId);
+      res.json({ success: true, message: 'Match dismissed' });
+    } catch (error) {
+      logger.error('Error dismissing match', error);
       res.status(500).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

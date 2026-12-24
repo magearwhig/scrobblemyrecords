@@ -2041,6 +2041,7 @@ export interface SellerMatch {
   statusConfidence?: 'verified' | 'unverified'; // Confidence level of sold status
   coverImage?: string; // Album cover URL
   lastVerifiedAt?: number; // When status was last verified via API
+  dismissedAt?: number; // Dismissed by the user: hidden, kept so scans don't find it again
 }
 
 /**
