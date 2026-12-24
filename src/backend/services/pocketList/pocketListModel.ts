@@ -13,6 +13,12 @@
  * sections) follows .plan/done/record-store-filing-plan.md and reads only the
  * FilingSnapshot passed in; with an empty snapshot every artist files by its
  * own name.
+ *
+ * Shelves: record stores keep hip hop apart, so an artist whose records are
+ * at least half Discogs "Hip Hop" (a record tagged with several genres
+ * counts as a share) goes on the Hip Hop shelf, every album with them; each
+ * Various record goes by its own genres. Records you own
+ * count too, even when only the wishlist is printed.
  */
 
 import {
@@ -54,6 +60,7 @@ import {
 } from './pocketListCollation';
 import {
   POCKET_SECTION_BUCKETS,
+  POCKET_SHELVES,
   PocketBadge,
   PocketSectionBucket,
   PocketListAlbumGroup,
@@ -62,9 +69,13 @@ import {
   PocketListModel,
   PocketListSection,
   PocketListVersionLine,
+  PocketShelfId,
 } from './pocketListTypes';
 
 const log = createLogger('pocketListModel');
+
+/** The Discogs genre that puts an artist on the Hip Hop shelf */
+export const HIP_HOP_GENRE = 'Hip Hop';
 
 /** Wishlist notes are cut to about this many characters */
 export const POCKET_NOTES_MAX = 100;
@@ -327,13 +338,118 @@ function originalYear(work: WorkGroup, filing: FilingSnapshot): number | null {
   return rowYear === null ? masterYear : Math.min(masterYear, rowYear);
 }
 
-/** A Various group with any owned copy styled as a soundtrack or score */
-function isSoundtrackGroup(work: WorkGroup): boolean {
-  return work.rows.some(
-    row =>
-      isCollectionRow(row) &&
-      (row.styles ?? []).some(style => SOUNDTRACK_STYLES.has(style))
+/** A Various record with any copy, owned or wanted, styled as a soundtrack or score */
+function isSoundtrack(rows: AnyRow[]): boolean {
+  return rows.some(row =>
+    (row.styles ?? []).some(style => SOUNDTRACK_STYLES.has(style))
   );
+}
+
+/**
+ * Hip Hop when the artist's records are at least half hip hop. Each distinct
+ * release with known genres has one vote, split between its genres: "Hip
+ * Hop" alone counts 1, "Hip Hop, Rock" a half, "Hip Hop, Funk / Soul, Pop" a
+ * third. Copies of one release, and a release both owned and wanted, vote
+ * once. No genres known: everything else.
+ */
+function shelfFor(rows: AnyRow[]): PocketShelfId {
+  const releases = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.genres || row.genres.length === 0) continue;
+    const key = row.releaseId !== null ? `release:${row.releaseId}` : row.rowId;
+    const share = row.genres.includes(HIP_HOP_GENRE)
+      ? 1 / new Set(row.genres).size
+      : 0;
+    releases.set(key, Math.max(releases.get(key) ?? 0, share));
+  }
+  if (releases.size === 0) return 'everything-else';
+  let hipHop = 0;
+  for (const share of releases.values()) hipHop += share;
+  return hipHop * 2 >= releases.size ? 'hip-hop' : 'everything-else';
+}
+
+/**
+ * Genre evidence, read before blocks are built: every owned and printed row
+ * by the Discogs artist it is credited to (a shared master can move a row
+ * into another artist's block, but its genres still speak for its own
+ * artist), and owned Various records by master and release.
+ */
+interface ShelfEvidence {
+  byIdentity: Map<string, AnyRow[]>;
+  /** Identities with each name, among owned and printed rows */
+  identitiesByName: Map<string, Set<string>>;
+  ownedVariousByMaster: Map<number, ExportCollectionRow[]>;
+  ownedVariousByRelease: Map<number, ExportCollectionRow[]>;
+}
+
+function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key) ?? [];
+  list.push(value);
+  map.set(key, list);
+}
+
+function shelfEvidence(
+  collectionRows: ExportCollectionRow[],
+  printed: AnyRow[]
+): ShelfEvidence {
+  const evidence: ShelfEvidence = {
+    byIdentity: new Map(),
+    identitiesByName: new Map(),
+    ownedVariousByMaster: new Map(),
+    ownedVariousByRelease: new Map(),
+  };
+  for (const row of [...collectionRows, ...printed]) {
+    if (row.artistIdentityKey === null) continue;
+    pushTo(evidence.byIdentity, row.artistIdentityKey, row);
+    const name = artistNameKey(row.artistDisplay);
+    const ids = evidence.identitiesByName.get(name) ?? new Set<string>();
+    ids.add(row.artistIdentityKey);
+    evidence.identitiesByName.set(name, ids);
+  }
+  for (const row of collectionRows) {
+    if (!isVariousCredit(row.artistDisplay)) continue;
+    pushTo(evidence.ownedVariousByRelease, row.releaseId, row);
+    if (hasConfirmedMaster(row)) {
+      pushTo(evidence.ownedVariousByMaster, row.masterId as number, row);
+    }
+  }
+  return evidence;
+}
+
+/**
+ * An artist block's shelf, from every owned and printed record credited to
+ * its Discogs artist. A block of local wants (no genres of their own) uses
+ * the Discogs artist with its name, when exactly one has it.
+ */
+function blockShelf(block: WorkBlock, evidence: ShelfEvidence): PocketShelfId {
+  let identity = block.identityKey;
+  if (identity === null) {
+    const name = artistNameKey(block.rows[0].artistDisplay);
+    const ids = evidence.identitiesByName.get(name);
+    if (ids && ids.size === 1) [identity] = [...ids];
+  }
+  return shelfFor(
+    identity !== null ? (evidence.byIdentity.get(identity) ?? []) : []
+  );
+}
+
+/**
+ * A Various record's rows plus the owned copies of the same release or
+ * confirmed master, which are not printed on a wishlist-only list
+ */
+function variousEvidence(work: WorkGroup, evidence: ShelfEvidence): AnyRow[] {
+  const rows: AnyRow[] = [...work.rows];
+  for (const row of work.rows) {
+    if (row.releaseId !== null) {
+      rows.push(...(evidence.ownedVariousByRelease.get(row.releaseId) ?? []));
+    }
+    if (hasConfirmedMaster(row)) {
+      rows.push(
+        ...(evidence.ownedVariousByMaster.get(row.masterId as number) ?? [])
+      );
+    }
+  }
+  return rows;
 }
 
 /**
@@ -753,7 +869,8 @@ function wantsSummaryFor(
 
 function warningsFor(
   options: PocketListOptions,
-  meta: ExportSnapshotMeta
+  meta: ExportSnapshotMeta,
+  wantsWithoutGenres: number
 ): string[] {
   const cache = meta.collectionCache;
   const wishlist = options.lists.includes('wishlist');
@@ -776,6 +893,11 @@ function warningsFor(
         `Collection cache incomplete (${pages}): unflagged wants may still be owned`
       );
     }
+  }
+  if (wishlist && wantsWithoutGenres > 0) {
+    warnings.push(
+      `${plural(wantsWithoutGenres, 'Discogs want has', 'Discogs wants have')} no genre yet: sync the wishlist to shelve hip hop`
+    );
   }
   return warnings;
 }
@@ -909,8 +1031,10 @@ export function buildPocketListModel(
   };
 
   const rows: AnyRow[] = [...owned, ...[...wants.values()].map(w => w.row)];
+  const evidence = shelfEvidence(collectionRows, rows);
 
   type SortedBlock = {
+    shelf: PocketShelfId;
     displayArtist: string;
     sort: PocketArtistSortFields & { key: string };
     albums: BuiltGroup[];
@@ -918,26 +1042,37 @@ export function buildPocketListModel(
     special: boolean;
   };
   const blocks: SortedBlock[] = [];
-  // Various groups, by destination section; each section gets one block
+  // Various groups, by shelf and destination section; each gets one block
   const specialGroups = new Map<
-    PocketSectionBucket,
-    Array<{ work: WorkGroup; identityKey: string | null; heading: string }>
+    string,
+    {
+      shelf: PocketShelfId;
+      bucket: PocketSectionBucket;
+      list: Array<{
+        work: WorkGroup;
+        identityKey: string | null;
+        heading: string;
+      }>;
+    }
   >();
 
   for (const block of buildBlocks(rows)) {
     const displayArtist = headingFor(block.rows, block.identityKey);
     if (isVariousCredit(displayArtist)) {
       for (const work of block.groups) {
-        const bucket = isSoundtrackGroup(work)
-          ? SOUNDTRACKS_BUCKET
-          : VARIOUS_BUCKET;
-        const list = specialGroups.get(bucket) ?? [];
-        list.push({
+        // Soundtracks keep their own section, on the everything-else shelf
+        const rowsWithOwned = variousEvidence(work, evidence);
+        const soundtrack = isSoundtrack(rowsWithOwned);
+        const bucket = soundtrack ? SOUNDTRACKS_BUCKET : VARIOUS_BUCKET;
+        const shelf = soundtrack ? 'everything-else' : shelfFor(rowsWithOwned);
+        const key = `${shelf}:${bucket.id}`;
+        const entry = specialGroups.get(key) ?? { shelf, bucket, list: [] };
+        entry.list.push({
           work,
           identityKey: block.identityKey,
           heading: displayArtist,
         });
-        specialGroups.set(bucket, list);
+        specialGroups.set(key, entry);
       }
       continue;
     }
@@ -962,10 +1097,16 @@ export function buildPocketListModel(
     const albums = block.groups
       .map(group => buildGroup(group, displayArtist, ctx))
       .sort((a, b) => compareAlbumFields(a.sort, b.sort, ctx.collator));
-    blocks.push({ displayArtist, sort, albums, special: false });
+    blocks.push({
+      shelf: blockShelf(block, evidence),
+      displayArtist,
+      sort,
+      albums,
+      special: false,
+    });
   }
 
-  for (const [bucket, list] of specialGroups) {
+  for (const { shelf, bucket, list } of specialGroups.values()) {
     // Heading: the Discogs spelling when there is one ("Various")
     const withIdentity = list.filter(g => g.identityKey !== null);
     const pool = withIdentity.length > 0 ? withIdentity : list;
@@ -980,6 +1121,7 @@ export function buildPocketListModel(
         compareAlbumFields(a.sort, b.sort, ctx.collator, 'title')
       );
     blocks.push({
+      shelf,
       displayArtist: heading,
       sort: {
         section: bucket,
@@ -988,7 +1130,7 @@ export function buildPocketListModel(
         collaboration: null,
         suffixes: [],
         identityKey,
-        key: bucket.id,
+        key: `${shelf}:${bucket.id}`,
       },
       albums,
       special: true,
@@ -1001,9 +1143,11 @@ export function buildPocketListModel(
       compareCodePoints(a.sort.key, b.sort.key)
   );
 
-  // Same display name, different identity: tag every block after the first
+  // Same display name, different identity: tag every block after the first.
+  // Decided in one-shelf order, so a tag never depends on which shelf the
+  // first one landed on.
   const seenNames = new Set<string>();
-  const sections = new Map<string, PocketListSection>();
+  const disambiguationOf = new Map<SortedBlock, string | null>();
   for (const block of blocks) {
     const name = artistNameKey(block.displayArtist);
     let disambiguation: string | null = null;
@@ -1017,7 +1161,17 @@ export function buildPocketListModel(
             : `another artist named ${block.displayArtist}`;
     }
     if (!block.special) seenNames.add(name);
+    disambiguationOf.set(block, disambiguation);
+  }
 
+  // Then Hip Hop first; the sort is stable, so each shelf keeps that order
+  const shelfRank = (shelf: PocketShelfId) =>
+    POCKET_SHELVES.findIndex(s => s.id === shelf);
+  blocks.sort((a, b) => shelfRank(a.shelf) - shelfRank(b.shelf));
+
+  const sections = new Map<string, PocketListSection>();
+  for (const block of blocks) {
+    const disambiguation = disambiguationOf.get(block) ?? null;
     const artist: PocketListArtistBlock = {
       identityKey: block.sort.identityKey,
       displayArtist: block.displayArtist,
@@ -1030,14 +1184,20 @@ export function buildPocketListModel(
       : artist.albums.length;
 
     const bucket = block.sort.section;
-    const section = sections.get(bucket.id) ?? {
+    const sectionKey = `${block.shelf}:${bucket.id}`;
+    const section = sections.get(sectionKey) ?? {
+      shelf: block.shelf,
       id: bucket.id,
       label: bucket.label,
       artists: [],
     };
     section.artists.push(artist);
-    sections.set(bucket.id, section);
+    sections.set(sectionKey, section);
   }
+
+  const wantsWithoutGenres = [...wants.values()].filter(
+    w => w.row.source === 'discogs-want' && w.row.genres === null
+  ).length;
 
   return {
     meta: {
@@ -1048,11 +1208,11 @@ export function buildPocketListModel(
       wishlistUpdatedAt: meta.wishlistUpdatedAt,
       collectionCachedAt: meta.collectionCachedAt,
       collectionCache: meta.collectionCache,
-      warnings: warningsFor(options, meta),
+      warnings: warningsFor(options, meta, wantsWithoutGenres),
     },
-    sections: POCKET_SECTION_BUCKETS.map(b => sections.get(b.id)).filter(
-      (s): s is PocketListSection => s !== undefined
-    ),
+    sections: POCKET_SHELVES.flatMap(shelf =>
+      POCKET_SECTION_BUCKETS.map(b => sections.get(`${shelf.id}:${b.id}`))
+    ).filter((s): s is PocketListSection => s !== undefined),
   };
 }
 
@@ -1075,18 +1235,28 @@ const ORDER_META: ExportSnapshotMeta = {
   discogsUsername: null,
 };
 
+/** The Wishlist page's record store order */
+export interface WishlistFilingOrder {
+  /** Want rowIds, in Pocket List order */
+  order: string[];
+  /** How many of them, from the start, are on the Hip Hop shelf */
+  hipHop: number;
+}
+
 /**
  * Every wanted row (Discogs and monitored) in the order the Pocket List
- * files it: section, sort name, artist block, album by original year, then
- * pressing. A monitored album the export folds into a Discogs want comes
- * right after that want. For the Wishlist page's record store sort.
+ * files it: shelf, section, sort name, artist block, album by original
+ * year, then pressing. A monitored album the export folds into a Discogs
+ * want comes right after that want. For the Wishlist page's record store
+ * sort. Owned records only help choose an artist's shelf.
  */
 export function wishlistFilingOrder(
   wishlistRows: ExportWishlistRow[],
-  filing: FilingSnapshot = EMPTY_FILING_SNAPSHOT
-): string[] {
+  filing: FilingSnapshot = EMPTY_FILING_SNAPSHOT,
+  collectionRows: ExportCollectionRow[] = []
+): WishlistFilingOrder {
   const model = buildPocketListModel(
-    [],
+    collectionRows,
     wishlistRows,
     {
       lists: ['wishlist'],
@@ -1106,6 +1276,7 @@ export function wishlistFilingOrder(
     foldedInto.set(discogsId, list);
   }
   const order: string[] = [];
+  let hipHop = 0;
   for (const section of model.sections) {
     for (const artist of section.artists) {
       for (const album of artist.albums) {
@@ -1114,6 +1285,7 @@ export function wishlistFilingOrder(
         }
       }
     }
+    if (section.shelf === 'hip-hop') hipHop = order.length;
   }
-  return order;
+  return { order, hipHop };
 }

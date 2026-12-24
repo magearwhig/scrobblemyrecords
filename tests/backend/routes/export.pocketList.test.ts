@@ -477,7 +477,8 @@ describe('GET /api/v1/export/pocket-list/wishlist-order', () => {
     rowId: string,
     artist: string,
     title: string,
-    year: number | null = null
+    year: number | null = null,
+    genres: string[] | null = null
   ): ExportWishlistRow => ({
     rowId,
     source: rowId.startsWith('local-want:') ? 'local-want' : 'discogs-want',
@@ -493,6 +494,8 @@ describe('GET /api/v1/export/pocket-list/wishlist-order', () => {
     formats: ['Vinyl'],
     labels: [],
     catalogNumbers: [],
+    genres,
+    styles: null,
     notes: null,
     priority: null,
     dateAdded: null,
@@ -534,6 +537,9 @@ describe('GET /api/v1/export/pocket-list/wishlist-order', () => {
           wantRow('discogs-want:1', 'Elliott Smith', 'XO'),
           wantRow('local-want:abc', 'The Beatles', 'Abbey Road'),
           wantRow('discogs-want:2', 'Radiohead', 'Kid A'),
+          wantRow('discogs-want:3', 'Run The Jewels', 'RTJ4', 2020, [
+            'Hip Hop',
+          ]),
         ]),
       getSnapshotMeta: jest.fn().mockResolvedValue(snapshotMeta()),
     };
@@ -555,7 +561,7 @@ describe('GET /api/v1/export/pocket-list/wishlist-order', () => {
     };
   });
 
-  it('lists every want, Discogs and monitored, in record store order', async () => {
+  it('lists every want, Discogs and monitored, in record store order, hip hop first', async () => {
     const res = await request(makeApp()).get(
       '/api/v1/export/pocket-list/wishlist-order'
     );
@@ -564,14 +570,20 @@ describe('GET /api/v1/export/pocket-list/wishlist-order', () => {
     expect(res.body).toEqual({
       success: true,
       data: {
-        order: ['local-want:abc', 'discogs-want:2', 'discogs-want:1'],
+        order: [
+          'discogs-want:3',
+          'local-want:abc',
+          'discogs-want:2',
+          'discogs-want:1',
+        ],
+        hipHop: 1,
       },
     });
     expect(dataSource.getWishlistRows).toHaveBeenCalledWith({
       sources: ['discogs-want', 'local-want'],
     });
-    // Ownership doesn't change the order, so the collection isn't read
-    expect(dataSource.getCollectionRows).not.toHaveBeenCalled();
+    // Records you own help shelve a want as hip hop
+    expect(dataSource.getCollectionRows).toHaveBeenCalled();
   });
 
   it('files artists by name when the filing data is unreadable', async () => {
@@ -583,6 +595,7 @@ describe('GET /api/v1/export/pocket-list/wishlist-order', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.order).toEqual([
+      'discogs-want:3',
       'local-want:abc',
       'discogs-want:1',
       'discogs-want:2',

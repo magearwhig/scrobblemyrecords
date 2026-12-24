@@ -31,6 +31,11 @@
   background: var(--card-bg);
 }
 
+.wishlist-sort-hint {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
 .wishlist-search {
   max-width: 420px;
   margin-bottom: var(--space-3);

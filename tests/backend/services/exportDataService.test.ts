@@ -387,6 +387,28 @@ describe('ExportDataService', () => {
       });
     });
 
+    it('carries a want’s Discogs genres and styles; null when not synced yet', async () => {
+      files = pages([item(1)]);
+      wants = [want(9, { genres: ['Hip Hop'], styles: ['Boom Bap'] }), want(8)];
+      localWants = [localWant('l1')];
+
+      const rows = await createService().getWishlistRows();
+      const byId = new Map(rows.map(r => [r.rowId, r]));
+
+      expect(byId.get('discogs-want:9')).toMatchObject({
+        genres: ['Hip Hop'],
+        styles: ['Boom Bap'],
+      });
+      expect(byId.get('discogs-want:8')).toMatchObject({
+        genres: null,
+        styles: null,
+      });
+      expect(byId.get('local-want:l1')).toMatchObject({
+        genres: null,
+        styles: null,
+      });
+    });
+
     it('looks up a want’s format and label in the versions cache', async () => {
       files = pages([item(1)]);
       wants = [

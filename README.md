@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8157%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8185%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -498,7 +498,7 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 - **Search**: Filter by artist or album (partial, case-insensitive); works with every tab except New Releases
 - **Tabs**: All Items, Has Vinyl, CD Only, Affordable, Price Alerts, Monitoring, Priority, New Releases
 - **Sort Options**: Date Added, Price, Artist, Album, Scrobbles (Most Played), Priority, Record Store Order
-- **Record Store Order**: the same filing as the Pocket List PDF (people by surname, "The" ignored, numbers spelled out, albums oldest first, Various Artists and Soundtracks at the end), so the page reads like the bins when you open it in a shop. Artists whose filing data hasn't been fetched yet file by their own name
+- **Record Store Order**: the same filing as the Pocket List PDF (hip hop first, then everything else, each with people by surname, "The" ignored, numbers spelled out, albums oldest first, Various Artists and Soundtracks at the end), so the page reads like the bins when you open it in a shop. Artists whose filing data hasn't been fetched yet file by their own name
 - **Include Monitored Toggle**: Merge locally monitored albums into main wishlist view
 - **Affordable Filter**: Show items under your price threshold
 
@@ -848,6 +848,7 @@ Holding a record in a shop? **Check a Record** (the search box in the header, or
 A phone-sized PDF of your wishlist, your collection, or both, to read offline in a record shop. Click **Pocket List** on the Wishlist or Collection page, download, and move the file to your phone (AirDrop, email, a cloud drive).
 
 - **Filed like a record store**: people by surname (Elliott Smith under S), bands by name, a leading "The", "A" or "An" ignored, numbers spelled out (10,000 Maniacs under T), albums oldest to newest, Various Artists and Soundtracks sections at the end. Letter sections have a tappable index on page 1 and PDF bookmarks; artist headings repeat when a block runs onto the next page
+- **Hip Hop on its own shelf**: stores keep hip hop apart, so hip hop artists get their own A–Z first, then everything else gets its own. An artist goes on the Hip Hop shelf, every album with them, when their records (owned and wanted) are at least half Discogs "Hip Hop"; a record tagged with several genres counts as a share, so a rock band with one hip hop-tagged record stays with rock. Various records go by their own genres; soundtracks stay in Soundtracks. With both shelves, page 2 has an index for each and every letter heading names its shelf. Wishlist genres are saved at each wishlist sync, so sync once to shelve your wants
 - **Filing data**: sort names come from MusicBrainz and original years from Discogs, fetched once with **Fetch filing data** (in the Pocket List dialog or Settings → Mappings → Record-Store Filing) and cached; artists not yet looked up file by their own name. Change where any artist goes with "File under" in that Settings card (overrides are included in backups)
 - **Owned and wanted together**: pressings and copies of one album are grouped, so you can see "have the 1994 pressing, want the reissue" at a glance
 - **Honest owned flags on wanted albums**: "OWNED: this pressing", "OWNED: another version", or "Possibly owned" when only the title matches

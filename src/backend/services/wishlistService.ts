@@ -62,11 +62,27 @@ interface DiscogsWant {
     year?: number;
     cover_image?: string;
     artists?: { name: string }[];
+    genres?: string[];
+    styles?: string[];
   };
 }
 
+/** A want's genres and styles, each only when Discogs sent a list */
+function genreFields(
+  info: DiscogsWant['basic_information']
+): Pick<WishlistItem, 'genres' | 'styles'> {
+  const fields: Pick<WishlistItem, 'genres' | 'styles'> = {};
+  for (const key of ['genres', 'styles'] as const) {
+    const tags: unknown = info?.[key];
+    if (Array.isArray(tags)) {
+      fields[key] = tags.filter((t): t is string => typeof t === 'string');
+    }
+  }
+  return fields;
+}
+
 /** A wantlist row as a wishlist item */
-function toWishlistItem(want: DiscogsWant): WishlistItem {
+export function toWishlistItem(want: DiscogsWant): WishlistItem {
   return {
     id: want.id,
     masterId: want.basic_information?.master_id || 0,
@@ -80,6 +96,7 @@ function toWishlistItem(want: DiscogsWant): WishlistItem {
     dateAdded: want.date_added ?? new Date().toISOString(),
     notes: want.notes,
     rating: want.rating,
+    ...genreFields(want.basic_information),
   };
 }
 
@@ -1369,6 +1386,7 @@ export class WishlistService {
         year: info?.year || vinyl.year || undefined,
         coverImage: info?.cover_image || item.coverImage,
         dateAdded: want?.date_added ?? new Date().toISOString(),
+        ...genreFields(info),
         vinylStatus: 'has_vinyl',
         lastChecked: Date.now(),
       });

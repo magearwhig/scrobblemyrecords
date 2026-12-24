@@ -112,12 +112,13 @@ export function registerPocketListRoute(
   /**
    * GET /api/v1/export/pocket-list/wishlist-order
    * Every want's rowId ("discogs-want:<id>", "local-want:<id>") in Pocket
-   * List filing order, for the Wishlist page's record store sort
+   * List filing order, for the Wishlist page's record store sort; `hipHop`
+   * is how many of them, from the start, are on the Hip Hop shelf
    */
   router.get('/pocket-list/wishlist-order', async (_req, res) => {
     try {
-      const order = await pocketListService.wishlistOrder();
-      res.json({ success: true, data: { order } });
+      const { order, hipHop } = await pocketListService.wishlistOrder();
+      res.json({ success: true, data: { order, hipHop } });
     } catch (error) {
       log.error('Wishlist filing order failed', {
         error: error instanceof Error ? error.message : String(error),

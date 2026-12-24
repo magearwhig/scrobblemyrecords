@@ -8,6 +8,7 @@ import {
 import { POCKET_SECTION_BUCKETS } from '../../src/backend/services/pocketList/pocketListTypes';
 import {
   buildPocketListFixture,
+  buildTwoShelfFixture,
   LONG_ARTIST,
   LONG_GROUP_TITLE,
 } from '../integration/fixtures/pocketListFixture';
@@ -184,6 +185,7 @@ describe('pocketListHtml', () => {
         ...model,
         sections: [
           {
+            shelf: 'everything-else',
             id: 'sec-b',
             label: 'B',
             artists: [
@@ -227,5 +229,80 @@ describe('pocketListHtml', () => {
 
     const full = renderPocketListHtml(model, fonts);
     expect(full).not.toMatch(/url\(\s*["']?(?!data:)/i);
+  });
+});
+
+describe('pocketListHtml with a Hip Hop shelf', () => {
+  const model = buildTwoShelfFixture();
+  const html = renderPocketListHtml(model, NO_FONTS);
+  const anchor = (s: { shelf: string; id: string }) => `${s.shelf}-${s.id}`;
+
+  it('has sections on both shelves with the same letter', () => {
+    const hipHop = model.sections.filter(s => s.shelf === 'hip-hop');
+    expect(hipHop.map(s => s.id)).toEqual(['sec-num', 'sec-a', 'sec-v']);
+    expect(model.sections.filter(s => s.id === 'sec-a')).toHaveLength(2);
+  });
+
+  it('gives each section an anchor of its own, named for its shelf', () => {
+    const h2Ids = [...html.matchAll(/<h2 id="([^"]+)">/g)].map(m => m[1]);
+    expect(h2Ids).toEqual(model.sections.map(anchor));
+    expect(new Set(h2Ids).size).toBe(h2Ids.length);
+    expect(html).toContain(
+      '<h2 id="hip-hop-sec-a">A <span class="letter-shelf">· Hip Hop</span></h2>'
+    );
+    expect(html).toContain(
+      '<h2 id="everything-else-sec-a">A <span class="letter-shelf">· Everything else</span></h2>'
+    );
+  });
+
+  it('puts an A–Z index per shelf on its own page after the cover', () => {
+    const cover = /<header class="cover">([^]*?)<\/header>/.exec(html)![1];
+    expect(cover).not.toContain('class="index"');
+    expect(html).toContain('<nav class="index-page" id="index"');
+
+    const indexPage = /<nav class="index-page"[^]*?<\/nav>/.exec(html)![0];
+    const titles = [
+      ...indexPage.matchAll(/<p class="shelf-title">([^<]+)<\/p>/g),
+    ].map(m => m[1]);
+    expect(titles).toEqual(['Hip Hop', 'Everything else']);
+
+    const grids = [
+      ...indexPage.matchAll(/<div class="index"[^>]*>([^]*?)<\/div>/g),
+    ].map(m => m[1]);
+    expect(grids).toHaveLength(2);
+    grids.forEach((grid, i) => {
+      const shelf = i === 0 ? 'hip-hop' : 'everything-else';
+      const links = [...grid.matchAll(/href="#([^"]+)"/g)].map(m => m[1]);
+      expect(links).toEqual(
+        model.sections.filter(s => s.shelf === shelf).map(anchor)
+      );
+      const cells = grid.match(/class="cell/g) ?? [];
+      expect(cells).toHaveLength(POCKET_SECTION_BUCKETS.length);
+    });
+  });
+
+  it('links every section back to the index page', () => {
+    const back = html.match(/<a class="to-index" href="#index">Index ↑<\/a>/g);
+    expect(back).toHaveLength(model.sections.length);
+  });
+
+  it('explains the two shelves in the legend', () => {
+    expect(html).toContain('Hip Hop has its own A–Z');
+  });
+
+  it('keeps the one-shelf layout when every artist is on one shelf', () => {
+    const one = renderPocketListHtml(buildPocketListFixture(), NO_FONTS);
+    expect(one).not.toContain('<nav class="index-page"');
+    expect(one).not.toContain('<span class="letter-shelf">');
+    expect(one).not.toContain('Hip Hop has its own A–Z');
+    const onlyHipHop = renderPocketListHtml(
+      {
+        ...model,
+        sections: model.sections.filter(s => s.shelf === 'hip-hop'),
+      },
+      NO_FONTS
+    );
+    expect(onlyHipHop).toContain('<h2 id="sec-a">A</h2>');
+    expect(onlyHipHop).toContain('<nav class="index" id="index"');
   });
 });

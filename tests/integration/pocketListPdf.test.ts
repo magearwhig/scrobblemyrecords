@@ -23,6 +23,7 @@ import { ChromiumPdfRenderer } from '../../src/backend/services/pocketList/pocke
 
 import {
   buildPocketListFixture,
+  buildTwoShelfFixture,
   fixtureArtistNames,
   LONG_ARTIST,
   LONG_GROUP_TITLE,
@@ -399,3 +400,84 @@ describeIfBrowser('Pocket List PDF (real Chromium)', () => {
     expect(groupContinuations.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describeIfBrowser(
+  'Pocket List PDF with a Hip Hop shelf (real Chromium)',
+  () => {
+    const model = buildTwoShelfFixture();
+    const SHELF_LABELS: Record<string, string> = {
+      'hip-hop': 'Hip Hop',
+      'everything-else': 'Everything else',
+    };
+    const heading = (s: { label: string; shelf: string }) =>
+      `${s.label} · ${SHELF_LABELS[s.shelf]}`;
+    let report: PdfReport;
+    let tmpDir: string;
+
+    beforeAll(async () => {
+      if (!AVAILABLE) {
+        throw new Error(
+          'POCKET_LIST_PDF_REQUIRED=1 but Playwright Chromium is not installed (npx playwright install chromium)'
+        );
+      }
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pocket-list-shelves-'));
+      const renderer = new ChromiumPdfRenderer();
+      let pdf: Buffer;
+      try {
+        pdf = await renderer.renderPdf(
+          renderPocketListHtml(model, loadPocketListFonts()),
+          { deadline: Date.now() + 60_000 }
+        );
+      } finally {
+        await renderer.close();
+      }
+      const pdfPath = path.join(tmpDir, 'shelves.pdf');
+      fs.writeFileSync(pdfPath, pdf);
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        [path.join(__dirname, 'helpers', 'inspectPdf.mjs'), pdfPath],
+        { maxBuffer: 64 * 1024 * 1024 }
+      );
+      report = JSON.parse(stdout) as PdfReport;
+    }, 90_000);
+
+    afterAll(() => {
+      if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    it('puts both shelf indexes on page 2, each cell landing on its own shelf', () => {
+      expect(report.pages[0].annotations).toHaveLength(0);
+      const indexPage = report.pages[1];
+      expect(indexPage.lines).toEqual(
+        expect.arrayContaining(['Hip Hop', 'Everything else'])
+      );
+      const links = indexPage.annotations;
+      expect(links).toHaveLength(model.sections.length);
+      links.forEach((link, i) => {
+        expect(link.destPage).not.toBeNull();
+        expect(report.pages[link.destPage!].lines[0]).toBe(
+          `${heading(model.sections[i])} Index ↑`
+        );
+      });
+    });
+
+    it('links each section back to the index page', () => {
+      for (const page of report.pages.slice(2)) {
+        if (!/ Index ↑$/.test(page.lines[0])) continue;
+        expect(page.annotations).toHaveLength(1);
+        expect(page.annotations[0].destPage).toBe(1);
+      }
+    });
+
+    it('names the shelf in every bookmark', () => {
+      expect(report.outline.map(o => o.title)).toEqual(
+        model.sections.map(heading)
+      );
+      for (const item of report.outline) {
+        expect(report.pages[item.destPage!].lines[0]).toBe(
+          `${item.title} Index ↑`
+        );
+      }
+    });
+  }
+);

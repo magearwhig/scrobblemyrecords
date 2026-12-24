@@ -12,6 +12,7 @@ import {
   PocketListSection,
   PocketListVersionLine,
   PocketSectionId,
+  PocketShelfId,
 } from '../../../src/backend/services/pocketList/pocketListTypes';
 
 const OWNED: PocketBadge = { text: 'OWNED', tone: 'owned' };
@@ -195,17 +196,14 @@ function buildSections(): Record<string, PocketListArtistBlock[]> {
   };
 }
 
-/** A model with the tricky-name fixture */
-export function buildPocketListFixture(): PocketListModel {
-  const bySection = buildSections();
-  const sections: PocketListSection[] = POCKET_SECTION_BUCKETS.filter(
-    b => bySection[b.id]
-  ).map(b => ({
-    id: b.id as PocketSectionId,
-    label: b.label,
-    artists: bySection[b.id],
-  }));
+/** Artists the two-shelf fixture moves to the Hip Hop shelf, by section */
+const HIP_HOP_ARTISTS: Record<string, string[]> = {
+  'sec-num': ['2Pac'],
+  'sec-a': ['A Tribe Called Quest'],
+  'sec-v': ['Various'],
+};
 
+function modelOf(sections: PocketListSection[]): PocketListModel {
   let albums = 0;
   let entries = 0;
   let owned = 0;
@@ -252,6 +250,42 @@ export function buildPocketListFixture(): PocketListModel {
     },
     sections,
   };
+}
+
+function sectionsOn(
+  shelf: PocketShelfId,
+  bySection: Record<string, PocketListArtistBlock[]>
+): PocketListSection[] {
+  return POCKET_SECTION_BUCKETS.filter(b => bySection[b.id]?.length).map(b => ({
+    shelf,
+    id: b.id as PocketSectionId,
+    label: b.label,
+    artists: bySection[b.id],
+  }));
+}
+
+/** A model with the tricky-name fixture, all on one shelf */
+export function buildPocketListFixture(): PocketListModel {
+  return modelOf(sectionsOn('everything-else', buildSections()));
+}
+
+/**
+ * The same fixture with a few artists on the Hip Hop shelf, so "#", "A" and
+ * "V" exist on both shelves
+ */
+export function buildTwoShelfFixture(): PocketListModel {
+  const all = buildSections();
+  const hipHop: Record<string, PocketListArtistBlock[]> = {};
+  const rest: Record<string, PocketListArtistBlock[]> = {};
+  for (const [id, artists] of Object.entries(all)) {
+    const names = HIP_HOP_ARTISTS[id] ?? [];
+    hipHop[id] = artists.filter(a => names.includes(a.displayArtist));
+    rest[id] = artists.filter(a => !names.includes(a.displayArtist));
+  }
+  return modelOf([
+    ...sectionsOn('hip-hop', hipHop),
+    ...sectionsOn('everything-else', rest),
+  ]);
 }
 
 /** Every artist heading in document order */
