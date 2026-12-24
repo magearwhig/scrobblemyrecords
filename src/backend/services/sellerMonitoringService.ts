@@ -10,6 +10,7 @@ import {
   SellerInventoryCache,
   SellerInventoryItem,
   SellerMatch,
+  SellerMatchesCacheInfo,
   SellerMatchesStore,
   SellerMonitoringSettings,
   SellerScanStatus,
@@ -31,6 +32,8 @@ import { WishlistService } from './wishlistService';
 const FULL_SCAN_INTERVAL_DAYS = 7;
 const QUICK_CHECK_INTERVAL_HOURS = 24;
 const INVENTORY_CACHE_HOURS = 6; // Reduced from 24h for fresher data
+/** Saved listings of newly wanted albums checked with Discogs per store per scan */
+const SAVED_LISTINGS_CHECKED_PER_SCAN = 10;
 const STALE_MATCH_PRUNE_DAYS = 30;
 
 // Retry constants for rate limiting
@@ -840,42 +843,44 @@ export class SellerMonitoringService {
    */
   async getAllMatchesWithCacheInfo(): Promise<{
     matches: SellerMatch[];
-    cacheInfo: {
-      lastUpdated: number;
-      oldestScanAge: number;
-      nextScanDue: number;
-    };
+    cacheInfo: SellerMatchesCacheInfo;
   }> {
     const store = await this.getMatchesStore();
-    this.logger.debug(
-      `[getAllMatchesWithCacheInfo] Loaded ${store.matches.length} matches`
-    );
-    this.logger.debug(
-      `[getAllMatchesWithCacheInfo] Match statuses: ${JSON.stringify(store.matches.map(m => ({ id: m.id, status: m.status })))}`
-    );
-    const sellers = await this.getSellers();
+    const [sellers, settings] = await Promise.all([
+      this.getSellers(),
+      this.getSettings(),
+    ]);
+    const now = Date.now();
 
-    // Calculate oldest scan age
-    let oldestScanTime = Date.now();
+    // The least recently checked store decides how fresh the data is
+    let oldestScanAge = 0;
+    let newListingsAge = 0;
     for (const seller of sellers) {
-      const scanTime = seller.lastScanned || 0;
-      if (scanTime > 0 && scanTime < oldestScanTime) {
-        oldestScanTime = scanTime;
-      }
+      if (!seller.lastScanned) continue;
+      const lastCheck = Math.max(
+        seller.lastScanned,
+        seller.lastQuickCheck ?? 0
+      );
+      oldestScanAge = Math.max(oldestScanAge, now - seller.lastScanned);
+      newListingsAge = Math.max(newListingsAge, now - lastCheck);
     }
 
-    const oldestScanAge = Date.now() - oldestScanTime;
-
-    // Calculate when next scan is due based on cache TTL
-    const cacheMaxAge = INVENTORY_CACHE_HOURS * 60 * 60 * 1000;
-    const nextScanDue = Math.max(0, cacheMaxAge - oldestScanAge);
+    const fullScanEvery = settings.scanFrequencyDays * 24 * 60 * 60 * 1000;
+    const quickCheckEvery = settings.quickCheckFrequencyHours * 60 * 60 * 1000;
+    // A store never scanned is due now
+    const unscanned = sellers.some(s => !s.lastScanned);
 
     return {
       matches: await this.shownMatches(store.matches),
       cacheInfo: {
         lastUpdated: store.lastUpdated,
         oldestScanAge,
-        nextScanDue,
+        newListingsAge,
+        nextScanDue: unscanned ? 0 : Math.max(0, fullScanEvery - oldestScanAge),
+        refreshRecommended:
+          unscanned ||
+          oldestScanAge > fullScanEvery ||
+          newListingsAge > quickCheckEvery,
       },
     };
   }
@@ -941,6 +946,66 @@ export class SellerMonitoringService {
   /**
    * Save inventory cache for a seller
    */
+  /** The seller's saved inventory, however old */
+  private async readSavedInventory(
+    username: string
+  ): Promise<SellerInventoryCache | null> {
+    try {
+      const cache = await this.fileStorage.readJSON<SellerInventoryCache>(
+        `${this.INVENTORY_CACHE_DIR}/${this.getCacheKey(username)}.json`
+      );
+      return cache && Array.isArray(cache.items) ? cache : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Saved listings that are pressings of an album you want, as far as the
+   * pressings catalogue knows (no Discogs requests)
+   */
+  private async listingsOfWantedAlbums(
+    listings: SellerInventoryItem[]
+  ): Promise<SellerInventoryItem[]> {
+    if (listings.length === 0) return [];
+    const wanted = await this.getWishlistMasterIds();
+    const found: SellerInventoryItem[] = [];
+    for (const listing of listings) {
+      const masterId = await this.pressings.masterOf(listing.releaseId);
+      if (masterId !== undefined && wanted.has(masterId)) found.push(listing);
+    }
+    return found;
+  }
+
+  /**
+   * Of saved listings of wanted albums, the ones Discogs says are still for
+   * sale (they may have sold since the full scan). Listings already found are
+   * kept without asking; at most a few are asked per scan, the rest wait for
+   * the next one. A check that fails keeps the listing.
+   */
+  private async savedListingsStillForSale(
+    listings: SellerInventoryItem[],
+    alreadyFound: Set<number>
+  ): Promise<{ stillListed: SellerInventoryItem[]; gone: Set<number> }> {
+    const stillListed: SellerInventoryItem[] = [];
+    const gone = new Set<number>();
+    let asked = 0;
+    for (const listing of listings) {
+      if (alreadyFound.has(listing.listingId)) {
+        stillListed.push(listing);
+        continue;
+      }
+      if (asked >= SAVED_LISTINGS_CHECKED_PER_SCAN) continue;
+      asked++;
+      const { available, error } = await this.verifyListingStatus(
+        listing.listingId
+      );
+      if (available || error) stillListed.push(listing);
+      else gone.add(listing.listingId);
+    }
+    return { stillListed, gone };
+  }
+
   private async cacheInventory(cache: SellerInventoryCache): Promise<void> {
     const cacheKey = this.getCacheKey(cache.username);
     await this.fileStorage.writeJSON(
@@ -1893,6 +1958,8 @@ export class SellerMonitoringService {
     let items: SellerInventoryItem[];
     let totalItems: number;
     let fetchWasComplete = true; // Track whether we got a complete inventory
+    // What to save as the seller's inventory, when it isn't `items`
+    let inventoryToSave: SellerInventoryItem[] | undefined;
 
     // Check for fresh cached inventory (unless forceFresh is set)
     const inventoryCache = !forceFresh
@@ -1927,9 +1994,34 @@ export class SellerMonitoringService {
         totalItems = partialCache.totalItems;
         fetchWasComplete = false; // Partial is not complete
       } else {
-        // No valid cache, fetch from API
+        // No fresh cache: fetch page 1 (the newest listings) and add it to
+        // the inventory saved by the last full scan, which is kept. Saved
+        // listings of albums you've wanted since that scan are matched too,
+        // once Discogs confirms they're still for sale, so they're found
+        // before the next full scan.
         const result = await this.fetchSellerInventory(seller.username, 1);
-        items = result.items;
+        const wholeStore = result.items.length >= result.totalItems;
+        const savedItems = wholeStore
+          ? []
+          : ((await this.readSavedInventory(seller.username))?.items ?? []);
+        const onPageOne = new Set(result.items.map(i => i.listingId));
+        const savedRest = savedItems.filter(i => !onPageOne.has(i.listingId));
+        const alreadyFound = new Set(
+          matchesStore.matches
+            .filter(
+              m => m.sellerId.toLowerCase() === seller.username.toLowerCase()
+            )
+            .map(m => m.listingId)
+        );
+        const { stillListed, gone } = await this.savedListingsStillForSale(
+          await this.listingsOfWantedAlbums(savedRest),
+          alreadyFound
+        );
+        items = [...result.items, ...stillListed];
+        inventoryToSave = [
+          ...result.items,
+          ...savedRest.filter(i => !gone.has(i.listingId)),
+        ];
         totalItems = result.totalItems;
         fetchWasComplete = result.isComplete;
       }
@@ -2181,7 +2273,7 @@ export class SellerMonitoringService {
         fetchedAt: fullScan ? Date.now() : seller.lastScanned || Date.now(),
         quickCheckAt: fullScan ? undefined : Date.now(),
         totalItems,
-        items,
+        items: inventoryToSave ?? items,
       };
       await this.cacheInventory(cache);
     } else {

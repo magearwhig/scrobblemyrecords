@@ -1928,6 +1928,210 @@ describe('SellerMonitoringService', () => {
     });
   });
 
+  describe('a quick check and the saved inventory', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const listing = (id: number, releaseId: number) => ({
+      id,
+      release: {
+        id: releaseId,
+        artist: 'Test',
+        title: `Album ${releaseId}`,
+        format: 'LP',
+        thumbnail: 'https://example.com/thumb.jpg',
+      },
+      condition: 'VG+',
+      sleeve_condition: 'VG',
+      price: { value: 25, currency: 'USD' },
+      uri: `https://discogs.com/sell/item/${id}`,
+      posted: '2024-01-15T12:00:00Z',
+    });
+    const saved = (listingId: number, releaseId: number) => ({
+      listingId,
+      releaseId,
+      artist: 'Test',
+      title: `Album ${releaseId}`,
+      format: ['LP'],
+      condition: 'VG+/VG',
+      price: 25,
+      currency: 'USD',
+      listingUrl: `https://discogs.com/sell/item/${listingId}`,
+    });
+
+    const setUp = (
+      wantedMasterId: number,
+      {
+        storeSize = 4,
+        stillListed = [2],
+      }: { storeSize?: number; stillListed?: number[] } = {}
+    ) => {
+      const now = Date.now();
+      mockFileStorage.readJSON.mockImplementation(async (path: string) => {
+        if (path === 'sellers/settings.json') {
+          return {
+            schemaVersion: 1,
+            scanFrequencyDays: 7,
+            quickCheckFrequencyHours: 24,
+            notifyOnNewMatch: true,
+            vinylFormatsOnly: false,
+          };
+        }
+        if (path === 'sellers/monitored-sellers.json') {
+          return {
+            schemaVersion: 1,
+            sellers: [
+              {
+                username: 'TestShop',
+                displayName: 'Test',
+                addedAt: now - 30 * DAY,
+                matchCount: 0,
+                // Full scan 3 days ago, so this is a quick check
+                lastScanned: now - 3 * DAY,
+                lastQuickCheck: now - 2 * DAY,
+              },
+            ],
+          };
+        }
+        if (path === 'sellers/scan-status.json') {
+          return {
+            status: 'idle',
+            progress: 0,
+            sellersScanned: 0,
+            totalSellers: 0,
+            newMatches: 0,
+          };
+        }
+        if (path === 'sellers/matches.json') {
+          return { schemaVersion: 1, lastUpdated: now, matches: [] };
+        }
+        if (path === 'sellers/inventory-cache/testshop.json') {
+          // The last full scan's inventory: 3 listings, 3 days old
+          return {
+            username: 'TestShop',
+            fetchedAt: now - 3 * DAY,
+            totalItems: 3,
+            items: [saved(1, 10), saved(2, 20), saved(3, 30)],
+          };
+        }
+        if (path === 'sellers/release-master-cache.json') return null;
+        throw new Error('File not found');
+      });
+      catalogueFiles['discogs/pressings.json'] = {
+        schemaVersion: 1,
+        releases: {
+          10: { masterId: 100, firstSeenAt: 1 },
+          20: { masterId: 200, firstSeenAt: 1 },
+          30: { masterId: 300, firstSeenAt: 1 },
+          40: { masterId: 400, firstSeenAt: 1 },
+        },
+        masters: {
+          [wantedMasterId]: { completeCheckedAt: now - DAY },
+        },
+      };
+      mockWishlistService.getWishlistItems.mockResolvedValue([
+        {
+          id: 1,
+          masterId: wantedMasterId,
+          releaseId: 1,
+          artist: 'Test',
+          title: 'Wanted',
+          dateAdded: '2026-12-22',
+          vinylStatus: 'has_vinyl' as const,
+          vinylVersions: [],
+        },
+      ]);
+      mockAxiosInstance.get.mockImplementation((url: string) => {
+        if (url.includes('/inventory')) {
+          // Page 1: one listing posted since the full scan
+          return Promise.resolve({
+            data: {
+              pagination: { pages: 1, items: storeSize },
+              listings: [listing(4, 40)],
+            },
+          });
+        }
+        const listed = /\/marketplace\/listings\/(\d+)/.exec(url);
+        if (listed) {
+          return stillListed.includes(Number(listed[1]))
+            ? Promise.resolve({ status: 200, data: { id: Number(listed[1]) } })
+            : Promise.reject(
+                Object.assign(new Error('Not found'), {
+                  isAxiosError: true,
+                  response: { status: 404 },
+                })
+              );
+        }
+        return Promise.reject(new Error(`Unexpected URL: ${url}`));
+      });
+    };
+
+    const savedMatches = () => {
+      const writes = mockFileStorage.writeJSONWithBackup.mock.calls.filter(
+        call => call[0] === 'sellers/matches.json'
+      ) as Array<[string, SellerMatchesStore]>;
+      return writes[writes.length - 1]?.[1].matches ?? [];
+    };
+
+    it('adds the newest listings to the saved inventory instead of replacing it', async () => {
+      setUp(400);
+
+      await sellerMonitoringService.startScan();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      const cacheWrites = mockFileStorage.writeJSON.mock.calls.filter(
+        call => call[0] === 'sellers/inventory-cache/testshop.json'
+      ) as Array<[string, { items: Array<{ listingId: number }> }]>;
+      expect(
+        cacheWrites[cacheWrites.length - 1][1].items.map(i => i.listingId)
+      ).toEqual([4, 1, 2, 3]);
+      expect(savedMatches().map(m => m.listingId)).toEqual([4]);
+    });
+
+    it('finds an album added to the wishlist in listings saved by the last full scan', async () => {
+      // Listing 2 was on the shelf before the album was wanted
+      setUp(200);
+
+      await sellerMonitoringService.startScan();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      expect(savedMatches().map(m => m.listingId)).toEqual([2]);
+      // Page 1, then a check that listing 2 is still for sale
+      const asked: string[] = mockAxiosInstance.get.mock.calls.map(
+        (c: unknown[]) => c[0] as string
+      );
+      expect(asked.filter((u: string) => !u.includes('/inventory'))).toEqual([
+        '/marketplace/listings/2',
+      ]);
+    });
+
+    it("doesn't show a saved listing that has sold since the full scan", async () => {
+      mockedAxios.isAxiosError.mockImplementation(
+        (e: unknown) =>
+          Boolean(e) && typeof e === 'object' && 'isAxiosError' in (e as object)
+      );
+      setUp(200, { stillListed: [] });
+
+      await sellerMonitoringService.startScan();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      expect(savedMatches()).toEqual([]);
+    });
+
+    it('when page 1 is the whole store, the saved listings are gone', async () => {
+      setUp(200, { storeSize: 1 });
+
+      await sellerMonitoringService.startScan();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      expect(savedMatches()).toEqual([]);
+      const cacheWrites = mockFileStorage.writeJSON.mock.calls.filter(
+        call => call[0] === 'sellers/inventory-cache/testshop.json'
+      ) as Array<[string, { items: Array<{ listingId: number }> }]>;
+      expect(
+        cacheWrites[cacheWrites.length - 1][1].items.map(i => i.listingId)
+      ).toEqual([4]);
+    });
+  });
+
   describe('retry logic', () => {
     it('should retry on 403 rate limit error', async () => {
       const now = Date.now();
@@ -2540,6 +2744,96 @@ describe('SellerMonitoringService', () => {
       expect(result.cacheInfo.lastUpdated).toBe(now - 3600000);
       expect(result.cacheInfo.oldestScanAge).toBeGreaterThan(7000000);
       expect(result.cacheInfo.nextScanDue).toBeDefined();
+    });
+
+    const withSellers = (sellers: object[]) => {
+      mockFileStorage.readJSON.mockImplementation((path: string) =>
+        Promise.resolve(
+          path.includes('matches')
+            ? { schemaVersion: 1, lastUpdated: 0, matches: [] }
+            : path.includes('monitored-sellers')
+              ? { schemaVersion: 1, sellers }
+              : path === 'sellers/settings.json'
+                ? {
+                    schemaVersion: 1,
+                    scanFrequencyDays: 7,
+                    quickCheckFrequencyHours: 24,
+                    notifyOnNewMatch: true,
+                    vinylFormatsOnly: true,
+                  }
+                : null
+        )
+      );
+    };
+    const HOUR = 60 * 60 * 1000;
+
+    it('says when new listings and the full inventory were checked, and when the next full scan is due', async () => {
+      jest.setSystemTime(new Date('2026-12-23T12:00:00Z'));
+      const now = Date.now();
+      withSellers([
+        {
+          username: 'A',
+          displayName: 'A',
+          addedAt: 0,
+          lastScanned: now - 79 * HOUR,
+          lastQuickCheck: now - 1 * HOUR,
+        },
+        {
+          username: 'B',
+          displayName: 'B',
+          addedAt: 0,
+          lastScanned: now - 70 * HOUR,
+          lastQuickCheck: now - 2 * HOUR,
+        },
+      ]);
+
+      const { cacheInfo } =
+        await sellerMonitoringService.getAllMatchesWithCacheInfo();
+
+      expect(cacheInfo.oldestScanAge).toBe(79 * HOUR);
+      expect(cacheInfo.newListingsAge).toBe(2 * HOUR);
+      expect(cacheInfo.nextScanDue).toBe((7 * 24 - 79) * HOUR);
+      expect(cacheInfo.refreshRecommended).toBe(false);
+    });
+
+    it('recommends a refresh only when a check is overdue', async () => {
+      jest.setSystemTime(new Date('2026-12-23T12:00:00Z'));
+      const now = Date.now();
+      withSellers([
+        {
+          username: 'A',
+          displayName: 'A',
+          addedAt: 0,
+          lastScanned: now - 79 * HOUR,
+          lastQuickCheck: now - 30 * HOUR,
+        },
+      ]);
+
+      const { cacheInfo } =
+        await sellerMonitoringService.getAllMatchesWithCacheInfo();
+
+      expect(cacheInfo.refreshRecommended).toBe(true);
+    });
+
+    it('recommends a refresh when a store has never been scanned', async () => {
+      jest.setSystemTime(new Date('2026-12-23T12:00:00Z'));
+      const now = Date.now();
+      withSellers([
+        {
+          username: 'A',
+          displayName: 'A',
+          addedAt: 0,
+          lastScanned: now - HOUR,
+          lastQuickCheck: now - HOUR,
+        },
+        { username: 'New', displayName: 'New', addedAt: now },
+      ]);
+
+      const { cacheInfo } =
+        await sellerMonitoringService.getAllMatchesWithCacheInfo();
+
+      expect(cacheInfo.refreshRecommended).toBe(true);
+      expect(cacheInfo.nextScanDue).toBe(0);
     });
   });
 

@@ -161,8 +161,10 @@ const mockSellers: MonitoredSeller[] = [
 
 const mockCacheInfo = {
   lastUpdated: Date.now() - 3600000,
-  oldestScanAge: 7200000,
-  nextScanDue: 0,
+  oldestScanAge: 79 * 60 * 60 * 1000,
+  newListingsAge: 60 * 60 * 1000,
+  nextScanDue: 89 * 60 * 60 * 1000,
+  refreshRecommended: false,
 };
 
 const mockPlayCountResponse: AlbumPlayCountResponse = {
@@ -308,12 +310,34 @@ describe('SellerMatchesPage', () => {
     });
   });
 
-  it('shows cache info banner', async () => {
+  it('says when new listings and the full inventory were checked', async () => {
     renderSellerMatchesPage();
 
-    await waitFor(() => {
-      expect(screen.getByText(/Data from/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'New listings checked 1 hour ago · full inventory checked 3 days ago, due again in 4 days'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/refresh recommended/)).not.toBeInTheDocument();
+  });
+
+  it('recommends a refresh when a check is overdue', async () => {
+    mockGetSellerMatchesWithCacheInfo.mockResolvedValue({
+      matches: mockMatches,
+      cacheInfo: {
+        ...mockCacheInfo,
+        oldestScanAge: 8 * 24 * 60 * 60 * 1000,
+        nextScanDue: 0,
+        refreshRecommended: true,
+      },
     });
+    renderSellerMatchesPage();
+
+    expect(
+      await screen.findByText(
+        'New listings checked 1 hour ago · full inventory checked 8 days ago, due now (refresh recommended)'
+      )
+    ).toBeInTheDocument();
   });
 
   it('shows seller filter dropdown', async () => {
