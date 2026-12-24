@@ -15,6 +15,7 @@ import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import ArtistLink from '../components/ArtistLink';
 import CoverImage from '../components/CoverImage';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
+import ListenedTracks from '../components/ListenedTracks';
 import OwnedAlbumLabelLine from '../components/OwnedAlbumLabelLine';
 import { AlbumListeningArc } from '../components/stats/AlbumListeningArc';
 import AlbumTracksSection from '../components/stats/AlbumTracksSection';
@@ -458,6 +459,12 @@ const AlbumDetailPage: React.FC = () => {
               <> &middot; Last played: {lastPlayedDisplay}</>
             )}
           </p>
+          <ListenedTracks
+            firstTrack={data.firstTrack}
+            lastTrack={data.lastTrack}
+            pageArtist={displayArtist}
+            pageAlbum={data.album}
+          />
 
           <div className='album-detail-actions'>
             <Button

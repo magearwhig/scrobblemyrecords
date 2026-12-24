@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8127%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8132%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -309,7 +309,7 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 - Top tracks by play count
 - Albums list with "In Collection" badges and cover art (albums you don't own get their cover from Last.fm, as does the album page). Records you own but never played are listed too ("Not played yet"), after the played ones; **In collection** narrows the list to what you own, and an artist you own but never played still gets a page
 - Merge action on each album row to fold one version of an album into another (e.g. a live or deluxe edition)
-- First/last played dates
+- First/last played dates, and the **first track** you listened to and the **most recent**, with album and date (counted like the page's plays: track mappings, merged album versions and split credits apply). The album, label and record pages show them too
 - External links to Last.fm and Spotify
 
 **Album Page:**

@@ -7,6 +7,7 @@ import { AlbumLabelStatus, LabelDetailResponse } from '../../shared/types';
 import AlbumLink from '../components/AlbumLink';
 import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import ArtistLink from '../components/ArtistLink';
+import ListenedTracks from '../components/ListenedTracks';
 import PlayTrendChart from '../components/PlayTrendChart';
 import TrackLink from '../components/TrackLink';
 import { Badge } from '../components/ui/Badge';
@@ -216,6 +217,10 @@ const LabelDetailPage: React.FC = () => {
               <> &middot; Last played: {formatRelativeTime(data.lastPlayed)}</>
             )}
           </p>
+          <ListenedTracks
+            firstTrack={data.firstTrack}
+            lastTrack={data.lastTrack}
+          />
           <label className='label-detail-toggle'>
             <input
               type='checkbox'

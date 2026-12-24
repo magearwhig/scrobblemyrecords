@@ -61,6 +61,7 @@ import {
   trackMatchKey,
 } from '../../shared/utils/trackNormalization';
 import { FileStorage } from '../utils/fileStorage';
+import { firstAndLastTrack } from '../utils/firstAndLastTrack';
 import {
   albumFromAlbumKey,
   artistFromAlbumKey,
@@ -2764,6 +2765,20 @@ export class StatsService {
    * @param collection - User's Discogs collection, used to cross-reference album ownership
    * @returns Aggregate stats including play counts, top tracks, albums, and trend data
    */
+  /** How the stats pages name a first or latest track */
+  private listenedTrackNames() {
+    return {
+      track: (track: string) => this.capitalizeTitle(track),
+      album: (album: string) => this.capitalizeTitle(album),
+      artist: (name: string) => {
+        const display = this.artistNameResolver?.getDisplayName(name) ?? name;
+        return display === display.toLowerCase()
+          ? this.capitalizeArtist(display)
+          : display;
+      },
+    };
+  }
+
   async getArtistDetail(
     artistName: string,
     trendPeriod: 'month' | 'week' = 'month',
@@ -2785,6 +2800,14 @@ export class StatsService {
     let thisWeek = 0;
     let thisMonth = 0;
     let thisYear = 0;
+    // Plays with a track, as they count, for the first and latest track
+    const listened: Array<{
+      timestamp: number;
+      track: string;
+      trackKey: string;
+      artist: string;
+      album: string | null;
+    }> = [];
 
     // Track play counts by play identity (track mappings, merged album
     // versions), value = { spellings, album, count, lastPlayed }
@@ -2844,6 +2867,15 @@ export class StatsService {
         }
         if (lastPlayed === null || play.timestamp > lastPlayed) {
           lastPlayed = play.timestamp;
+        }
+        if (play.track && target && 'track' in target) {
+          listened.push({
+            timestamp: play.timestamp,
+            track: target.track,
+            trackKey: target.trackKey,
+            artist: target.artist,
+            album: target.album,
+          });
         }
         if (play.timestamp >= weekStart) thisWeek++;
         if (play.timestamp >= monthStart) thisMonth++;
@@ -2988,6 +3020,14 @@ export class StatsService {
       totalPlayCount,
       firstPlayed,
       lastPlayed,
+      // Each track under the spelling the page's track list uses
+      ...firstAndLastTrack(
+        listened.map(p => ({
+          ...p,
+          track: trackCounts.get(p.trackKey)?.spellings.best ?? p.track,
+        })),
+        this.listenedTrackNames()
+      ),
       periodCounts: {
         thisWeek,
         thisMonth,
@@ -3442,6 +3482,14 @@ export class StatsService {
         : display;
     };
 
+    // Plays with a track, for the first and latest track
+    const labelListened: Array<{
+      timestamp: number;
+      track: string;
+      trackKey: string | null;
+      artist: string;
+      album: string | null;
+    }> = [];
     for (const [unitIndex, unit] of units.entries()) {
       const albumTitle = unit.owned
         ? unit.album
@@ -3461,6 +3509,15 @@ export class StatsService {
         totalPlayCount++;
         if (unit.owned) ownedPlayCount++;
         albumPlays++;
+        if (play.track) {
+          labelListened.push({
+            timestamp: play.timestamp,
+            track: play.track,
+            trackKey: play.trackKey ? `${unitIndex}|${play.trackKey}` : null,
+            artist: play.artist,
+            album: albumTitle,
+          });
+        }
         albumLastPlayed = Math.max(albumLastPlayed, play.timestamp);
         if (firstPlayed === null || play.timestamp < firstPlayed) {
           firstPlayed = play.timestamp;
@@ -3541,6 +3598,20 @@ export class StatsService {
       includeUnowned,
       firstPlayed,
       lastPlayed,
+      // Each track under the spelling the page's track list uses
+      ...firstAndLastTrack(
+        labelListened.map(p => ({
+          ...p,
+          track:
+            (p.trackKey && trackCounts.get(p.trackKey)?.spellings.best) ||
+            p.track,
+        })),
+        {
+          // Album titles are already as the page shows them
+          track: this.listenedTrackNames().track,
+          artist: this.listenedTrackNames().artist,
+        }
+      ),
       periodCounts: {
         thisWeek,
         thisMonth,
@@ -4536,6 +4607,16 @@ export class StatsService {
       playCount: totalPlayCount,
       firstPlayed,
       lastPlayed,
+      // Each track under the spelling the page's track list uses
+      ...firstAndLastTrack(
+        resolvedPlays.map(p => ({
+          ...p,
+          track:
+            p.track &&
+            (trackAgg.get(trackMatchKey(p.track))?.spellings.best ?? p.track),
+        })),
+        this.listenedTrackNames()
+      ),
       tracks,
       trackMappingAlbum: { artist: resolvedArtist, album: resolvedAlbum },
       arc,

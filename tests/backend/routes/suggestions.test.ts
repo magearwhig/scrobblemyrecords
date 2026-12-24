@@ -1335,6 +1335,46 @@ describe('Suggestions Routes', () => {
     });
   });
 
+  describe('album history first and latest track', () => {
+    it("says the record's first and most recent track, as they count", async () => {
+      useHistory({
+        'prof|good time boy': [
+          { timestamp: 1640000000, track: 'jewelry duty' },
+          { timestamp: 1600000000, track: 'dirt work' },
+          { timestamp: 1620000000, track: 'Jewelry Duty' },
+        ],
+      });
+      useTrackMappings([
+        {
+          historyArtist: 'prof',
+          historyAlbum: 'good time boy',
+          historyTrack: 'dirt work',
+          cacheArtist: 'prof',
+          cacheAlbum: 'good time boy',
+          cacheTrack: 'Dirty Work',
+          createdAt: 1,
+        },
+      ]);
+
+      const response = await request(app).get(
+        '/api/v1/suggestions/album-history/Prof/Good%20Time%20Boy'
+      );
+
+      expect(response.body.data.firstTrack).toEqual({
+        track: 'Dirty Work',
+        artist: 'Prof',
+        album: 'Good Time Boy',
+        timestamp: 1600000000,
+      });
+      expect(response.body.data.lastTrack).toEqual(
+        expect.objectContaining({
+          track: 'Jewelry Duty',
+          timestamp: 1640000000,
+        })
+      );
+    });
+  });
+
   describe('album history track mappings', () => {
     const dirtWork = {
       historyArtist: 'prof',

@@ -158,6 +158,35 @@ describe('StatsService.getLabelDetail', () => {
     expect(result!.playTrend.reduce((sum, p) => sum + p.count, 0)).toBe(8);
   });
 
+  it("says the label's first and most recent track", async () => {
+    historyStorage.getIndex.mockResolvedValue(
+      indexOf({
+        // Bleach: 5 plays between 1260 and 1500
+        'nirvana|bleach': plays(5, 'about a girl', 1500),
+        'mudhoney|superfuzz bigmuff': [
+          { timestamp: 900, track: "touch me i'm sick" },
+          { timestamp: 2000, track: 'Hate the Police' },
+        ],
+      })
+    );
+    const collection = [
+      item(1, 'Nirvana', 'Bleach', ['Sub Pop']),
+      item(2, 'Mudhoney', 'Superfuzz Bigmuff', ['Sub Pop']),
+    ];
+
+    const result = await service.getLabelDetail('Sub Pop', 'month', collection);
+
+    expect(result!.firstTrack).toEqual({
+      track: "Touch Me I'm Sick",
+      artist: 'Mudhoney',
+      album: 'Superfuzz Bigmuff',
+      timestamp: 900,
+    });
+    expect(result!.lastTrack).toEqual(
+      expect.objectContaining({ track: 'Hate the Police', timestamp: 2000 })
+    );
+  });
+
   it('counts a release on two labels on each label', async () => {
     historyStorage.getIndex.mockResolvedValue(
       indexOf({ 'band|split lp': plays(4, 'Song') })
