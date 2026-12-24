@@ -375,6 +375,16 @@ export default function createWishlistRouter(
           cacheUpdateResult =
             await sellerMonitoringService.updateCacheForMasters(newMasterIds);
         }
+
+        // Then look for newly wanted albums in the stores' saved
+        // inventories (in the background: each find is confirmed with
+        // Discogs)
+        const sellers = sellerMonitoringService;
+        void sellers
+          .checkSavedInventories()
+          .catch(error =>
+            logger.warn('Checking saved store inventories failed', error)
+          );
       }
 
       res.json({

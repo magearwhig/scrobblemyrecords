@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8121%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8127%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -573,7 +573,8 @@ Track Discogs inventories of your favorite local record shops to find wishlist i
 - Match by master release ID for accurate detection
 - Track match lifecycle: active → seen → sold
 - A find goes away once its album is off your wishlist and Monitoring list (bought it, or stopped wanting it), even while the store still lists it
-- **Scan** checks each store that's due: a **quick check** (a day after the last one) reads the store's newest listings and also looks through the inventory saved by the last full scan, so an album you've added to your wishlist is found even if the store has had it for months (each such listing is confirmed still for sale first); a **full scan** (a week after the last one) reads the whole inventory and notices what sold
+- **Syncing the wishlist** fetches the pressings of newly added albums and then looks through every store's saved inventory for them, so a record a store already has shows up as a find without a scan (each listing is confirmed still for sale with Discogs first). Albums Discogs doesn't group under a master are matched by their exact release
+- **Scan** also looks through every saved inventory when it finishes, and checks each store that's due: a **quick check** (a day after the last one) reads the store's newest listings and also looks through the inventory saved by the last full scan, so an album you've added to your wishlist is found even if the store has had it for months (each such listing is confirmed still for sale first); a **full scan** (a week after the last one) reads the whole inventory and notices what sold
 - Seller Matches says when new listings and the full inventory were last checked and when a full scan is due again, and recommends a refresh only when one is overdue or a store hasn't been scanned
 
 **Match Management:**
