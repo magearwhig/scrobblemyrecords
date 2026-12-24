@@ -1504,6 +1504,9 @@ export interface WishlistItem {
   dateAdded: string; // ISO date when added to wishlist
   notes?: string; // User notes from Discogs
   rating?: number; // Want priority (0-5)
+  /** Discogs genres and styles of the release; absent on items synced before they were saved */
+  genres?: string[];
+  styles?: string[];
 }
 
 /**
@@ -4600,6 +4603,12 @@ export interface ExportWishlistRow {
   labels: string[];
   /** [] until data-export Phase 4 */
   catalogNumbers: string[];
+  /**
+   * Discogs genres and styles saved at wishlist sync; null for local wants
+   * and for wants synced before they were saved
+   */
+  genres: string[] | null;
+  styles: string[] | null;
   /** WishlistItem.notes; null for local wants */
   notes: string | null;
   /** WishlistItem.rating (0–5); null for local wants */

@@ -78,6 +78,8 @@ const want = (
     formats: [],
     labels: [],
     catalogNumbers: [],
+    genres: null,
+    styles: null,
     notes: null,
     priority: null,
     dateAdded: null,

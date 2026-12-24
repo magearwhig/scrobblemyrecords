@@ -73,6 +73,23 @@ export const POCKET_SECTION_BUCKETS: PocketSectionBucket[] = [
   { id: 'sec-soundtracks', label: 'Soundtracks', rank: 29 },
 ];
 
+/**
+ * Record stores keep hip hop in its own section, so the Pocket List has two
+ * shelves, each with its own sections: Hip Hop first, then everything else.
+ */
+export type PocketShelfId = 'hip-hop' | 'everything-else';
+
+export interface PocketShelf {
+  id: PocketShelfId;
+  label: string;
+}
+
+/** Both shelves, in document order */
+export const POCKET_SHELVES: PocketShelf[] = [
+  { id: 'hip-hop', label: 'Hip Hop' },
+  { id: 'everything-else', label: 'Everything else' },
+];
+
 /** A text marker drawn as a bordered badge; meaning never relies on color */
 export interface PocketBadge {
   /** e.g. "OWNED", "WANTED", "OWNED: another version", "Possibly owned", "any version" */
@@ -132,6 +149,8 @@ export interface PocketListArtistBlock {
 }
 
 export interface PocketListSection {
+  shelf: PocketShelfId;
+  /** Bucket id; the same letter can be on both shelves */
   id: PocketSectionId;
   label: string;
   artists: PocketListArtistBlock[];
@@ -179,6 +198,6 @@ export interface PocketListMeta {
 
 export interface PocketListModel {
   meta: PocketListMeta;
-  /** Only non-empty sections, in bucket order */
+  /** Only non-empty sections: by shelf (Hip Hop first), then bucket order */
   sections: PocketListSection[];
 }

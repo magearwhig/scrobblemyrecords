@@ -1495,10 +1495,10 @@ const specs: EndpointSpec[] = [
     url: '/export/pocket-list/wishlist-order',
     reply: {
       success: true,
-      data: { order: ['discogs-want:1', 'local-want:a'] },
+      data: { order: ['discogs-want:1', 'local-want:a'], hipHop: 1 },
     },
     call: api => api.getWishlistStoreOrder(),
-    expected: ['discogs-want:1', 'local-want:a'],
+    expected: { order: ['discogs-want:1', 'local-want:a'], hipHop: 1 },
   },
   {
     name: 'getFilingStatus',

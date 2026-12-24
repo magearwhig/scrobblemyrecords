@@ -502,11 +502,10 @@ describe('WishlistPage', () => {
     });
 
     it('sorts the wishlist the way the Pocket List files it', async () => {
-      mockGetWishlistStoreOrder.mockResolvedValue([
-        'discogs-want:31',
-        'discogs-want:33',
-        'discogs-want:32',
-      ]);
+      mockGetWishlistStoreOrder.mockResolvedValue({
+        order: ['discogs-want:31', 'discogs-want:33', 'discogs-want:32'],
+        hipHop: 0,
+      });
       const { container } = renderWishlistPage();
       await waitFor(() => {
         expect(screen.getByText('Kid A')).toBeInTheDocument();
@@ -524,6 +523,63 @@ describe('WishlistPage', () => {
       expect(mockGetWishlistStoreOrder).toHaveBeenCalledTimes(1);
     });
 
+    it('says hip hop comes first when the order has a Hip Hop shelf', async () => {
+      mockGetWishlistStoreOrder.mockResolvedValue({
+        order: ['discogs-want:32', 'discogs-want:31', 'discogs-want:33'],
+        hipHop: 1,
+      });
+      renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+
+      expect(
+        await screen.findByText('Hip hop first, then everything else, each A–Z')
+      ).toBeInTheDocument();
+    });
+
+    it('gives no hint when the hip hop records are not on screen', async () => {
+      mockGetLocalWantList.mockResolvedValue([
+        { ...mockLocalWantItems[0], id: 'local-9', artist: 'Run The Jewels' },
+      ]);
+      mockGetWishlistStoreOrder.mockResolvedValue({
+        order: [
+          'local-want:local-9',
+          'discogs-want:31',
+          'discogs-want:33',
+          'discogs-want:32',
+        ],
+        hipHop: 1,
+      });
+      const { container } = renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+      await waitFor(() => {
+        expect(shownArtists(container)[0]).toBe('The Beatles');
+      });
+      expect(screen.queryByText(/Hip hop first/)).not.toBeInTheDocument();
+    });
+
+    it('gives no hint when nothing is hip hop', async () => {
+      mockGetWishlistStoreOrder.mockResolvedValue({
+        order: ['discogs-want:31', 'discogs-want:33', 'discogs-want:32'],
+        hipHop: 0,
+      });
+      const { container } = renderWishlistPage();
+      await waitFor(() => {
+        expect(screen.getByText('Kid A')).toBeInTheDocument();
+      });
+      await user.selectOptions(screen.getByDisplayValue('Date Added'), 'store');
+      await waitFor(() => {
+        expect(shownArtists(container)[0]).toBe('The Beatles');
+      });
+      expect(screen.queryByText(/Hip hop first/)).not.toBeInTheDocument();
+    });
+
     it('does not ask for the order until it is chosen', async () => {
       renderWishlistPage();
       await waitFor(() => {
@@ -536,12 +592,15 @@ describe('WishlistPage', () => {
       mockGetLocalWantList.mockResolvedValue([
         { ...mockLocalWantItems[0], id: 'local-9', artist: 'Bon Iver' },
       ]);
-      mockGetWishlistStoreOrder.mockResolvedValue([
-        'discogs-want:31',
-        'local-want:local-9',
-        'discogs-want:33',
-        'discogs-want:32',
-      ]);
+      mockGetWishlistStoreOrder.mockResolvedValue({
+        order: [
+          'discogs-want:31',
+          'local-want:local-9',
+          'discogs-want:33',
+          'discogs-want:32',
+        ],
+        hipHop: 0,
+      });
       const { container } = renderWishlistPage();
       await waitFor(() => {
         expect(screen.getByText('Kid A')).toBeInTheDocument();
@@ -560,7 +619,10 @@ describe('WishlistPage', () => {
     });
 
     it('puts records the order does not know yet last, by artist', async () => {
-      mockGetWishlistStoreOrder.mockResolvedValue(['discogs-want:32']);
+      mockGetWishlistStoreOrder.mockResolvedValue({
+        order: ['discogs-want:32'],
+        hipHop: 0,
+      });
       const { container } = renderWishlistPage();
       await waitFor(() => {
         expect(screen.getByText('Kid A')).toBeInTheDocument();

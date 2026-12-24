@@ -915,6 +915,8 @@ describe('WishlistService new pressings', () => {
           year: THIS_YEAR,
           cover_image: 'https://example.com/lp.jpg',
           artists: [{ name: 'Lucero' }],
+          genres: ['Rock'],
+          styles: ['Alt-Country'],
         },
       },
     };
@@ -943,6 +945,8 @@ describe('WishlistService new pressings', () => {
           title: 'Tennessee',
           coverImage: 'https://example.com/lp.jpg',
           vinylStatus: 'has_vinyl',
+          genres: ['Rock'],
+          styles: ['Alt-Country'],
         })
       );
     });

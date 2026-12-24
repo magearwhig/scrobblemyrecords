@@ -2602,11 +2602,13 @@ class ApiService {
 
   /**
    * Every want's rowId ("discogs-want:<WishlistItem.id>",
-   * "local-want:<LocalWantItem.id>") in the Pocket List's record store order
+   * "local-want:<LocalWantItem.id>") in the Pocket List's record store
+   * order; the first `hipHop` of them are on the Hip Hop shelf
    */
-  async getWishlistStoreOrder(): Promise<string[]> {
+  async getWishlistStoreOrder(): Promise<{ order: string[]; hipHop: number }> {
     const response = await this.api.get('/export/pocket-list/wishlist-order');
-    return response.data.data.order;
+    const { order, hipHop } = response.data.data;
+    return { order, hipHop: typeof hipHop === 'number' ? hipHop : 0 };
   }
 
   /**

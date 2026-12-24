@@ -15,6 +15,7 @@ import { PocketListKind } from '../../../shared/types';
 
 import {
   POCKET_SECTION_BUCKETS,
+  POCKET_SHELVES,
   PocketBadge,
   PocketListAlbumGroup,
   PocketListArtistBlock,
@@ -36,8 +37,25 @@ export const POCKET_FONT_FAMILY = 'Pocket Noto Sans';
 /** Album groups with more version lines than this may split across pages */
 export const MAX_UNSPLIT_VERSIONS = 6;
 
-/** Fragment id of the A–Z index on page 1 */
+/** Fragment id of the A–Z index: on page 1, or page 2 with two shelves */
 export const INDEX_ANCHOR_ID = 'index';
+
+/** Hip Hop and everything else both have entries */
+function isShelved(sections: PocketListSection[]): boolean {
+  return new Set(sections.map(s => s.shelf)).size > 1;
+}
+
+/** A section's fragment id; named for its shelf when there are two */
+function sectionAnchor(
+  section: Pick<PocketListSection, 'shelf' | 'id'>,
+  shelved: boolean
+): string {
+  return shelved ? `${section.shelf}-${section.id}` : section.id;
+}
+
+function shelfLabel(section: PocketListSection): string {
+  return POCKET_SHELVES.find(s => s.id === section.shelf)?.label ?? '';
+}
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -130,7 +148,7 @@ function plural(n: number, one: string, many: string): string {
 // Cover (page 1)
 // ---------------------------------------------------------------------------
 
-function renderCover(model: PocketListModel): string {
+function renderCover(model: PocketListModel, shelved: boolean): string {
   const { meta } = model;
   const { counts } = meta;
   const lines: string[] = [];
@@ -191,7 +209,9 @@ function renderCover(model: PocketListModel): string {
     lines.push(`<p class="cover-warning">${text(warning)}</p>`);
   }
 
-  return `<header class="cover">\n${lines.join('\n')}\n${renderLegend(meta.lists)}\n${renderIndex(model.sections)}\n</header>`;
+  // Two shelf indexes don't fit under the legend; they get page 2
+  const index = shelved ? '' : `\n${renderIndex(model.sections)}`;
+  return `<header class="cover">\n${lines.join('\n')}\n${renderLegend(meta.lists, shelved)}${index}\n</header>`;
 }
 
 const LEGEND: Array<[PocketBadge, string]> = [
@@ -221,7 +241,7 @@ const COLLECTION_LEGEND: Array<[PocketBadge, string]> = [
   [{ text: 'CD', tone: 'neutral' }, 'formats other than vinyl are named'],
 ];
 
-function renderLegend(lists: PocketListKind[]): string {
+function renderLegend(lists: PocketListKind[], shelved: boolean): string {
   const legend = !lists.includes('wishlist')
     ? COLLECTION_LEGEND
     : lists.includes('collection')
@@ -232,7 +252,11 @@ function renderLegend(lists: PocketListKind[]): string {
     .join('\n');
   return `<ul class="legend">\n${items}\n</ul>
 <p class="legend-note">${text(
-    'Filed like a record store: people by surname, bands by name, a leading “The”, “A” or “An” ignored, numbers spelled out (10,000 Maniacs under T). Albums run oldest to newest. Compilations and soundtracks are at the end, by title. # holds symbols, Other holds non-Latin scripts.'
+    `Filed like a record store: people by surname, bands by name, a leading “The”, “A” or “An” ignored, numbers spelled out (10,000 Maniacs under T). Albums run oldest to newest. ${
+      shelved
+        ? 'Hip Hop has its own A–Z first, then everything else; compilations end each one, by title, and soundtracks come last.'
+        : 'Compilations and soundtracks are at the end, by title.'
+    } # holds symbols, Other holds non-Latin scripts.`
   )}</p>`;
 }
 
@@ -242,19 +266,38 @@ const INDEX_SPANS: Partial<Record<PocketSectionBucket['id'], number>> = {
   'sec-soundtracks': 4,
 };
 
-function renderIndex(sections: PocketListSection[]): string {
-  const present = new Set(sections.map(s => s.id));
-  const cells = POCKET_SECTION_BUCKETS.map(bucket => {
+/** One A–Z grid: a link for each section present, a grey cell for the rest */
+function indexCells(sections: PocketListSection[], shelved: boolean): string {
+  const present = new Map(sections.map(s => [s.id, s]));
+  return POCKET_SECTION_BUCKETS.map(bucket => {
     const span = INDEX_SPANS[bucket.id];
     const wide =
       (bucket.label.length > 1 ? ' cell-wide' : '') +
       (span ? ` cell-span-${span}` : '');
-    if (present.has(bucket.id)) {
-      return `<a class="cell${wide}" href="#${bucket.id}">${text(bucket.label)}</a>`;
+    const section = present.get(bucket.id);
+    if (section) {
+      return `<a class="cell${wide}" href="#${sectionAnchor(section, shelved)}">${text(bucket.label)}</a>`;
     }
     return `<span class="cell cell-empty${wide}">${text(bucket.label)}</span>`;
   }).join('\n');
-  return `<nav class="index" id="${INDEX_ANCHOR_ID}" aria-label="A–Z index">\n${cells}\n</nav>`;
+}
+
+function renderIndex(sections: PocketListSection[]): string {
+  return `<nav class="index" id="${INDEX_ANCHOR_ID}" aria-label="A–Z index">\n${indexCells(sections, false)}\n</nav>`;
+}
+
+/** Page 2 with two shelves: a titled A–Z grid for each */
+function renderIndexPage(sections: PocketListSection[]): string {
+  const shelves = POCKET_SHELVES.map(shelf => {
+    const own = sections.filter(s => s.shelf === shelf.id);
+    return `<div class="shelf-index">
+<p class="shelf-title">${text(shelf.label)}</p>
+<div class="index" aria-label="${text(`${shelf.label} A–Z index`)}">
+${indexCells(own, true)}
+</div>
+</div>`;
+  }).join('\n');
+  return `<nav class="index-page" id="${INDEX_ANCHOR_ID}" aria-label="A–Z indexes">\n${shelves}\n</nav>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -329,9 +372,13 @@ ${body}
 </table>`;
 }
 
-function renderSection(section: PocketListSection): string {
+function renderSection(section: PocketListSection, shelved: boolean): string {
+  // The shelf is in the heading, so bookmarks and jumps say which "A" it is
+  const shelf = shelved
+    ? ` <span class="letter-shelf">· ${text(shelfLabel(section))}</span>`
+    : '';
   return `<section class="letter">
-<div class="letter-head"><h2 id="${section.id}">${text(section.label)}</h2><a class="to-index" href="#${INDEX_ANCHOR_ID}">Index ↑</a></div>
+<div class="letter-head"><h2 id="${sectionAnchor(section, shelved)}">${text(section.label)}${shelf}</h2><a class="to-index" href="#${INDEX_ANCHOR_ID}">Index ↑</a></div>
 ${section.artists.map(renderArtist).join('\n')}
 </section>`;
 }
@@ -411,6 +458,11 @@ a { color: var(--ink); text-decoration: none; }
 .cell-span-3 { grid-column: span 3; width: auto; }
 .cell-span-4 { grid-column: span 4; width: auto; }
 .cell-empty { color: var(--faint); border-color: var(--faint); font-weight: 400; }
+
+.index-page { break-before: page; }
+.shelf-index { break-inside: avoid-page; margin-bottom: 10pt; }
+.shelf-title { font-size: var(--size-letter); font-weight: 700; line-height: 1.2; margin-bottom: 4pt; }
+.letter-shelf { font-size: var(--size-album); font-weight: 400; }
 
 .letter { break-before: page; }
 .letter-head {
@@ -505,6 +557,7 @@ export function renderPocketListHtml(
   model: PocketListModel,
   fonts: PocketListFonts
 ): string {
+  const shelved = isShelved(model.sections);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -516,8 +569,8 @@ ${STYLES}
 </style>
 </head>
 <body>
-${renderCover(model)}
-${model.sections.map(renderSection).join('\n')}
+${renderCover(model, shelved)}
+${shelved ? `${renderIndexPage(model.sections)}\n` : ''}${model.sections.map(s => renderSection(s, shelved)).join('\n')}
 </body>
 </html>
 `;

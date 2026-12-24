@@ -181,6 +181,8 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     null
   );
   const [loadingStoreOrder, setLoadingStoreOrder] = useState(false);
+  // How many wants, from the start of the record store order, are hip hop
+  const [storeHipHop, setStoreHipHop] = useState(0);
 
   const api = getApiService(state.serverUrl);
 
@@ -431,14 +433,16 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     setLoadingStoreOrder(true);
     api
       .getWishlistStoreOrder()
-      .then(order => {
+      .then(({ order, hipHop }) => {
         if (!current()) return;
         storeOrderFailed.current = false;
         setStoreOrder(new Map(order.map((rowId, i) => [rowId, i])));
+        setStoreHipHop(hipHop);
       })
       .catch(() => {
         if (!current()) return;
         setStoreOrder(new Map());
+        setStoreHipHop(0);
         if (storeOrderFailed.current) return;
         storeOrderFailed.current = true;
         showToast(
@@ -696,6 +700,28 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     normalizeForComparison,
     matchesSearch,
   ]);
+
+  // "Hip hop first" only when the rows on screen show it: some hip hop,
+  // then the rest (a tab, the search or price alerts can change that)
+  const showHipHopHint = useMemo(() => {
+    if (sortBy !== 'store' || !storeOrder || storeHipHop === 0) return false;
+    const onHipHopShelf: boolean[] = [];
+    for (const item of filteredItems) {
+      // Monitored rows carry -(index + 1) as their id
+      const rowId =
+        item.id > 0
+          ? `discogs-want:${item.id}`
+          : `local-want:${localWantItems[-item.id - 1]?.id}`;
+      const place = storeOrder.get(rowId);
+      if (place !== undefined) onHipHopShelf.push(place < storeHipHop);
+    }
+    const firstOther = onHipHopShelf.indexOf(false);
+    return (
+      onHipHopShelf[0] === true &&
+      firstOther > 0 &&
+      !onHipHopShelf.slice(firstOther).includes(true)
+    );
+  }, [sortBy, storeOrder, storeHipHop, filteredItems, localWantItems]);
 
   const filteredLocalWantItems = useMemo(
     () => localWantItems.filter(item => matchesSearch(item.artist, item.album)),
@@ -1158,6 +1184,11 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
             {sortBy === 'store' && loadingStoreOrder && (
               <span className='wishlist-sort-loading'>
                 Loading record store order...
+              </span>
+            )}
+            {!loadingStoreOrder && showHipHopHint && (
+              <span className='wishlist-sort-hint'>
+                Hip hop first, then everything else, each A–Z
               </span>
             )}
             {sortBy === 'scrobbles' && loadingPlayCounts && (

@@ -110,6 +110,9 @@ function want(
     formats: ['Vinyl', 'LP'],
     labels: [],
     catalogNumbers: [],
+    // Synced, with no genres (null would mean synced before genres were saved)
+    genres: [],
+    styles: [],
     notes: null,
     priority: 0,
     dateAdded: '2021-01-01T00:00:00Z',
@@ -144,6 +147,8 @@ function local(
     masterIdSource: masterId !== null ? 'search-guess' : null,
     artistIdentityKey: null,
     formats: [],
+    genres: null,
+    styles: null,
     priority: null,
     vinylStatus: 'unknown',
     playCount: 12,
@@ -1236,7 +1241,7 @@ describe('buildPocketListModel record-store filing', () => {
       const bends = want('Radiohead', 'The Bends', { year: 1995 });
       const abba = local('ABBA', 'Arrival');
       const nuggets = want('Various', 'Nuggets', { year: 1972 });
-      const order = wishlistFilingOrder(
+      const { order } = wishlistFilingOrder(
         [smith, nuggets, beatles, radiohead, abba, bends],
         filing({ found: { 'Elliott Smith': 'Smith, Elliott' } })
       );
@@ -1253,7 +1258,7 @@ describe('buildPocketListModel record-store filing', () => {
     it('files an artist by an override', () => {
       const cooper = want('Alice Cooper', 'Killer');
       const dylan = want('Bob Dylan', 'Desire');
-      const order = wishlistFilingOrder(
+      const { order } = wishlistFilingOrder(
         [dylan, cooper],
         filing({
           found: { 'Bob Dylan': 'Dylan, Bob' },
@@ -1271,11 +1276,9 @@ describe('buildPocketListModel record-store filing', () => {
       });
       discogs.relatedWishlistLinks = [link(mon.rowId, 'confident')];
       const later = want('Zebra', 'Stripes');
-      expect(wishlistFilingOrder([later, mon, discogs], filing({}))).toEqual([
-        discogs.rowId,
-        mon.rowId,
-        later.rowId,
-      ]);
+      expect(
+        wishlistFilingOrder([later, mon, discogs], filing({})).order
+      ).toEqual([discogs.rowId, mon.rowId, later.rowId]);
     });
 
     it('keeps every want, including ones the export would hide by its options', () => {
@@ -1283,8 +1286,259 @@ describe('buildPocketListModel record-store filing', () => {
         ownedMatch: 'owned-same-release',
       });
       const notes = want('Band', 'Noted', { notes: 'cheap copy' });
-      const order = wishlistFilingOrder([owned, notes], filing({}));
+      const { order } = wishlistFilingOrder([owned, notes], filing({}));
       expect([...order].sort()).toEqual([owned.rowId, notes.rowId].sort());
     });
+  });
+});
+
+describe('buildPocketListModel hip hop shelf', () => {
+  const HIP_HOP = { genres: ['Hip Hop'] };
+  const ROCK = { genres: ['Rock'] };
+  const shelves = (model: PocketListModel) =>
+    model.sections.map(s => [
+      s.shelf,
+      s.id,
+      s.artists.map(a => a.displayArtist),
+    ]);
+
+  it('puts hip hop artists on their own shelf, first, each shelf with its own A–Z', () => {
+    const model = build(
+      [
+        coll('Aesop Rock', 'Labor Days', HIP_HOP),
+        coll('ABBA', 'Arrival', ROCK),
+        coll('Beastie Boys', 'Paul’s Boutique', {
+          genres: ['Hip Hop', 'Rock'],
+        }),
+      ],
+      [want('Radiohead', 'Kid A', ROCK)]
+    );
+    expect(shelves(model)).toEqual([
+      ['hip-hop', 'sec-a', ['Aesop Rock']],
+      ['hip-hop', 'sec-b', ['Beastie Boys']],
+      ['everything-else', 'sec-a', ['ABBA']],
+      ['everything-else', 'sec-r', ['Radiohead']],
+    ]);
+  });
+
+  it('files an artist whole: hip hop when at least half their records are', () => {
+    const model = build(
+      [
+        coll('Run The Jewels', 'RTJ1', HIP_HOP),
+        coll('Run The Jewels', 'RTJ2', HIP_HOP),
+        coll('Run The Jewels', 'Meow The Jewels', {
+          genres: ['Electronic'],
+        }),
+        coll('James Blake', 'James Blake', { genres: ['Electronic'] }),
+        coll('James Blake', 'Assume Form', {
+          genres: ['Electronic', 'Hip Hop'],
+        }),
+      ],
+      []
+    );
+    expect(shelves(model)).toEqual([
+      ['hip-hop', 'sec-r', ['Run The Jewels']],
+      ['everything-else', 'sec-j', ['James Blake']],
+    ]);
+    // Every album of an artist stays with the artist
+    expect(model.sections[0].artists[0].albums).toHaveLength(3);
+  });
+
+  it('splits a record tagged with several genres between them', () => {
+    const model = build(
+      [
+        // Hip Hop and Rock on every record: half hip hop, so Hip Hop
+        coll('Beastie Boys', 'Check Your Head', {
+          genres: ['Hip Hop', 'Rock'],
+        }),
+        // One record half hip hop, one not at all: a quarter
+        coll('King Gizzard', 'Omnium Gatherum', {
+          genres: ['Hip Hop', 'Rock'],
+        }),
+        coll('King Gizzard', 'Nonagon Infinity', ROCK),
+        // A third hip hop
+        coll('Mariah Carey', '#1 To Infinity', {
+          genres: ['Hip Hop', 'Funk / Soul', 'Pop'],
+        }),
+      ],
+      []
+    );
+    expect(shelves(model)).toEqual([
+      ['hip-hop', 'sec-b', ['Beastie Boys']],
+      ['everything-else', 'sec-k', ['King Gizzard']],
+      ['everything-else', 'sec-m', ['Mariah Carey']],
+    ]);
+  });
+
+  it('counts each release once, however many copies or lists it is on', () => {
+    const copies = [1, 2, 3].map(copyIndex =>
+      coll('Mixed', 'Rap Record', { ...HIP_HOP, releaseId: 7, copyIndex })
+    );
+    const model = build(
+      [
+        ...copies,
+        coll('Mixed', 'Rock Record', ROCK),
+        coll('Mixed', 'Another Rock Record', ROCK),
+      ],
+      [want('Mixed', 'Rap Record', { ...HIP_HOP, releaseId: 7 })]
+    );
+    expect(model.sections.map(s => s.shelf)).toEqual(['everything-else']);
+  });
+
+  it('leaves artists with no genre data with everything else', () => {
+    const model = build(
+      [coll('Unknown Band', 'Album')],
+      [want('Unknown Band', 'Other', { genres: [] }), local('Nobody', 'Thing')]
+    );
+    expect(model.sections.map(s => s.shelf)).toEqual([
+      'everything-else',
+      'everything-else',
+    ]);
+  });
+
+  it('uses records you own to shelve a want, even on a wishlist-only list', () => {
+    const owned = [
+      coll('El-P', 'Fantastic Damage', HIP_HOP),
+      coll('El-P', 'I’ll Sleep When You’re Dead', HIP_HOP),
+    ];
+    const model = build(
+      owned,
+      [
+        local('El-P', 'Cancer 4 Cure'),
+        want('El-P', 'Collecting The Kid', { genres: null }),
+      ],
+      { lists: ['wishlist'] }
+    );
+    expect(shelves(model)).toEqual([['hip-hop', 'sec-e', ['El-P']]]);
+    // The owned records are not listed
+    expect(albums(model).map(a => a.title)).toEqual([
+      'Cancer 4 Cure',
+      'Collecting The Kid',
+    ]);
+  });
+
+  it('does not borrow evidence from another artist with the same name', () => {
+    const model = build(
+      [coll('Girls (2)', 'Rap Tape', HIP_HOP)],
+      [local('Girls', 'Album'), want('Girls', 'Indie Record', ROCK)],
+      { lists: ['wishlist'] }
+    );
+    // "Girls" (the indie band) is the one identity the local want joins
+    expect(shelves(model)).toEqual([['everything-else', 'sec-g', ['Girls']]]);
+  });
+
+  it('shelves each Various record by its own genres; soundtracks stay in Soundtracks', () => {
+    const model = build(
+      [
+        coll('Various', 'Wild Style', { ...HIP_HOP, masterId: 1 }),
+        coll('Various', 'Nuggets', { ...ROCK, masterId: 2 }),
+        coll('Various', 'Juice', {
+          ...HIP_HOP,
+          styles: ['Soundtrack'],
+          masterId: 3,
+        }),
+      ],
+      [
+        want('Various', 'Above The Rim', {
+          ...HIP_HOP,
+          styles: ['Soundtrack', 'Gangsta'],
+          masterId: 4,
+        }),
+      ]
+    );
+    const layout = model.sections.map(s => [
+      s.shelf,
+      s.id,
+      s.artists.flatMap(a => a.albums.map(g => g.title)),
+    ]);
+    expect(layout).toEqual([
+      ['hip-hop', 'sec-various', ['Wild Style']],
+      ['everything-else', 'sec-various', ['Nuggets']],
+      ['everything-else', 'sec-soundtracks', ['Above The Rim', 'Juice']],
+    ]);
+  });
+
+  it('uses the owned copy of a Various record on a wishlist-only list', () => {
+    const model = build(
+      [
+        coll('Various', 'Wild Style', { ...HIP_HOP, masterId: 10 }),
+        coll('Various', 'Juice', {
+          ...HIP_HOP,
+          styles: ['Soundtrack'],
+          masterId: 11,
+        }),
+      ],
+      [
+        want('Various', 'Wild Style', { masterId: 10 }),
+        want('Various', 'Juice', { ...HIP_HOP, masterId: 11 }),
+      ],
+      { lists: ['wishlist'] }
+    );
+    expect(model.sections.map(s => [s.shelf, s.id])).toEqual([
+      ['hip-hop', 'sec-various'],
+      ['everything-else', 'sec-soundtracks'],
+    ]);
+  });
+
+  it('votes by the artist each record is credited to, not the block a shared master moves it to', () => {
+    const model = build(
+      [],
+      [
+        want('Alpha', 'Split', { ...ROCK, masterId: 5, year: 2000 }),
+        want('Bravo', 'Split', { ...HIP_HOP, masterId: 5, year: 2001 }),
+        want('Bravo', 'Solo', ROCK),
+      ]
+    );
+    expect(shelves(model)).toEqual([
+      ['hip-hop', 'sec-b', ['Bravo']],
+      ['everything-else', 'sec-a', ['Alpha']],
+    ]);
+  });
+
+  it('keeps the Discogs number on a same-named artist on the other shelf', () => {
+    const model = build(
+      [coll('Girls (2)', 'Rap Tape', HIP_HOP), coll('Girls', 'Album', ROCK)],
+      []
+    );
+    expect(
+      model.sections.map(s => [s.shelf, s.artists.map(a => a.disambiguation)])
+    ).toEqual([
+      ['hip-hop', ['another artist named Girls · Discogs #2']],
+      ['everything-else', [null]],
+    ]);
+  });
+
+  it('warns when Discogs wants have no genres yet', () => {
+    const model = build(
+      [],
+      [
+        want('A', 'One', { genres: null }),
+        want('B', 'Two', { genres: null }),
+        want('C', 'Three', { genres: [] }),
+        local('D', 'Four'),
+      ]
+    );
+    expect(model.meta.warnings).toEqual([
+      '2 Discogs wants have no genre yet: sync the wishlist to shelve hip hop',
+    ]);
+    const synced = build([], [want('A', 'One', ROCK)]);
+    expect(synced.meta.warnings).toEqual([]);
+    const collectionOnly = build([], [want('A', 'One')], {
+      lists: ['collection'],
+    });
+    expect(collectionOnly.meta.warnings).toEqual([]);
+  });
+
+  it('orders the Wishlist page the same way, using owned records too', () => {
+    const rock = want('ABBA', 'Arrival', ROCK);
+    const rap = want('Run The Jewels', 'RTJ4', HIP_HOP);
+    const monitored = local('El-P', 'Cancer 4 Cure');
+    const { order, hipHop } = wishlistFilingOrder(
+      [rock, monitored, rap],
+      undefined,
+      [coll('El-P', 'Fantastic Damage', HIP_HOP)]
+    );
+    expect(order).toEqual([monitored.rowId, rap.rowId, rock.rowId]);
+    expect(hipHop).toBe(2);
   });
 });

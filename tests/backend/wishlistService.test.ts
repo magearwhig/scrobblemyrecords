@@ -1,7 +1,10 @@
 import crypto from 'crypto';
 
 import { AuthService } from '../../src/backend/services/authService';
-import { WishlistService } from '../../src/backend/services/wishlistService';
+import {
+  toWishlistItem,
+  WishlistService,
+} from '../../src/backend/services/wishlistService';
 import { FileStorage } from '../../src/backend/utils/fileStorage';
 import {
   EnrichedWishlistItem,
@@ -1374,5 +1377,32 @@ describe('WishlistService', () => {
 
       expect(suggestions).toBeNull();
     });
+  });
+});
+
+describe('toWishlistItem', () => {
+  it('keeps the Discogs genres and styles of a want', () => {
+    const item = toWishlistItem({
+      id: 1,
+      date_added: '2026-12-01T00:00:00-08:00',
+      basic_information: {
+        id: 2,
+        master_id: 3,
+        title: 'RTJ4',
+        artists: [{ name: 'Run The Jewels' }],
+        genres: ['Hip Hop'],
+        styles: ['Conscious'],
+      },
+    });
+    expect(item).toMatchObject({ genres: ['Hip Hop'], styles: ['Conscious'] });
+  });
+
+  it('leaves them out when Discogs sends none', () => {
+    const item = toWishlistItem({
+      id: 1,
+      basic_information: { id: 2, title: 'X', artists: [{ name: 'Y' }] },
+    });
+    expect(item).not.toHaveProperty('genres');
+    expect(item).not.toHaveProperty('styles');
   });
 });
