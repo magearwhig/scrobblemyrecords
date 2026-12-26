@@ -1774,6 +1774,34 @@ describe('ReleaseDetailsPage records by several artists', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows a record under another name as credited, linking to and counting for the artist behind it', async () => {
+    api.getCompoundArtistMappings = jest.fn().mockResolvedValue({
+      mappings: [
+        {
+          compoundName: 'Viktor Vaughn',
+          components: ['MF Doom'],
+          autoDetected: false,
+          createdAt: 1,
+        },
+      ],
+      total: 1,
+    });
+    showRecordBy('Viktor Vaughn');
+
+    renderWithProviders(<ReleaseDetailsPage />);
+
+    expect(await screen.findByText(/counts for MF Doom/)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('link', {
+        name: 'View artist details for Viktor Vaughn',
+      })
+    );
+    expect(mockLocalStorage.getItem('selectedArtist')).toBe('MF Doom');
+    expect(
+      screen.queryByRole('link', { name: 'View artist details for MF Doom' })
+    ).not.toBeInTheDocument();
+  });
+
   it("links to each artist's page on a split record, not the credit's", async () => {
     showRecordBy('Aesop Rock, Blockhead');
 

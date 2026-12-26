@@ -26,6 +26,21 @@ const parseArtists = (text: string): string[] =>
     .map(part => part.trim())
     .filter(Boolean);
 
+/**
+ * Why a credit can't count for these artists, or null when it can: one
+ * artist makes it another name of that artist (a pseudonym)
+ */
+const problemWith = (credit: string, artists: string[]): string | null => {
+  if (artists.length === 0) {
+    return 'List at least one artist, separated by commas.';
+  }
+  const self = credit.trim().toLowerCase();
+  if (artists.every(a => a.toLowerCase() === self)) {
+    return `${credit} can't count only for itself: name the artist it's another name of.`;
+  }
+  return null;
+};
+
 /** "A", "A and B", "A, B and C" */
 const listOf = (names: string[]): string =>
   names.length <= 1
@@ -82,7 +97,8 @@ interface CompoundArtistsCardProps {
 
 /**
  * Settings → Mappings: records credited to several artists that count for
- * each of them (compound artist mappings). Lists the credits you split, adds
+ * each of them (compound artist mappings), and other names of one artist
+ * (a mapping to one artist: a pseudonym). Lists the credits you split, adds
  * and edits them by hand, and finds the collaborations in your collection
  * for you to tick. Nothing here changes what's scrobbled, except the
  * explicit "scrobble as the full credit" choice.
@@ -147,8 +163,9 @@ const CompoundArtistsCard: React.FC<CompoundArtistsCardProps> = ({ api }) => {
 
   const saveEdit = async (credit: string) => {
     const artists = parseArtists(editArtists);
-    if (artists.length < 2) {
-      complain('List at least two artists, separated by commas.');
+    const problem = problemWith(credit, artists);
+    if (problem) {
+      complain(problem);
       return;
     }
     try {
@@ -184,8 +201,13 @@ const CompoundArtistsCard: React.FC<CompoundArtistsCardProps> = ({ api }) => {
   const addSplit = async () => {
     const credit = newCredit.trim();
     const artists = parseArtists(newArtists);
-    if (!credit || artists.length < 2) {
-      complain('Enter the credit and at least two artists.');
+    if (!credit) {
+      complain('Enter the credit.');
+      return;
+    }
+    const problem = problemWith(credit, artists);
+    if (problem) {
+      complain(problem);
       return;
     }
     try {
@@ -298,7 +320,8 @@ const CompoundArtistsCard: React.FC<CompoundArtistsCardProps> = ({ api }) => {
         <div>
           <h3>Records by several artists</h3>
           <p className='settings-section-description'>
-            Count a collaboration for each of its artists
+            Count a collaboration for each of its artists, and another name for
+            the artist behind it
           </p>
         </div>
         {!loadFailed && (
@@ -313,6 +336,12 @@ const CompoundArtistsCard: React.FC<CompoundArtistsCardProps> = ({ api }) => {
             several artists counts for each of them in Top Artists, rankings and
             their pages. Totals count each play once, and what&apos;s scrobbled
             doesn&apos;t change.
+          </p>
+          <p>
+            <strong>Another name</strong> (here, with one artist): a credit that
+            is another name of one artist, like Viktor Vaughn for MF Doom,
+            counts for that artist and opens their page. It still shows and
+            scrobbles as credited.
           </p>
           <p>
             <strong>Artist mapping</strong> (above): changes the name sent to
@@ -377,7 +406,9 @@ const CompoundArtistsCard: React.FC<CompoundArtistsCardProps> = ({ api }) => {
                     </label>
                   ) : (
                     <span className='compound-item-meta'>
-                      Counts for {listOf(mapping.components)}
+                      {mapping.components.length === 1
+                        ? `Another name of ${mapping.components[0]}`
+                        : `Counts for ${listOf(mapping.components)}`}
                     </span>
                   )}
                 </div>

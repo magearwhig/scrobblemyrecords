@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import '@testing-library/jest-dom';
 
@@ -45,6 +46,42 @@ describe('ArtistCreditLinks', () => {
         name: 'View artist details for Aesop Rock, Blockhead',
       })
     ).not.toBeInTheDocument();
+  });
+
+  it('shows another name as credited, opening the page of the artist behind it', async () => {
+    splits(mapping('Viktor Vaughn', ['MF Doom']));
+
+    render(<ArtistCreditLinks credit='Viktor Vaughn' />);
+    // The link reads the same before the splits load
+    await act(async () => {});
+    await userEvent.click(await link('Viktor Vaughn'));
+
+    expect(screen.getByText('Viktor Vaughn')).toBeInTheDocument();
+    expect(screen.queryByText('MF Doom')).not.toBeInTheDocument();
+    expect(localStorage.setItem).toHaveBeenLastCalledWith(
+      'selectedArtist',
+      'MF Doom'
+    );
+  });
+
+  it('opens the artist behind another name within a split credit', async () => {
+    splits(
+      mapping('Viktor Vaughn', ['MF Doom']),
+      mapping('Madvillain, Viktor Vaughn', ['Madvillain', 'Viktor Vaughn'])
+    );
+
+    render(<ArtistCreditLinks credit='Madvillain, Viktor Vaughn' />);
+    await userEvent.click(await link('Viktor Vaughn'));
+    expect(localStorage.setItem).toHaveBeenLastCalledWith(
+      'selectedArtist',
+      'MF Doom'
+    );
+
+    await userEvent.click(await link('Madvillain'));
+    expect(localStorage.setItem).toHaveBeenLastCalledWith(
+      'selectedArtist',
+      'Madvillain'
+    );
   });
 
   it('links a credit nobody split as one artist, commas or not', async () => {

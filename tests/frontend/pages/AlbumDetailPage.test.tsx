@@ -470,6 +470,70 @@ describe('AlbumDetailPage', () => {
     });
   });
 
+  describe('Discogs link', () => {
+    const discogsLink = () =>
+      screen.findByRole('link', { name: /on discogs$/i });
+
+    it('searches Discogs for an album you do not own', async () => {
+      mockStatsApi.getAlbumDetail.mockResolvedValue({
+        success: true,
+        data: {
+          ...baseAlbumData,
+          artist: 'king geedorah',
+          album: 'Take Me to Your Leader',
+        },
+      });
+      render(<AlbumDetailPage />);
+
+      const href = (await discogsLink()).getAttribute('href') ?? '';
+      const url = new URL(href);
+      expect(url.origin + url.pathname).toBe('https://www.discogs.com/search/');
+      expect(url.searchParams.get('q')).toBe(
+        'king geedorah Take Me to Your Leader'
+      );
+      expect(url.searchParams.get('type')).toBe('master');
+      expect(await discogsLink()).toHaveAttribute('target', '_blank');
+    });
+
+    it('opens the release for the one record you own', async () => {
+      mockStatsApi.getAlbumDetail.mockResolvedValue({
+        success: true,
+        data: {
+          ...baseAlbumData,
+          inCollection: true,
+          collectionReleaseId: 12345,
+          collectionArtist: 'Radiohead',
+          collectionAlbum: 'Kid A',
+          records: [record(12345)],
+        },
+      });
+      render(<AlbumDetailPage />);
+
+      expect(await discogsLink()).toHaveAttribute(
+        'href',
+        'https://www.discogs.com/release/12345'
+      );
+    });
+
+    it('searches when you own several records of it', async () => {
+      mockStatsApi.getAlbumDetail.mockResolvedValue({
+        success: true,
+        data: {
+          ...baseAlbumData,
+          inCollection: true,
+          collectionReleaseId: 1,
+          collectionArtist: 'Radiohead (2)',
+          collectionAlbum: 'Kid A',
+          records: [record(1), record(2)],
+        },
+      });
+      render(<AlbumDetailPage />);
+
+      const url = new URL((await discogsLink()).getAttribute('href') ?? '');
+      expect(url.searchParams.get('q')).toBe('Radiohead Kid A');
+    });
+  });
+
   it('offers Scrobble this record in the header for an album with one record', async () => {
     mockStatsApi.getAlbumDetail.mockResolvedValue({
       success: true,
@@ -837,6 +901,31 @@ describe('AlbumDetailPage', () => {
       screen.getByRole('link', {
         name: /view artist details for jane remover/i,
       })
+    ).toBeInTheDocument();
+  });
+
+  it('says a record under another name counts for the artist behind it', async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        mappings: {
+          compoundArtist: {
+            compoundName: 'Viktor Vaughn',
+            components: ['MF Doom'],
+          },
+        },
+      },
+    });
+    render(<AlbumDetailPage />);
+
+    expect(await screen.findByText('Another name')).toBeInTheDocument();
+    expect(screen.queryByText('Compound Artist')).not.toBeInTheDocument();
+    expect(screen.getByText(/is another name of/)).toHaveTextContent(
+      'Viktor Vaughn is another name of MF Doom'
+    );
+    expect(
+      screen.getByRole('link', { name: /view artist details for mf doom/i })
     ).toBeInTheDocument();
   });
 

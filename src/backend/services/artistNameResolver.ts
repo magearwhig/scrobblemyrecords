@@ -505,10 +505,43 @@ export class ArtistNameResolver {
   /**
    * Build compound decomposition maps from the CompoundArtistMappingService.
    * Each compound name is mapped to the canonical keys of its component artists.
+   *
+   * A mapping to one artist is another name of that artist (a pseudonym:
+   * "Viktor Vaughn" counts for MF Doom). A component that is another name
+   * counts for the artist behind it, through any chain of other names
+   * ("King Geedorah" → "Viktor Vaughn" → MF Doom), stopping at a loop. A
+   * group's split (two or more artists) is never followed into its members.
    */
   private buildCompoundDecompositionMaps(
     mappings: CompoundArtistMapping[]
   ): void {
+    const nameKey = (name: string) => name.trim().toLowerCase();
+    const plainKey = (name: string) => nameKey(stripDiscogsSuffixes(name));
+    // Every credit's split, as given, then without Discogs numbers (as
+    // compoundToComponents keys them), so a group's own split wins
+    const splits = new Map<string, string[]>();
+    for (const mapping of mappings) {
+      splits.set(nameKey(mapping.compoundName), mapping.components);
+    }
+    for (const mapping of mappings) {
+      const plain = plainKey(mapping.compoundName);
+      if (!splits.has(plain)) splits.set(plain, mapping.components);
+    }
+    const otherNameOf = (name: string): string | undefined => {
+      const split = splits.get(nameKey(name)) ?? splits.get(plainKey(name));
+      return split?.length === 1 ? split[0] : undefined;
+    };
+    const behind = (name: string, credit: string): string => {
+      const seen = new Set([nameKey(credit)]);
+      let current = name;
+      for (;;) {
+        seen.add(nameKey(current));
+        const next = otherNameOf(current);
+        if (!next || seen.has(nameKey(next))) return current;
+        current = next;
+      }
+    };
+
     for (const mapping of mappings) {
       const compoundKey = mapping.compoundName.toLowerCase();
 
@@ -518,7 +551,9 @@ export class ArtistNameResolver {
       const seen = new Set<string>();
       const resolvedComponents: string[] = [];
       for (const component of mapping.components) {
-        const canonical = this.resolveArtist(component);
+        const canonical = this.resolveArtist(
+          behind(component, mapping.compoundName)
+        );
         if (!seen.has(canonical)) {
           seen.add(canonical);
           resolvedComponents.push(canonical);

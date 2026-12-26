@@ -113,8 +113,14 @@ export function buildSongTable(inputs: SongTableInputs): SongTable {
     return key;
   };
   const keysOf = (keys: readonly string[]) => keys.map(artistKeyOf);
+  // A chosen name that is another name of one artist (a pseudonym) is that
+  // artist; a collaboration's credit stays its own
+  const chosenKeyOf = (name: string) => {
+    const keys = identity.artistKeysOf(plainTrackArtist(name));
+    return keys.length === 1 ? artistKeyOf(keys[0]) : artistKeyOf(name);
+  };
   const wanted = inputs.artists
-    ? new Set(inputs.artists.map(artistKeyOf))
+    ? new Set(inputs.artists.map(chosenKeyOf))
     : undefined;
   const isWanted = (key: string) => !wanted || wanted.has(key);
   // A song credited to several chosen artists is listed once, under the

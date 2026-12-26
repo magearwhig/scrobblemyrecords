@@ -398,6 +398,14 @@ const AlbumDetailPage: React.FC = () => {
   const encodedAlbum = encodeURIComponent(data.album);
   const encodedCleanArtist = encodeURIComponent(cleanArtistName);
   const lastfmUrl = `https://www.last.fm/music/${encodedCleanArtist}/${encodedAlbum}`;
+  // The record you own, or a search for the album's releases
+  const discogsUrl =
+    data.inCollection && data.collectionReleaseId && data.records.length <= 1
+      ? `https://www.discogs.com/release/${data.collectionReleaseId}`
+      : `https://www.discogs.com/search/?${new URLSearchParams({
+          q: `${cleanArtistName} ${data.album}`,
+          type: 'master',
+        })}`;
 
   const { mappings } = data;
   const hasAnyMappingCard =
@@ -484,6 +492,15 @@ const AlbumDetailPage: React.FC = () => {
               aria-label={`View ${data.album} on Last.fm`}
             >
               <ExternalLink size={14} aria-hidden='true' /> Last.fm
+            </a>
+            <a
+              className='album-detail-external-link'
+              href={discogsUrl}
+              target='_blank'
+              rel='noopener noreferrer'
+              aria-label={`View ${data.album} on Discogs`}
+            >
+              <ExternalLink size={14} aria-hidden='true' /> Discogs
             </a>
             {data.records.length > 1 ? (
               <Button
@@ -652,22 +669,36 @@ const AlbumDetailPage: React.FC = () => {
             </div>
           )}
 
-          {mappings.compoundArtist && (
+          {mappings.compoundArtist?.components.length === 1 && (
+            // Another name of one artist (a pseudonym)
             <div className='detail-page-section album-detail-mapping-card'>
-              <h3>Compound Artist</h3>
+              <h3>Another name</h3>
               <p className='detail-page-meta'>
                 <strong>{mappings.compoundArtist.compoundName}</strong> is
-                composed of:
+                another name of{' '}
+                <ArtistLink artist={mappings.compoundArtist.components[0]} />,
+                so its plays count for them.
               </p>
-              <ul className='album-detail-component-list'>
-                {mappings.compoundArtist.components.map(name => (
-                  <li key={name}>
-                    <ArtistLink artist={name} />
-                  </li>
-                ))}
-              </ul>
             </div>
           )}
+
+          {mappings.compoundArtist &&
+            mappings.compoundArtist.components.length > 1 && (
+              <div className='detail-page-section album-detail-mapping-card'>
+                <h3>Compound Artist</h3>
+                <p className='detail-page-meta'>
+                  <strong>{mappings.compoundArtist.compoundName}</strong> is
+                  composed of:
+                </p>
+                <ul className='album-detail-component-list'>
+                  {mappings.compoundArtist.components.map(name => (
+                    <li key={name}>
+                      <ArtistLink artist={name} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
           {Array.isArray(mappings.mergedTracks) &&
             mappings.mergedTracks.length > 0 && (

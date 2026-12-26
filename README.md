@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8185%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8211%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -317,6 +317,7 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 - The album's label under the artist, linked to the label page: your records' labels for an album you own, the looked-up label otherwise
 - **Your records**: every pressing you own of the album (year, format, label), each with **Scrobble this record** to open its Release Details; plays belong to the album, never to one copy. The header button scrobbles your only record, or with several, **Choose a record** takes you to the list
 - Opens for a record you own but never played
+- **Last.fm** and **Discogs** links: Discogs opens your record when you own one copy, and searches for the album otherwise
 
 **Album and record links:**
 - An album's name opens the album page everywhere; scrobble and manage actions (Owned badges, record buttons, collection cards, crates, suggestions, Dusty Corners) open your record
@@ -471,6 +472,7 @@ Find albums and artists you listen to but don't own on vinyl:
 **Missing Artists Tab:**
 - **Missing Artists**: Artists you love but don't have on vinyl. Artist name mappings and album mappings count: an artist you own under another spelling, or as one of the artists on a collaboration, isn't listed
 - **Records by several artists** (Settings → Mappings): a record credited to several artists ("Aesop Rock, Blockhead") counts for each of them in Top Artists, rankings, History, Forgotten Artists, Emerging Favorites, Wrapped and each artist's page, without changing what's scrobbled. Totals count each play once. A play that lands on a split record counts for the record's artists whatever name it was scrobbled under, and a split record you own shows on each artist's page even unplayed. Nothing is split for you: **Find collaborations** lists the credits in your collection (and in plays linked to records) to tick, with group names (Lice) and one artist under two names left unticked; **Don't split** remembers a credit under any spelling. Add or edit one by hand there, or with **Count for each artist** on the record's page
+- **Another name of one artist** (Settings → Mappings, the same card, with one artist): a pseudonym such as Viktor Vaughn counts for MF Doom in Top Artists, rankings, History, playlists and MF Doom's page, and isn't listed as an artist of its own. Records still show and scrobble as credited; the credit links to MF Doom's page. A pseudonym inside a split credit ("Madvillain, Viktor Vaughn") counts for the artist behind it, once.
 - **Linked plays**: linking plays to a record never changes what it scrobbles as unless you tick "Also scrobble records by … as …". When the names differ the link asks whether they're the same artist; untick it for another performer of a piece (the plays still count toward the record). Settings → Mappings → Plays linked to a record by another name changes the answer for existing links, and lists the scrobble names older versions made when plays were linked, to undo
 - **Play Count Sorting**: Prioritized by how often you listen
 - **Map to Collection**: Map artist to a release in your collection

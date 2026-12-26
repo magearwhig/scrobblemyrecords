@@ -113,7 +113,7 @@ const AVG_TRACK_DURATION_SECONDS = 210;
  * Bump when a change alters what warm-cached stats contain (e.g. how albums
  * are grouped), so caches built by older code are recomputed.
  */
-const WARM_CACHE_VERSION = 13;
+const WARM_CACHE_VERSION = 14;
 
 /**
  * A page of a Stats ranking (its "View all" list): rows from `offset`; the

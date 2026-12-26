@@ -91,10 +91,35 @@ describe('Compound Artist Routes', () => {
       expect(res.status).toBe(400);
     });
 
-    it('should reject single-element components', async () => {
+    it('adds another name of one artist (a pseudonym)', async () => {
       const res = await request(app)
         .post('/api/v1/compound-artist-mappings')
-        .send({ compoundName: 'A', components: ['A'] });
+        .send({ compoundName: 'Viktor Vaughn', components: ['MF Doom'] });
+
+      expect(res.status).toBe(200);
+      expect(mockCompoundService.addMapping).toHaveBeenCalledWith(
+        'Viktor Vaughn',
+        ['MF Doom'],
+        false
+      );
+    });
+
+    it('rejects a credit counted only for itself', async () => {
+      const res = await request(app)
+        .post('/api/v1/compound-artist-mappings')
+        .send({
+          compoundName: 'Viktor Vaughn',
+          components: [' viktor vaughn '],
+        });
+
+      expect(res.status).toBe(400);
+      expect(mockCompoundService.addMapping).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty list of artists', async () => {
+      const res = await request(app)
+        .post('/api/v1/compound-artist-mappings')
+        .send({ compoundName: 'A', components: [] });
 
       expect(res.status).toBe(400);
     });

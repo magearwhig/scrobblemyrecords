@@ -49,7 +49,7 @@ export const listOfArtists = (names: string[]): string =>
 // credit; a comma alone never does ("Tyler, The Creator").
 // ---------------------------------------------------------------------------
 
-interface SplitIndex {
+export interface SplitIndex {
   /** By the credit as saved, lower case */
   exact: Map<string, string[]>;
   /** By the credit without Discogs numbers, lower case */
@@ -120,15 +120,77 @@ export function splitOf(credit: string, splits: SplitIndex): string[] | null {
   );
 }
 
+/** A credit's link: the name shown, and the artist whose page it opens */
+export interface CreditLink {
+  label: string;
+  artist: string;
+}
+
+/**
+ * The artist behind another name: a credit split to one artist is another
+ * name of that artist (a pseudonym, "Viktor Vaughn" for MF Doom). Follows a
+ * chain of other names, stopping at a loop; never a group's split.
+ */
+const artistBehind = (
+  name: string,
+  splits: SplitIndex,
+  credit: string
+): string => {
+  const seen = new Set([credit.toLowerCase()]);
+  let current = name;
+  for (;;) {
+    seen.add(current.toLowerCase());
+    const next = splitOf(current, splits);
+    if (!next || next.length !== 1 || seen.has(next[0].toLowerCase())) {
+      return current;
+    }
+    current = next[0];
+  }
+};
+
+/**
+ * A split credit's links, or null when it isn't split. Another name of one
+ * artist shows as credited and opens that artist's page; a credit of several
+ * artists links each, spelled as the credit spells them.
+ */
+export function creditLinksOf(
+  credit: string,
+  splits: SplitIndex
+): CreditLink[] | null {
+  const components = splitOf(credit, splits);
+  if (!components || components.length === 0) return null;
+  if (components.length === 1) {
+    return [
+      { label: credit, artist: artistBehind(components[0], splits, credit) },
+    ];
+  }
+  return creditedArtists(credit, components).map(name => ({
+    label: name,
+    artist: artistBehind(name, splits, credit),
+  }));
+}
+
+/** A split credit's links (creditLinksOf), or null while it isn't split */
+export function useCreditLinks(
+  credit: string | null | undefined
+): CreditLink[] | null {
+  const splits = useSyncExternalStore(subscribe, currentIndex, currentIndex);
+  return credit ? creditLinksOf(credit, splits) : null;
+}
+
 /**
  * The artists a credit counts for, spelled as the credit spells them, or
- * null while it isn't split (or the splits haven't loaded)
+ * null while it isn't split (or the splits haven't loaded). Another name
+ * counts for the artist behind it.
  */
 export function useSplitCredit(credit: string | null | undefined) {
-  const splits = useSyncExternalStore(subscribe, currentIndex, currentIndex);
-  if (!credit) return null;
-  const components = splitOf(credit, splits);
-  return components && components.length > 1
-    ? creditedArtists(credit, components)
-    : null;
+  const links = useCreditLinks(credit);
+  if (!links) return null;
+  const artists: string[] = [];
+  for (const { artist } of links) {
+    if (!artists.some(a => a.toLowerCase() === artist.toLowerCase())) {
+      artists.push(artist);
+    }
+  }
+  return artists;
 }

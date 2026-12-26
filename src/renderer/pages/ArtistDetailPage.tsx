@@ -46,6 +46,18 @@ const rowKey = (album: ArtistAlbum) =>
  * name wins, so ownership isn't lost); otherwise the target's matching history
  * name becomes the canonical album. Returns the canonical display name too.
  */
+/**
+ * The artist an album on this page is credited to, which opens it: another
+ * credit's record (a collaboration, a group's, or another name of the
+ * artist, like Viktor Vaughn on MF Doom's page) under its own credit
+ */
+const creditOf = (album: ArtistAlbum, pageArtist: string): string => {
+  const credit = album.collectionArtist ?? album.historyEntries?.[0]?.artist;
+  return credit && credit.toLowerCase() !== pageArtist.toLowerCase()
+    ? credit
+    : pageArtist;
+};
+
 const buildMergeMappings = (source: ArtistAlbum, target: ArtistAlbum) => {
   const targetEntries = target.historyEntries ?? [];
   const allEntries = [...(source.historyEntries ?? []), ...targetEntries];
@@ -532,7 +544,10 @@ const ArtistDetailPage: React.FC = () => {
                     )}
                     <div className='detail-page-album-info'>
                       <div className='detail-page-album-name'>
-                        <AlbumLink artist={data.artist} album={album.album} />
+                        <AlbumLink
+                          artist={creditOf(album, data.artist)}
+                          album={album.album}
+                        />
                       </div>
                       <div className='detail-page-album-meta'>
                         {album.playCount > 0
@@ -587,7 +602,10 @@ const ArtistDetailPage: React.FC = () => {
                       icon={<>&#9654;</>}
                       size='small'
                       onClick={() =>
-                        playAlbumOnSpotify(data.artist, album.album)
+                        playAlbumOnSpotify(
+                          creditOf(album, data.artist),
+                          album.album
+                        )
                       }
                       aria-label={`Play ${album.album} on Spotify`}
                       title={`Play ${album.album} on Spotify`}
@@ -596,7 +614,7 @@ const ArtistDetailPage: React.FC = () => {
                   {expandedArcAlbum === rowKey(album) && (
                     <div className='detail-page-album-arc'>
                       <AlbumListeningArc
-                        artist={data.artist}
+                        artist={creditOf(album, data.artist)}
                         album={album.album}
                       />
                     </div>

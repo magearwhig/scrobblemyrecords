@@ -154,6 +154,56 @@ describe('ArtistDetailPage', () => {
     localStorage.clear();
   });
 
+  it("opens a record under another credit by that credit's name", async () => {
+    mockStatsApi.getArtistDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...mockArtistData,
+        albums: [
+          {
+            album: 'Vaudeville Villain',
+            playCount: 4,
+            lastPlayed: 1706745600,
+            inCollection: true,
+            collectionArtist: 'Viktor Vaughn',
+            collectionAlbum: 'Vaudeville Villain',
+          },
+          {
+            album: 'Madvillainy',
+            playCount: 1,
+            lastPlayed: 1706745600,
+            inCollection: false,
+            historyEntries: [
+              { artist: 'madvillain, viktor vaughn', album: 'madvillainy' },
+            ],
+          },
+          {
+            album: 'Kid A',
+            playCount: 150,
+            lastPlayed: 1706745600,
+            inCollection: false,
+          },
+        ],
+      },
+    });
+
+    render(<ArtistDetailPage />);
+
+    const href = async (album: string) =>
+      new URLSearchParams(
+        (
+          (
+            await screen.findByRole('link', {
+              name: `View album details for ${album}`,
+            })
+          ).getAttribute('href') ?? ''
+        ).split('?')[1]
+      ).get('artist');
+    expect(await href('Vaudeville Villain')).toBe('Viktor Vaughn');
+    expect(await href('Madvillainy')).toBe('madvillain, viktor vaughn');
+    expect(await href('Kid A')).toBe('Radiohead');
+  });
+
   it('should show loading skeleton while fetching', () => {
     // Arrange - make the API call hang
     mockStatsApi.getArtistDetail.mockReturnValue(new Promise(() => {}));
