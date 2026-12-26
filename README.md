@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8208%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8211%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -317,6 +317,7 @@ Click any artist, track or label name throughout the app to navigate to a dedica
 - The album's label under the artist, linked to the label page: your records' labels for an album you own, the looked-up label otherwise
 - **Your records**: every pressing you own of the album (year, format, label), each with **Scrobble this record** to open its Release Details; plays belong to the album, never to one copy. The header button scrobbles your only record, or with several, **Choose a record** takes you to the list
 - Opens for a record you own but never played
+- **Last.fm** and **Discogs** links: Discogs opens your record when you own one copy, and searches for the album otherwise
 
 **Album and record links:**
 - An album's name opens the album page everywhere; scrobble and manage actions (Owned badges, record buttons, collection cards, crates, suggestions, Dusty Corners) open your record

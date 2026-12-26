@@ -398,6 +398,14 @@ const AlbumDetailPage: React.FC = () => {
   const encodedAlbum = encodeURIComponent(data.album);
   const encodedCleanArtist = encodeURIComponent(cleanArtistName);
   const lastfmUrl = `https://www.last.fm/music/${encodedCleanArtist}/${encodedAlbum}`;
+  // The record you own, or a search for the album's releases
+  const discogsUrl =
+    data.inCollection && data.collectionReleaseId && data.records.length <= 1
+      ? `https://www.discogs.com/release/${data.collectionReleaseId}`
+      : `https://www.discogs.com/search/?${new URLSearchParams({
+          q: `${cleanArtistName} ${data.album}`,
+          type: 'master',
+        })}`;
 
   const { mappings } = data;
   const hasAnyMappingCard =
@@ -484,6 +492,15 @@ const AlbumDetailPage: React.FC = () => {
               aria-label={`View ${data.album} on Last.fm`}
             >
               <ExternalLink size={14} aria-hidden='true' /> Last.fm
+            </a>
+            <a
+              className='album-detail-external-link'
+              href={discogsUrl}
+              target='_blank'
+              rel='noopener noreferrer'
+              aria-label={`View ${data.album} on Discogs`}
+            >
+              <ExternalLink size={14} aria-hidden='true' /> Discogs
             </a>
             {data.records.length > 1 ? (
               <Button
