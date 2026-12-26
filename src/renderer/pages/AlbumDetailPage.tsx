@@ -652,22 +652,36 @@ const AlbumDetailPage: React.FC = () => {
             </div>
           )}
 
-          {mappings.compoundArtist && (
+          {mappings.compoundArtist?.components.length === 1 && (
+            // Another name of one artist (a pseudonym)
             <div className='detail-page-section album-detail-mapping-card'>
-              <h3>Compound Artist</h3>
+              <h3>Another name</h3>
               <p className='detail-page-meta'>
                 <strong>{mappings.compoundArtist.compoundName}</strong> is
-                composed of:
+                another name of{' '}
+                <ArtistLink artist={mappings.compoundArtist.components[0]} />,
+                so its plays count for them.
               </p>
-              <ul className='album-detail-component-list'>
-                {mappings.compoundArtist.components.map(name => (
-                  <li key={name}>
-                    <ArtistLink artist={name} />
-                  </li>
-                ))}
-              </ul>
             </div>
           )}
+
+          {mappings.compoundArtist &&
+            mappings.compoundArtist.components.length > 1 && (
+              <div className='detail-page-section album-detail-mapping-card'>
+                <h3>Compound Artist</h3>
+                <p className='detail-page-meta'>
+                  <strong>{mappings.compoundArtist.compoundName}</strong> is
+                  composed of:
+                </p>
+                <ul className='album-detail-component-list'>
+                  {mappings.compoundArtist.components.map(name => (
+                    <li key={name}>
+                      <ArtistLink artist={name} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
           {Array.isArray(mappings.mergedTracks) &&
             mappings.mergedTracks.length > 0 && (

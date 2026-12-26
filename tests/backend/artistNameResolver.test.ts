@@ -717,6 +717,88 @@ describe('ArtistNameResolver', () => {
         ).toHaveLength(3);
       });
 
+      const buildAll = async (
+        mappings: Array<{ compoundName: string; components: string[] }>
+      ) => {
+        (mockCompoundService.getAllMappings as jest.Mock).mockResolvedValue(
+          mappings.map(m => ({ ...m, autoDetected: false, createdAt: 1 }))
+        );
+        const r = new ArtistNameResolver(
+          mockArtistMappingService,
+          mockMappingService as unknown as MappingService,
+          mockCompoundService
+        );
+        await r.rebuild();
+        return r;
+      };
+
+      it('gives the one artist behind another name (a pseudonym)', async () => {
+        const r = await build('Viktor Vaughn', ['MF Doom']);
+
+        expect(r.splitCredit('Viktor Vaughn')).toEqual(['mf doom']);
+      });
+
+      it('counts a pseudonym in a split credit for the artist behind it, once', async () => {
+        const r = await buildAll([
+          { compoundName: 'Viktor Vaughn', components: ['MF Doom'] },
+          { compoundName: 'King Geedorah', components: ['Viktor Vaughn'] },
+          {
+            compoundName: 'Madvillain, Viktor Vaughn',
+            components: ['Madvillain', 'Viktor Vaughn'],
+          },
+          {
+            compoundName: 'MF Doom, Viktor Vaughn',
+            components: ['MF Doom', 'Viktor Vaughn'],
+          },
+        ]);
+
+        expect(r.splitCredit('Madvillain, Viktor Vaughn')).toEqual([
+          'madvillain',
+          'mf doom',
+        ]);
+        expect(r.splitCredit('MF Doom, Viktor Vaughn')).toEqual(['mf doom']);
+        // A pseudonym of a pseudonym
+        expect(r.splitCredit('King Geedorah')).toEqual(['mf doom']);
+      });
+
+      it("never follows a group's split into its members", async () => {
+        const r = await buildAll([
+          {
+            compoundName: 'Danger Doom',
+            components: ['Danger Mouse', 'MF Doom'],
+          },
+          {
+            compoundName: 'Danger Doom, Talib Kweli',
+            components: ['Danger Doom', 'Talib Kweli'],
+          },
+        ]);
+
+        expect(r.splitCredit('Danger Doom, Talib Kweli')).toEqual([
+          'danger doom',
+          'talib kweli',
+        ]);
+      });
+
+      it("prefers a group's own split to another name spelled with a Discogs number", async () => {
+        const r = await buildAll([
+          { compoundName: 'X (2)', components: ['Y'] },
+          { compoundName: 'X', components: ['A', 'B'] },
+          { compoundName: 'X, Z', components: ['X', 'Z'] },
+        ]);
+
+        expect(r.splitCredit('X, Z')).toEqual(['x', 'z']);
+      });
+
+      it('stops at a loop of other names', async () => {
+        const r = await buildAll([
+          { compoundName: 'A', components: ['B'] },
+          { compoundName: 'B', components: ['A'] },
+        ]);
+
+        expect(r.splitCredit('A')).toHaveLength(1);
+        expect(r.splitCredit('B')).toHaveLength(1);
+      });
+
       it('never splits an alias of a split credit', async () => {
         // "Lice" is another name for the credit (an artist mapping), but a
         // play scrobbled as Lice is Lice's

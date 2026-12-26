@@ -48,6 +48,7 @@ import { getApiService } from '../services/api';
 import {
   artistsOfCredit,
   listOfArtists,
+  useCreditLinks,
   useSplitCredit,
 } from '../utils/artistCredits';
 import { formatLocalTimeClean, formatRelativeTime } from '../utils/dateUtils';
@@ -179,6 +180,11 @@ const ReleaseDetailsPage: React.FC = () => {
   // Split here before the new splits load (a split made elsewhere loads)
   const [justSplit, setJustSplit] = useState<string[] | null>(null);
   const splitCredit = useSplitCredit(release?.artist) ?? justSplit;
+  // The "by" links: another name shows as credited, opening the artist's page
+  const creditLinks =
+    useCreditLinks(release?.artist) ??
+    justSplit?.map(name => ({ label: name, artist: name })) ??
+    null;
   const [showDisambiguationWarning, setShowDisambiguationWarning] =
     useState(false);
   const [disambiguationArtists, setDisambiguationArtists] = useState<string[]>(
@@ -1042,12 +1048,17 @@ const ReleaseDetailsPage: React.FC = () => {
             </h1>
             <p className='detail-page-meta album-detail-artist-line'>
               by{' '}
-              {splitCredit ? (
+              {creditLinks ? (
                 // Each artist's own page; the credit's page is the first one's
-                splitCredit.map((name, i) => (
-                  <React.Fragment key={name}>
+                creditLinks.map((link, i) => (
+                  <React.Fragment key={`${link.label}-${i}`}>
                     {i > 0 && ', '}
-                    <ArtistLink artist={name} />
+                    <ArtistLink
+                      artist={link.artist}
+                      label={
+                        link.label === link.artist ? undefined : link.label
+                      }
+                    />
                   </React.Fragment>
                 ))
               ) : (

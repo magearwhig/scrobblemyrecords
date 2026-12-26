@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { useSplitCredit } from '../utils/artistCredits';
+import { useCreditLinks } from '../utils/artistCredits';
 
 import ArtistLink from './ArtistLink';
 
@@ -15,8 +15,9 @@ interface ArtistCreditLinksProps {
 /**
  * A credit's artist links: one per artist when you split the credit
  * (Settings → Records by several artists), so "Aesop Rock, Blockhead"
- * opens Aesop Rock's page or Blockhead's; otherwise one link, as
- * ArtistLink. For names that are already one artist (lists of artists),
+ * opens Aesop Rock's page or Blockhead's; another name of one artist
+ * ("Viktor Vaughn") shows as credited and opens that artist's page;
+ * otherwise one link, as ArtistLink. For names that are already one artist (lists of artists),
  * use ArtistLink.
  */
 const ArtistCreditLinks: React.FC<ArtistCreditLinksProps> = ({
@@ -24,16 +25,20 @@ const ArtistCreditLinks: React.FC<ArtistCreditLinksProps> = ({
   className,
   label,
 }) => {
-  const artists = useSplitCredit(label ?? credit);
-  if (!artists) {
+  const links = useCreditLinks(label ?? credit);
+  if (!links) {
     return <ArtistLink artist={credit} className={className} label={label} />;
   }
   return (
     <>
-      {artists.map((name, i) => (
-        <React.Fragment key={`${name}-${i}`}>
+      {links.map((link, i) => (
+        <React.Fragment key={`${link.label}-${i}`}>
           {i > 0 && ', '}
-          <ArtistLink artist={name} className={className} />
+          <ArtistLink
+            artist={link.artist}
+            label={link.label === link.artist ? undefined : link.label}
+            className={className}
+          />
         </React.Fragment>
       ))}
     </>

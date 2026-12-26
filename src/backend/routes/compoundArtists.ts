@@ -60,14 +60,23 @@ export function createCompoundArtistRouter(
         });
       }
 
+      // One artist: the credit is another name of that artist (a pseudonym)
       if (
         !Array.isArray(components) ||
-        components.length < 2 ||
+        components.length < 1 ||
         !components.every((c: unknown) => typeof c === 'string' && c.trim())
       ) {
         return res.status(400).json({
           success: false,
-          error: 'components must be an array of at least 2 non-empty strings',
+          error: 'components must be an array of non-empty strings',
+        });
+      }
+
+      const self = compoundName.trim().toLowerCase();
+      if (components.every((c: string) => c.trim().toLowerCase() === self)) {
+        return res.status(400).json({
+          success: false,
+          error: 'A credit cannot count only for itself',
         });
       }
 

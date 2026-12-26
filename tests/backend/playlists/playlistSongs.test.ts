@@ -203,6 +203,37 @@ describe('buildSongTable', () => {
     );
   });
 
+  it('lists the songs of the artist behind another name (a pseudonym), chosen by that name', () => {
+    const identity = createPlayIdentityResolver({
+      albumMappings: [],
+      mapTrack: noTrackMappings,
+      resolveArtist: name => name.toLowerCase(),
+      collection: [garbology, skelethon, compilation],
+      fuzzyKey: (artist, album) =>
+        `${artist.toLowerCase()}|${album.toLowerCase()}`,
+      splitCredit: credit =>
+        credit.toLowerCase() === 'aesop rock, blockhead'
+          ? ['aesop rock', 'blockhead']
+          : credit.toLowerCase() === 'ian bavitz'
+            ? ['aesop rock']
+            : undefined,
+    });
+    const titles = (artists: string[]) =>
+      buildSongTable({
+        index,
+        identity,
+        collection: [garbology, skelethon, compilation],
+        artists,
+        tracklistOf: record => tracklists[record.id],
+        displayArtist: (_key, name) => name,
+      })
+        .songs.map(s => s.song.title)
+        .sort();
+
+    expect(titles(['Ian Bavitz'])).toEqual(titles(['Aesop Rock']));
+    expect(titles(['Ian Bavitz'])).toContain('Zero Dark Thirty');
+  });
+
   it('counts how many owned records had a tracklist', () => {
     const table = buildSongTable({
       index,

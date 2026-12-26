@@ -893,6 +893,178 @@ describe('play identity contract: a collaboration counts for each artist', () =>
   });
 });
 
+// A record under another name of one artist, "Viktor Vaughn" (MF Doom),
+// split to MF Doom alone: it counts for MF Doom and still scrobbles as
+// Viktor Vaughn (no artist mapping). 7 plays this month:
+// - 4 of Vaudeville Villain, owned, scrobbled as Viktor Vaughn
+// - 2 of MF Doom's own MM..Food, owned
+// - 1 of Madvillainy credited "Madvillain, Viktor Vaughn", split: it counts
+//   for Madvillain and, through the other name, MF Doom
+describe("play identity contract: a record under one artist's other name", () => {
+  const recent = (n: number, track: string, from: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      timestamp: now - (from + i) * 60,
+      track,
+    }));
+  const aliasIndex = {
+    albums: {
+      'viktor vaughn|vaudeville villain': {
+        lastPlayed: now - 60,
+        playCount: 4,
+        plays: recent(4, 'Lickupon', 1),
+      },
+      'mf doom|mm..food': {
+        lastPlayed: now - 5 * 60,
+        playCount: 2,
+        plays: recent(2, 'Beef Rapp', 5),
+      },
+      'madvillain, viktor vaughn|madvillainy': {
+        lastPlayed: now - 7 * 60,
+        playCount: 1,
+        plays: recent(1, 'Accordion', 7),
+      },
+    },
+    unresolved: {},
+    totalScrobbles: 7,
+    lastSyncTimestamp: now,
+    oldestScrobbleDate: now - 7 * 60,
+  } as unknown as ScrobbleHistoryIndex;
+
+  const record = (id: number, artist: string, title: string) => ({
+    id,
+    date_added: '2024-01-01T00:00:00Z',
+    release: {
+      id,
+      title,
+      artist,
+      format: ['Vinyl'],
+      label: [],
+      resource_url: '',
+    },
+  });
+  const owned = [
+    record(1, 'Viktor Vaughn', 'Vaudeville Villain'),
+    record(2, 'MF Doom', 'MM..Food'),
+  ];
+
+  const is = (name: string) => (row: { artist?: string; name?: string }) =>
+    (row.artist ?? row.name)?.toLowerCase() === name;
+
+  let stats: StatsService;
+  let rankings: RankingsService;
+
+  beforeEach(async () => {
+    const storage = {
+      ...historyStorage,
+      getIndex: jest.fn().mockResolvedValue(aliasIndex),
+    } as unknown as ScrobbleHistoryStorage;
+    const mappings = {
+      getAllAlbumMappings: jest.fn().mockResolvedValue([]),
+      getAllArtistMappings: jest.fn().mockResolvedValue([]),
+      getAlbumMapping: jest.fn().mockResolvedValue(null),
+    } as unknown as MappingService;
+    const noTrackMappings = new TrackMappingService({
+      readJSON: jest.fn().mockResolvedValue({ schemaVersion: 1, mappings: [] }),
+      writeJSONWithBackup: jest.fn(),
+    } as unknown as FileStorage);
+    stats = new StatsService(fileStorage, storage);
+    stats.setMappingService(mappings);
+    stats.setTrackMappingService(noTrackMappings);
+    stats.setCollectionLoader(async () => owned);
+    const artists = new ArtistNameResolver(
+      { getAllMappings: () => [], hasMapping: () => false },
+      mappings,
+      {
+        getAllMappings: jest.fn().mockResolvedValue([
+          {
+            compoundName: 'Viktor Vaughn',
+            components: ['MF Doom'],
+            autoDetected: false,
+            createdAt: 1,
+          },
+          {
+            compoundName: 'Madvillain, Viktor Vaughn',
+            components: ['Madvillain', 'Viktor Vaughn'],
+            autoDetected: false,
+            createdAt: 1,
+          },
+        ]),
+        getMapping: jest.fn().mockResolvedValue(null),
+      }
+    );
+    await artists.rebuild(await stats.buildArtistPlayCountMap());
+    stats.setArtistNameResolver(artists);
+    rankings = new RankingsService(storage);
+    rankings.setArtistNameResolver(artists);
+    rankings.setPlayIdentity(stats.getPlayIdentityService(), async () => owned);
+  });
+
+  it('totals count each play once', async () => {
+    const counts = await stats.getScrobbleCounts();
+
+    expect(counts.allTime).toBe(7);
+  });
+
+  it('Top Artists counts the record for MF Doom, never under the other name', async () => {
+    const top = await stats.getTopArtists('all', 10);
+
+    expect(top.find(is('mf doom'))?.playCount).toBe(7);
+    expect(top.find(is('madvillain'))?.playCount).toBe(1);
+    expect(top.some(is('viktor vaughn'))).toBe(false);
+    expect(top.some(is('madvillain, viktor vaughn'))).toBe(false);
+  });
+
+  it('artist rankings agree with Top Artists', async () => {
+    const ranked = await rankings.getRankingsOverTime('artists', 10);
+    const latest = ranked.snapshots[ranked.snapshots.length - 1].rankings;
+
+    expect(latest.find(is('mf doom'))?.count).toBe(7);
+    expect(latest.some(is('viktor vaughn'))).toBe(false);
+  });
+
+  it("History's Artists list agrees, with both records", async () => {
+    const { items } = await stats.getHistoryArtists(query, owned);
+
+    expect(items.find(is('mf doom'))?.playCount).toBe(7);
+    expect(items.find(is('mf doom'))?.ownedCount).toBe(2);
+    expect(items.some(is('viktor vaughn'))).toBe(false);
+  });
+
+  it("MF Doom's page lists the record with its plays", async () => {
+    const detail = await stats.getArtistDetail('MF Doom', 'month', owned);
+
+    expect(detail.totalPlayCount).toBe(7);
+    expect(
+      detail.albums.map(a => [
+        a.album.toLowerCase(),
+        a.playCount,
+        a.inCollection,
+      ])
+    ).toEqual([
+      ['vaudeville villain', 4, true],
+      ['mm..food', 2, true],
+      ['madvillainy', 1, false],
+    ]);
+  });
+
+  it("the album page, opened under the record's credit, counts its plays", async () => {
+    // MF Doom's page opens it under its credit
+    const detail = await stats.getAlbumDetail(
+      'Viktor Vaughn',
+      'Vaudeville Villain',
+      owned
+    );
+
+    expect(detail.playCount).toBe(4);
+  });
+
+  it('the track page counts the track for MF Doom', async () => {
+    const detail = await stats.getTrackDetail('MF Doom', 'Lickupon');
+
+    expect(detail.totalPlayCount).toBe(4);
+  });
+});
+
 describe('play identity contract: a split record scrobbled under each artist', () => {
   // A four-band split 7'' scrobbled once under each band's own name, and
   // The Planets: John Williams/Boston Pops plays linked (not the same artist)

@@ -840,6 +840,31 @@ describe('AlbumDetailPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('says a record under another name counts for the artist behind it', async () => {
+    mockStatsApi.getAlbumDetail.mockResolvedValue({
+      success: true,
+      data: {
+        ...baseAlbumData,
+        mappings: {
+          compoundArtist: {
+            compoundName: 'Viktor Vaughn',
+            components: ['MF Doom'],
+          },
+        },
+      },
+    });
+    render(<AlbumDetailPage />);
+
+    expect(await screen.findByText('Another name')).toBeInTheDocument();
+    expect(screen.queryByText('Compound Artist')).not.toBeInTheDocument();
+    expect(screen.getByText(/is another name of/)).toHaveTextContent(
+      'Viktor Vaughn is another name of MF Doom'
+    );
+    expect(
+      screen.getByRole('link', { name: /view artist details for mf doom/i })
+    ).toBeInTheDocument();
+  });
+
   it('renders all mapping cards when all are present', async () => {
     mockStatsApi.getAlbumDetail.mockResolvedValue({
       success: true,

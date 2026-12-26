@@ -166,6 +166,53 @@ describe('CompoundArtistsCard', () => {
     );
   });
 
+  it('explains another name of one artist (a pseudonym)', async () => {
+    renderCard();
+
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      /another name.*viktor vaughn.*mf doom/i
+    );
+  });
+
+  it('adds another name of one artist by hand', async () => {
+    renderCard();
+    await screen.findByRole('listitem', { name: 'M Slago, Homeboy Sandman' });
+
+    await userEvent.type(screen.getByLabelText(/^credit$/i), 'Viktor Vaughn');
+    await userEvent.clear(screen.getByLabelText(/^artists to count/i));
+    await userEvent.type(
+      screen.getByLabelText(/^artists to count/i),
+      'MF Doom'
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
+
+    expect(mockApi.addCompoundArtistMapping).toHaveBeenCalledWith(
+      'Viktor Vaughn',
+      ['MF Doom']
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Viktor Vaughn now counts for MF Doom.'
+    );
+  });
+
+  it('lists another name as the artist behind it', async () => {
+    mockApi.getCompoundArtistMappings.mockResolvedValue({
+      mappings: [
+        {
+          compoundName: 'Viktor Vaughn',
+          components: ['MF Doom'],
+          autoDetected: false,
+          createdAt: 1,
+        },
+      ],
+      total: 1,
+    });
+    renderCard();
+
+    const row = await screen.findByRole('listitem', { name: 'Viktor Vaughn' });
+    expect(row).toHaveTextContent('Another name of MF Doom');
+  });
+
   it('points to the Record-Store Filing section, in the same tab, for File under', async () => {
     renderCard();
 
@@ -207,7 +254,7 @@ describe('CompoundArtistsCard', () => {
     await userEvent.type(screen.getByLabelText(/^artists to count/i), 'Solo');
     await userEvent.click(screen.getByRole('button', { name: /^add$/i }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/at least two/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/only for itself/i);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
@@ -228,10 +275,9 @@ describe('CompoundArtistsCard', () => {
     await userEvent.click(within(again).getByRole('button', { name: /edit/i }));
     const field = within(again).getByLabelText(/artists/i);
     await userEvent.clear(field);
-    await userEvent.type(field, 'M Slago');
     await userEvent.click(within(again).getByRole('button', { name: /save/i }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/at least two/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/at least one artist/i);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
