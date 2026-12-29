@@ -245,8 +245,12 @@ const BuyingShortlistPanel: React.FC<BuyingShortlistPanelProps> = ({
             {shortlist.skipped.slice(0, SKIPPED_SHOWN).map(skip => (
               <li key={skip.key}>
                 #{skip.rank} <ArtistCreditLinks credit={skip.artist} /> –{' '}
-                <AlbumLink artist={skip.artist} album={skip.title} />:{' '}
-                {skip.text}
+                <AlbumLink
+                  artist={skip.artist}
+                  album={skip.title}
+                  releaseId={skip.releaseId}
+                />
+                : {skip.text}
               </li>
             ))}
             {skippedMore > 0 && <li>and {skippedMore} more</li>}

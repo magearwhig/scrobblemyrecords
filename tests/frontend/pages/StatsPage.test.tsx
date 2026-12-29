@@ -25,6 +25,7 @@ jest.mock('../../../src/renderer/services/statsApi', () => ({
     getTopAlbums: jest.fn(),
     getTopTracks: jest.fn(),
     getTopLabels: jest.fn(),
+    getGenreSummary: jest.fn().mockResolvedValue({ success: false }),
     getDustyCorners: jest.fn(),
     getEmergingFavorites: jest.fn(),
     getSourceBreakdown: jest.fn(),

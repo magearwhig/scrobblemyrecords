@@ -351,7 +351,8 @@ describe('Stats Routes', () => {
         50,
         undefined,
         undefined,
-        expect.objectContaining({ offset: 100 })
+        expect.objectContaining({ offset: 100 }),
+        undefined
       );
       expect(response.body).toEqual(
         expect.objectContaining({ total: 230, offset: 100 })
@@ -366,7 +367,8 @@ describe('Stats Routes', () => {
         1,
         undefined,
         undefined,
-        expect.objectContaining({ offset: 0 })
+        expect.objectContaining({ offset: 0 }),
+        undefined
       );
     });
 
@@ -380,7 +382,8 @@ describe('Stats Routes', () => {
         200,
         undefined,
         undefined,
-        expect.objectContaining({ offset: 0 })
+        expect.objectContaining({ offset: 0 }),
+        undefined
       );
     });
 
@@ -400,7 +403,8 @@ describe('Stats Routes', () => {
         10,
         undefined,
         undefined,
-        undefined // not a page
+        undefined, // not a page
+        undefined
       );
     });
 
@@ -417,7 +421,8 @@ describe('Stats Routes', () => {
         5,
         undefined,
         undefined,
-        undefined // not a page
+        undefined, // not a page
+        undefined
       );
     });
 
@@ -437,7 +442,8 @@ describe('Stats Routes', () => {
         10,
         1704067200,
         1706745600,
-        undefined // not a page
+        undefined, // not a page
+        undefined
       );
     });
 
@@ -511,7 +517,8 @@ describe('Stats Routes', () => {
         1704067200,
         1706745600,
         [], // Empty collection from loadCollection (no cached data)
-        undefined // not a page
+        undefined, // not a page
+        undefined
       );
     });
 

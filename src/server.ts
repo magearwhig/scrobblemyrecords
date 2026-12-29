@@ -26,6 +26,7 @@ import createDiscardPileRouter from './backend/routes/discardPile';
 import { createEmbeddingsRouter } from './backend/routes/embeddings';
 import createExportRouter from './backend/routes/export';
 import createFilingRouter from './backend/routes/filing';
+import createGenresRouter from './backend/routes/genres';
 import createImagesRouter from './backend/routes/images';
 import jobsRouter from './backend/routes/jobs';
 import createLabelsRouter from './backend/routes/labels';
@@ -73,6 +74,7 @@ import { EmbeddingStorageService } from './backend/services/embeddingStorageServ
 import { ExportDataService } from './backend/services/exportDataService';
 import { RecordStoreFilingService } from './backend/services/filing/recordStoreFilingService';
 import { GenreAnalysisService } from './backend/services/genreAnalysisService';
+import { GenreService } from './backend/services/genres/genreService';
 import { HiddenItemService } from './backend/services/hiddenItemService';
 import { HiddenReleasesService } from './backend/services/hiddenReleasesService';
 import { HistoryIndexMergeService } from './backend/services/historyIndexMergeService';
@@ -496,6 +498,16 @@ const albumLabelService = new AlbumLabelService(
   { keyFor: (artist, album) => statsService.albumLabelKey(artist, album) }
 );
 statsService.setAlbumLabelService(albumLabelService);
+// Genres of plays, for genre-filtered rankings: your records' Discogs genres,
+// Last.fm tags for artists you own nothing by (looked up in the background)
+// and your corrections
+const genreService = new GenreService(fileStorage, {
+  playIdentity: playIdentityService,
+  loadCollection: loadOwnedCollection,
+  lookUpTags: artist => lastfmService.lookUpArtistTags(artist),
+  fetchRelease: id => discogsService.getReleaseDetails(id),
+});
+statsService.setGenreService(genreService);
 const releaseTrackingService = new ReleaseTrackingService(
   fileStorage,
   discogsService,
@@ -557,9 +569,10 @@ const buyingShortlistService = new BuyingShortlistService({
   getSettings: () => wishlistService.getSettings(),
   getPriorities: () => wishlistPriorityService.getSnapshot(),
   getWishlistRows: () => exportDataService.getWishlistRows(),
-  getPlayCounts: albums =>
+  getPlayCounts: async albums =>
     getAlbumPlayCounts(albums, {
       playIdentity: statsService.getPlayIdentityService(),
+      collection: await loadOwnedCollection(),
     }),
 });
 // Check a Record: one lookup across collection, wants and discard pile
@@ -917,6 +930,8 @@ async function startServer() {
       discardPileService.clearCache();
       // Restored album label overrides
       albumLabelService.clearCache();
+      // Restored genres you set
+      genreService.clearCache();
       crateService.invalidate();
       // Restored unresolved-history rules change the derived index
       historyStorage.invalidateCache();
@@ -1032,6 +1047,15 @@ async function startServer() {
       initialDelayMs: 2 * 60 * 1000,
       intervalMs: 60 * 1000,
       batchSize: 20,
+    });
+
+    app.use('/api/v1/genres', createGenresRouter(genreService));
+    // Up to 40 artists a minute (lastfmService allows one request a second),
+    // starting a minute after startup
+    genreService.start(() => statsService.getGenreLookupCandidates(), {
+      initialDelayMs: 60 * 1000,
+      intervalMs: 60 * 1000,
+      batchSize: 40,
     });
 
     // Mount stats routes now that historyIndexMergeService is available

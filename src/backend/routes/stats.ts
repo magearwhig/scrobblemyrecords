@@ -12,6 +12,7 @@ import {
   DashboardTopAlbum,
   DashboardTopArtist,
 } from '../../shared/types';
+import { DiscogsGenre, isDiscogsGenre } from '../../shared/utils/genres';
 import { getAlbumPlayCounts } from '../services/albumPlayCountService';
 import { AnalyticsService } from '../services/analyticsService';
 import { AuthService } from '../services/authService';
@@ -23,7 +24,11 @@ import { MappingService } from '../services/mappingService';
 import { RankingsService } from '../services/rankingsService';
 import { ScrobbleHistoryStorage } from '../services/scrobbleHistoryStorage';
 import { SellerMonitoringService } from '../services/sellerMonitoringService';
-import { RankingPage, StatsService } from '../services/statsService';
+import {
+  RankingPage,
+  RankingPeriod,
+  StatsService,
+} from '../services/statsService';
 import { WishlistService } from '../services/wishlistService';
 import { getAllCachedCollectionItems } from '../utils/collectionCache';
 import { FileStorage } from '../utils/fileStorage';
@@ -32,6 +37,17 @@ import { createLogger } from '../utils/logger';
 /**
  * Create stats routes with dependency injection
  */
+const RANKING_PERIODS: RankingPeriod[] = [
+  'week',
+  'month',
+  'year',
+  'all',
+  'days30',
+  'days90',
+  'days365',
+  'custom',
+];
+
 /** Most rows one page of a ranking ("View all") can ask for */
 const RANKING_PAGE_MAX = 200;
 
@@ -47,6 +63,13 @@ function rankingRequest(req: Request): {
   if (req.query.offset === undefined) return { limit };
   const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
   return { limit: Math.min(limit, RANKING_PAGE_MAX), page: { offset } };
+}
+
+/** The genre to filter a ranking by; null when it isn't a genre */
+function genreRequest(req: Request): DiscogsGenre | null | undefined {
+  const { genre } = req.query;
+  if (genre === undefined || genre === '') return undefined;
+  return isDiscogsGenre(genre) ? genre : null;
 }
 
 /** The page's place in the ranking, for the response */
@@ -416,6 +439,10 @@ export default function createStatsRouter(
         | 'days365'
         | 'custom';
       const { limit, page } = rankingRequest(req);
+      const genre = genreRequest(req);
+      if (genre === null) {
+        return res.status(400).json({ success: false, error: 'Invalid genre' });
+      }
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -454,7 +481,8 @@ export default function createStatsRouter(
         limit,
         startDate,
         endDate,
-        page
+        page,
+        genre
       );
       // Records each artist owns (play identity), for the "N owned" badges
       const settings = await authService.getUserSettings();
@@ -500,6 +528,10 @@ export default function createStatsRouter(
         | 'days365'
         | 'custom';
       const { limit, page } = rankingRequest(req);
+      const genre = genreRequest(req);
+      if (genre === null) {
+        return res.status(400).json({ success: false, error: 'Invalid genre' });
+      }
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -551,7 +583,8 @@ export default function createStatsRouter(
         startDate,
         endDate,
         collection,
-        page
+        page,
+        genre
       );
 
       res.json({
@@ -577,6 +610,7 @@ export default function createStatsRouter(
    *   limit: number (default: 10)
    *   startDate, endDate: Unix seconds, for the custom period
    *   includeUnowned: 'false' to count only albums you own
+   *   genre: only plays of a Discogs genre (all the top lists take it)
    */
   router.get('/top/labels/:period', async (req: Request, res: Response) => {
     try {
@@ -607,6 +641,10 @@ export default function createStatsRouter(
         });
       }
       const { limit, page } = rankingRequest(req);
+      const genre = genreRequest(req);
+      if (genre === null) {
+        return res.status(400).json({ success: false, error: 'Invalid genre' });
+      }
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -630,6 +668,7 @@ export default function createStatsRouter(
         endDate,
         includeUnowned: req.query.includeUnowned !== 'false',
         page,
+        genre,
       });
 
       res.json({
@@ -668,6 +707,10 @@ export default function createStatsRouter(
         | 'days365'
         | 'custom';
       const { limit, page } = rankingRequest(req);
+      const genre = genreRequest(req);
+      if (genre === null) {
+        return res.status(400).json({ success: false, error: 'Invalid genre' });
+      }
       const startDate = req.query.startDate
         ? parseInt(req.query.startDate as string)
         : undefined;
@@ -706,7 +749,8 @@ export default function createStatsRouter(
         limit,
         startDate,
         endDate,
-        page
+        page,
+        genre
       );
 
       res.json({
@@ -718,6 +762,42 @@ export default function createStatsRouter(
       });
     } catch (error) {
       logger.error('Error getting top tracks', error);
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  });
+
+  /**
+   * GET /api/v1/stats/top/genres/:period
+   * How the period's plays split into genres (see GenreSummary)
+   * Query params:
+   *   startDate, endDate: Unix seconds, for the custom period
+   */
+  router.get('/top/genres/:period', async (req: Request, res: Response) => {
+    try {
+      const period = req.params.period as RankingPeriod;
+      if (!RANKING_PERIODS.includes(period)) {
+        return res
+          .status(400)
+          .json({ success: false, error: 'Invalid period' });
+      }
+      const startDate = parseInt(req.query.startDate as string) || undefined;
+      const endDate = parseInt(req.query.endDate as string) || undefined;
+      if (period === 'custom' && (!startDate || !endDate)) {
+        return res.status(400).json({
+          success: false,
+          error:
+            'Custom period requires startDate and endDate query parameters',
+        });
+      }
+      res.json({
+        success: true,
+        data: await statsService.getGenreSummary(period, startDate, endDate),
+      });
+    } catch (error) {
+      logger.error('Error getting genres', error);
       res.status(500).json({
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -1314,8 +1394,10 @@ export default function createStatsRouter(
         });
       }
 
+      const { username } = (await authService.getUserSettings()).discogs;
       const results = await getAlbumPlayCounts(body.albums, {
         playIdentity: statsService.getPlayIdentityService(),
+        collection: username ? await loadCollection(username) : [],
       });
 
       const response: AlbumPlayCountResponse = { results };

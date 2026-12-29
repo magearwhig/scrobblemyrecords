@@ -7,7 +7,7 @@ import RankingsPage from '../../../src/renderer/pages/RankingsPage';
 import { statsApi } from '../../../src/renderer/services/statsApi';
 
 jest.mock('../../../src/renderer/services/statsApi', () => ({
-  statsApi: { getRankingPage: jest.fn() },
+  statsApi: { getRankingPage: jest.fn(), getGenreSummary: jest.fn() },
   imagesApi: {
     batchGetAlbumCovers: jest
       .fn()
@@ -29,6 +29,18 @@ const artists = (from: number, count: number) =>
 describe('RankingsPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (statsApi.getGenreSummary as jest.Mock).mockResolvedValue({
+      success: true,
+      data: {
+        genres: [
+          { genre: 'Rock', playCount: 1200 },
+          { genre: 'Hip Hop', playCount: 90 },
+        ],
+        totalPlays: 1500,
+        unknownPlays: 210,
+        pendingArtists: 12,
+      },
+    });
     mockPage.mockImplementation(
       async (_type: string, _period: string, offset: number) => ({
         success: true,
@@ -44,7 +56,14 @@ describe('RankingsPage', () => {
     render(<RankingsPage />);
 
     expect(await screen.findByText('Artist 1')).toBeInTheDocument();
-    expect(mockPage).toHaveBeenCalledWith('artists', 'year', 0, 50, undefined);
+    expect(mockPage).toHaveBeenCalledWith(
+      'artists',
+      'year',
+      0,
+      50,
+      undefined,
+      undefined
+    );
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'Top Artists'
     );
@@ -69,6 +88,7 @@ describe('RankingsPage', () => {
       'year',
       50,
       50,
+      undefined,
       undefined
     );
     expect(screen.getByRole('list')).toHaveAttribute('start', '51');
@@ -90,6 +110,7 @@ describe('RankingsPage', () => {
       'year',
       100,
       50,
+      undefined,
       undefined
     );
   });
@@ -113,10 +134,14 @@ describe('RankingsPage', () => {
     render(<RankingsPage />);
 
     await waitFor(() =>
-      expect(mockPage).toHaveBeenCalledWith('tracks', 'custom', 50, 50, {
-        startDate: 1700000000,
-        endDate: 1710000000,
-      })
+      expect(mockPage).toHaveBeenCalledWith(
+        'tracks',
+        'custom',
+        50,
+        50,
+        { startDate: 1700000000, endDate: 1710000000 },
+        undefined
+      )
     );
   });
 
@@ -133,6 +158,7 @@ describe('RankingsPage', () => {
         'all',
         0,
         50,
+        undefined,
         undefined
       )
     );
@@ -144,9 +170,45 @@ describe('RankingsPage', () => {
         'all',
         0,
         50,
+        undefined,
         undefined
       )
     );
     expect(window.location.hash).toBe('#rankings?type=labels&period=all');
+  });
+
+  it('a genre comes from the link, and choosing one starts at the top', async () => {
+    const user = userEvent.setup();
+    window.location.hash =
+      '#rankings?type=tracks&period=all&page=2&genre=Hip+Hop';
+    render(<RankingsPage />);
+
+    await waitFor(() =>
+      expect(mockPage).toHaveBeenCalledWith(
+        'tracks',
+        'all',
+        50,
+        50,
+        undefined,
+        'Hip Hop'
+      )
+    );
+    const select = screen.getByRole('combobox', { name: 'Genre' });
+    expect(select).toHaveValue('Hip Hop');
+    expect(await screen.findByText(/no known genre/)).toBeInTheDocument();
+
+    await user.selectOptions(select, 'All genres');
+
+    await waitFor(() =>
+      expect(mockPage).toHaveBeenLastCalledWith(
+        'tracks',
+        'all',
+        0,
+        50,
+        undefined,
+        undefined
+      )
+    );
+    expect(window.location.hash).toBe('#rankings?type=tracks&period=all');
   });
 });

@@ -1,0 +1,11 @@
+/* Genre picker of the Stats rankings, and the note under it */
+.form-select.genre-select {
+  width: auto;
+  max-width: 100%;
+}
+
+.genre-note {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}

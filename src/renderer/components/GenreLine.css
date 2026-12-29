@@ -1,0 +1,63 @@
+.genre-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.genre-line-link {
+  color: var(--text-accent);
+  text-decoration: none;
+}
+
+.genre-line-link:hover,
+.genre-line-link:focus-visible {
+  text-decoration: underline;
+}
+
+.genre-line-source {
+  color: var(--text-secondary);
+}
+
+.genre-line-form {
+  margin: var(--space-2) 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.genre-line-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.genre-line-options legend {
+  padding: 0 var(--space-1);
+  color: var(--text-secondary);
+}
+
+.genre-line-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+}
+
+.genre-line-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.genre-line [role='alert'],
+.genre-line-form [role='alert'] {
+  color: var(--status-error);
+}

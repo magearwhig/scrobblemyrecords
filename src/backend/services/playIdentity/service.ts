@@ -5,17 +5,18 @@ import {
   AlbumMapping,
   CollectionItem,
 } from '../../../shared/types';
-import {
-  albumNameKey,
-  stripDiscogsSuffixes,
-} from '../../../shared/utils/albumMapping';
+import { albumNameKey } from '../../../shared/utils/albumMapping';
 import { listeningEntries } from '../../utils/historyPlays';
 import type { ArtistNameResolver } from '../artistNameResolver';
 import { loadAlbumMappings } from '../mergedAlbumHistory';
 import type { ScrobbleHistoryStorage } from '../scrobbleHistoryStorage';
 import type { TrackMappingService } from '../trackMappingService';
 
-import { buildPlayIdentityResolver, PlayIdentityResolver } from './index';
+import {
+  buildPlayIdentityResolver,
+  FIRST_LOOSE_TIER,
+  PlayIdentityResolver,
+} from './index';
 
 /** One scrobble, resolved (see PlayIdentity) */
 export interface ResolvedPlay {
@@ -74,9 +75,12 @@ export interface ListeningReadModel {
   /** The same plays as recordPlays, resolved (artist, album, track keys) */
   recordResolvedPlays(item: CollectionItem): ResolvedPlay[];
   /**
-   * Plays of an album named the Discogs way (e.g. a wishlist record): by its
-   * merged album, then spelling-tolerant, under its credited artist and its
-   * Last.fm name (artist mappings) - the same tiers ownership uses
+   * Plays of an album named the Discogs way (e.g. a wishlist record): the
+   * owned record's, else what it would count once bought, by the same tiers
+   * ownership uses (merged album, other editions and spellings, one artist
+   * of a collaboration). Plays another record you own matches as well or
+   * better stay with that record.
+   * `matchType` is exact when the album was played under its own name
    */
   discogsAlbumPlays(
     artist: string,
@@ -88,7 +92,7 @@ export interface ListeningReadModel {
   };
   /**
    * The plays behind discogsAlbumPlays: an owned record's plays when the
-   * album is one, else the matched albums' plays
+   * album is one, else every play that matches it
    */
   discogsAlbumPlayList(
     artist: string,
@@ -246,16 +250,8 @@ export class PlayIdentityService {
     const cached = byKey.get(key);
     if (cached) return cached;
     byKey.clear();
-    const lastfmArtistOf = this.lastfmArtistOf ?? ((name: string) => name);
-    const fuzzyKey = (artist: string, album: string) => {
-      const k = this.historyStorage.fuzzyNormalizeKey?.(artist, album);
-      return typeof k === 'string' ? k : albumNameKey(artist, album);
-    };
     const model = this.resolver(collection).then(identity =>
-      buildReadModel(identity, index ? listeningEntries(index) : [], {
-        fuzzyKey,
-        lastfmArtistOf,
-      })
+      buildReadModel(identity, index ? listeningEntries(index) : [])
     );
     byKey.set(key, model);
     model.catch(() => byKey!.delete(key));
@@ -269,17 +265,19 @@ function buildReadModel(
     artist: string;
     album: string | null;
     entry: AlbumHistoryEntry;
-  }>,
-  names: {
-    fuzzyKey: (artist: string, album: string) => string;
-    lastfmArtistOf: (discogsArtist: string) => string;
-  }
+  }>
 ): ListeningReadModel {
   const albums = new Map<
     string,
     AlbumPlays & { artistPlays: Map<string, number> }
   >();
   const byRecord = new Map<string, ResolvedPlay[]>();
+  // Plays by the album name they were looked up under: as scrobbled, or
+  // where a track mapping moved them (PlayIdentity.albumSource)
+  const byName = new Map<
+    string,
+    { artist: string; album: string; plays: ResolvedPlay[] }
+  >();
 
   for (const { artist, album, entry } of entries) {
     const sourceKey = album === null ? null : `${artist}|${album}`;
@@ -326,6 +324,14 @@ function buildReadModel(
         );
         row.collectionItem ??= resolved.collectionItem;
         albums.set(resolved.albumKey, row);
+
+        const name = (target && 'albumSource' in target
+          ? target.albumSource
+          : undefined) ?? { artist, album: album ?? resolved.album };
+        const nameKey = `${name.artist}\u0000${name.album}`;
+        const named = byName.get(nameKey) ?? { ...name, plays: [] };
+        named.plays.push(resolved);
+        byName.set(nameKey, named);
       }
       if (resolved.collectionItem) {
         const recordKey = identity.recordKey(resolved.collectionItem);
@@ -358,26 +364,23 @@ function buildReadModel(
   });
   const albumByKey = new Map(albumList.map(a => [a.albumKey, a]));
 
-  // Albums by the spelling-tolerant key of every name they were scrobbled
-  // under, built on first use
-  let byFuzzyKey: Map<string, Set<string>> | null = null;
-  const albumsByFuzzyKey = () => {
-    if (byFuzzyKey) return byFuzzyKey;
-    byFuzzyKey = new Map();
-    for (const album of albumList) {
-      for (const play of album.plays) {
-        if (!play.sourceKey) continue;
-        const [artist, name] = splitSourceKey(play.sourceKey);
-        // Only names the album's own plays were scrobbled under: a play a
-        // track mapping moved here doesn't make its old album's name this one
-        if (identity.album(artist, name).albumKey !== album.albumKey) continue;
-        const key = names.fuzzyKey(artist, name);
-        const keys = byFuzzyKey.get(key) ?? new Set<string>();
-        keys.add(album.albumKey);
-        byFuzzyKey.set(key, keys);
+  // Plays by each key their album name looks for a record with, per ownership
+  // tier, built on first use. Name by name, not album by album: an edition
+  // merged into another album brings only its own plays.
+  type NamedPlays = { plays: ResolvedPlay[]; ownerTier: number };
+  let byTierKey: Map<string, NamedPlays[]> | null = null;
+  const namedPlaysByTierKey = () => {
+    if (byTierKey) return byTierKey;
+    byTierKey = new Map();
+    for (const { artist, album, plays } of byName.values()) {
+      const named = { plays, ownerTier: identity.ownerTier(artist, album) };
+      for (const [tier, key] of identity.nameKeys(artist, album).entries()) {
+        const found = byTierKey.get(`${tier}|${key}`) ?? [];
+        found.push(named);
+        byTierKey.set(`${tier}|${key}`, found);
       }
     }
-    return byFuzzyKey;
+    return byTierKey;
   };
 
   const discogsAlbumPlayList = (
@@ -392,35 +395,30 @@ function buildReadModel(
     const owned = identity.album(artist, title).collectionItem;
     if (owned) {
       const plays = byRecord.get(identity.recordKey(owned)) ?? [];
-      if (plays.length > 0) {
-        return { plays, matchType: 'exact', collectionItem: owned };
-      }
+      return {
+        plays,
+        matchType: plays.length > 0 ? 'exact' : 'none',
+        collectionItem: owned,
+      };
     }
-    const artists = new Set([
-      artist,
-      stripDiscogsSuffixes(artist),
-      names.lastfmArtistOf(artist),
-    ]);
-    const matched = new Set<string>();
-    for (const name of artists) {
-      const { albumKey } = identity.album(name, title);
-      if (albumByKey.has(albumKey)) matched.add(albumKey);
-    }
-    const exact = matched.size > 0;
-    if (!exact) {
-      for (const name of artists) {
-        for (const key of albumsByFuzzyKey().get(names.fuzzyKey(name, title)) ??
-          []) {
-          matched.add(key);
+    // Not owned: every play that would be the record's if it were, so the
+    // count doesn't change when it's bought. A name another record owns stays
+    // with it unless this record matches the name better.
+    const matched = new Set<NamedPlays>();
+    let exact = false;
+    const recordKeys = identity.recordNameKeys(artist, title);
+    for (const [tier, keys] of recordKeys.entries()) {
+      for (const key of keys) {
+        for (const named of namedPlaysByTierKey().get(`${tier}|${key}`) ?? []) {
+          if (tier >= named.ownerTier) continue;
+          matched.add(named);
+          if (tier < FIRST_LOOSE_TIER) exact = true;
         }
       }
     }
-    const plays = Array.from(matched).flatMap(
-      key => albumByKey.get(key)?.plays ?? []
-    );
     return {
-      plays,
-      matchType: plays.length === 0 ? 'none' : exact ? 'exact' : 'fuzzy',
+      plays: Array.from(matched).flatMap(named => named.plays),
+      matchType: matched.size === 0 ? 'none' : exact ? 'exact' : 'fuzzy',
     };
   };
 

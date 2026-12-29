@@ -1,6 +1,11 @@
 import React, { useCallback } from 'react';
 
-import { albumHref, openAlbum } from '../utils/detailLinks';
+import {
+  albumHref,
+  openAlbum,
+  openRecord,
+  recordHref,
+} from '../utils/detailLinks';
 
 interface AlbumLinkProps {
   artist: string;
@@ -8,6 +13,11 @@ interface AlbumLinkProps {
   className?: string;
   /** Text to show instead of the name, e.g. with display casing */
   label?: string;
+  /**
+   * Open this record (Release Details) instead of the album overview, e.g.
+   * for a wishlist record: its page counts plays the way the card does
+   */
+  releaseId?: number;
 }
 
 /** A click the browser should handle itself: new tab or window, download */
@@ -26,15 +36,21 @@ const AlbumLink: React.FC<AlbumLinkProps> = ({
   album,
   className = '',
   label,
+  releaseId,
 }) => {
+  const open = useCallback(() => {
+    if (releaseId) openRecord({ id: releaseId, artist, title: album });
+    else openAlbum(artist, album);
+  }, [artist, album, releaseId]);
+
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
       if (isModifiedClick(e)) return;
       e.preventDefault();
-      openAlbum(artist, album);
+      open();
     },
-    [artist, album]
+    [open]
   );
 
   // Links open on Enter natively; Space opens them too, like a button
@@ -43,19 +59,19 @@ const AlbumLink: React.FC<AlbumLinkProps> = ({
       if (e.key === ' ') {
         e.preventDefault();
         e.stopPropagation();
-        openAlbum(artist, album);
+        open();
       }
     },
-    [artist, album]
+    [open]
   );
 
   return (
     <a
-      href={albumHref(artist, album)}
+      href={releaseId ? recordHref(releaseId) : albumHref(artist, album)}
       className={`album-link ${className}`.trim()}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      aria-label={`View album details for ${label ?? album}`}
+      aria-label={`View ${releaseId ? 'record' : 'album'} details for ${label ?? album}`}
     >
       {label ?? album}
     </a>

@@ -45,6 +45,29 @@ describe('AlbumLink', () => {
     );
   });
 
+  it('opens one record when given its release id', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#marketplace?tab=wishlist';
+    render(
+      <AlbumLink artist='Oranges Band' album='All Around' releaseId={42} />
+    );
+
+    const link = screen.getByRole('link', {
+      name: 'View record details for All Around',
+    });
+    expect(link.getAttribute('href')).toBe(
+      '#release-details?id=42&from=marketplace&returnTo=marketplace%3Ftab%3Dwishlist'
+    );
+
+    await user.click(link);
+
+    expect(window.location.hash).toMatch(/^#release-details\?id=42&/);
+    expect(localStorage.setItem).toHaveBeenCalledWith(
+      'selectedRelease',
+      JSON.stringify({ id: 42, artist: 'Oranges Band', title: 'All Around' })
+    );
+  });
+
   it('leaves a Cmd/Ctrl click to the browser (new tab), still not opening the card behind it', () => {
     const parentClick = jest.fn();
     render(

@@ -57,6 +57,7 @@ import {
   ImportCategorySummary,
   LabelMonitoringSettings,
   LocalWantItem,
+  GenreOverride,
   LocalWantStore,
   MonitoredLabel,
   MonitoredLabelsStore,
@@ -93,6 +94,7 @@ import {
   AlbumLabelOverride,
   AlbumLabelOverridesStore,
 } from './albumLabelService';
+import type { GenreOverridesStore } from './genres/genreService';
 
 const logger = createLogger('BackupService');
 
@@ -131,10 +133,18 @@ const FILE_PATHS = {
   crateSuggestions: 'collections/crate-suggestions.json',
   artistFilingOverrides: 'mappings/artist-filing-overrides.json',
   albumLabelOverrides: 'mappings/album-label-overrides.json',
+  genreOverrides: 'mappings/genre-overrides.json',
   dataQualityIgnored: 'data-quality/ignored.json',
   dataQualityJournal: 'data-quality/journal.json',
   backupSettings: 'settings/backup-settings.json',
 } as const;
+
+/** Tells your genres for one artist or album from another's */
+const genreOverrideKey = (o: GenreOverride) =>
+  JSON.stringify([
+    o.artist.toLowerCase().trim(),
+    o.album?.toLowerCase().trim() ?? null,
+  ]);
 
 const BACKUP_DIR = 'backups';
 
@@ -661,6 +671,14 @@ export class BackupService {
     return Array.isArray(store?.overrides) ? store.overrides : [];
   }
 
+  /** Genres you set for artists and albums */
+  private async loadGenreOverrides(): Promise<GenreOverride[]> {
+    const store = await this.fileStorage.readJSON<GenreOverridesStore>(
+      FILE_PATHS.genreOverrides
+    );
+    return Array.isArray(store?.overrides) ? store.overrides : [];
+  }
+
   /** Data Quality issues left as they are */
   private async loadDataQualityIgnored(): Promise<DataQualityIgnoredItem[]> {
     const store = await this.fileStorage.readJSON<DataQualityIgnoredStore>(
@@ -762,6 +780,7 @@ export class BackupService {
       wishlistPriorities,
       artistFilingOverrides,
       albumLabelOverrides,
+      genreOverrides,
       dataQualityIgnored,
       dataQualityJournal,
     ] = await Promise.all([
@@ -771,6 +790,7 @@ export class BackupService {
       this.loadWishlistPriorities(),
       this.loadArtistFilingOverrides(),
       this.loadAlbumLabelOverrides(),
+      this.loadGenreOverrides(),
       this.loadDataQualityIgnored(),
       this.loadDataQualityJournal(),
     ]);
@@ -809,6 +829,7 @@ export class BackupService {
       wishlistPrioritiesCount: wishlistPriorities?.length ?? 0,
       artistFilingOverridesCount: artistFilingOverrides.length,
       albumLabelOverridesCount: albumLabelOverrides.length,
+      genreOverridesCount: genreOverrides.length,
       dataQualityIgnoredCount: dataQualityIgnored.length,
       dataQualityFixesCount: dataQualityJournal.filter(
         e => e.undoneAt === undefined
@@ -896,6 +917,7 @@ export class BackupService {
     const crateSuggestions = await this.loadCrateSuggestions();
     const artistFilingOverrides = await this.loadArtistFilingOverrides();
     const albumLabelOverrides = await this.loadAlbumLabelOverrides();
+    const genreOverrides = await this.loadGenreOverrides();
     const dataQualityIgnored = await this.loadDataQualityIgnored();
     const dataQualityJournal = await this.loadDataQualityJournal();
 
@@ -934,6 +956,7 @@ export class BackupService {
       crateSuggestions,
       artistFilingOverrides,
       albumLabelOverrides,
+      genreOverrides,
       dataQualityIgnored,
       dataQualityJournal,
     };
@@ -1193,6 +1216,11 @@ export class BackupService {
         currentAlbumLabelOverrides,
         (o: AlbumLabelOverride) => o.key
       ),
+      genreOverrides: this.compareMappings(
+        backup.data.genreOverrides ?? [],
+        await this.loadGenreOverrides(),
+        genreOverrideKey
+      ),
       dataQualityIgnored: this.compareMappings(
         backup.data.dataQualityIgnored ?? [],
         await this.loadDataQualityIgnored(),
@@ -1240,6 +1268,7 @@ export class BackupService {
       crateSuggestions: { new: 0, existing: 0 },
       artistFilingOverrides: { new: 0, existing: 0 },
       albumLabelOverrides: { new: 0, existing: 0 },
+      genreOverrides: { new: 0, existing: 0 },
       dataQualityIgnored: { new: 0, existing: 0 },
       dataQualityJournal: { new: 0, existing: 0 },
       settingsWillMerge: false,
@@ -1969,6 +1998,31 @@ export class BackupService {
         errors.push(
           `Album label overrides: ${e instanceof Error ? e.message : e}`
         );
+      }
+    }
+
+    // Import genres you set for artists and albums ({ schemaVersion, overrides })
+    if (data.genreOverrides) {
+      try {
+        if (!merge && data.genreOverrides.length === 0) {
+          // mergeAndSave skips empty lists; a replace still clears them
+          await this.fileStorage.writeJSONWithBackup(
+            FILE_PATHS.genreOverrides,
+            { schemaVersion: 1, overrides: [] }
+          );
+        }
+        const result = await this.mergeAndSave(
+          FILE_PATHS.genreOverrides,
+          data.genreOverrides,
+          genreOverrideKey,
+          'overrides',
+          merge,
+          (a, b) => (a.setAt > b.setAt ? a : b)
+        );
+        added += result.added;
+        updated += result.updated;
+      } catch (e) {
+        errors.push(`Genre overrides: ${e instanceof Error ? e.message : e}`);
       }
     }
 

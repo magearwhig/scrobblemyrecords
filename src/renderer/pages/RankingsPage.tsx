@@ -8,6 +8,11 @@ import {
   LabelPlayCount,
   TrackPlayCount,
 } from '../../shared/types';
+import {
+  GenreNote,
+  GenreSelect,
+  useGenreSummary,
+} from '../components/stats/GenreFilter';
 import { Period, PeriodSelector } from '../components/stats/PeriodSelector';
 import {
   withAlbumCovers,
@@ -55,6 +60,7 @@ const RankingsPage: React.FC = () => {
   const [view, setView] = useState<RankingsView>(() =>
     rankingsFromHash(window.location.hash)
   );
+  const genreSummary = useGenreSummary(view.period, view.dateRange, view.genre);
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -76,7 +82,13 @@ const RankingsPage: React.FC = () => {
     window.history.replaceState(
       null,
       '',
-      rankingsHref(view.type, view.period, view.dateRange, view.page)
+      rankingsHref(
+        view.type,
+        view.period,
+        view.dateRange,
+        view.page,
+        view.genre
+      )
     );
   }, [view]);
 
@@ -94,7 +106,8 @@ const RankingsPage: React.FC = () => {
         view.period,
         (view.page - 1) * PAGE_SIZE,
         PAGE_SIZE,
-        view.dateRange
+        view.dateRange,
+        view.genre
       )
       .then(async res => {
         if (current !== request.current) return;
@@ -168,6 +181,11 @@ const RankingsPage: React.FC = () => {
               ))}
             </select>
           </label>
+          <GenreSelect
+            genre={view.genre}
+            onChange={genre => setView(v => ({ ...v, genre, page: 1 }))}
+            summary={genreSummary}
+          />
           <PeriodSelector
             currentPeriod={view.period}
             customDateRange={view.dateRange}
@@ -178,6 +196,8 @@ const RankingsPage: React.FC = () => {
           />
         </div>
       </div>
+
+      {view.genre && <GenreNote summary={genreSummary} />}
 
       {error ? (
         <p className='rankings-error' role='alert'>

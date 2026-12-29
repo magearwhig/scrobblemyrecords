@@ -59,6 +59,7 @@ const record = (
   artist: w.artist,
   title: w.title,
   masterId: w.masterId,
+  releaseId: w.releaseId,
   wantIds: [w.id],
   localIds: [],
   ...o,
@@ -159,6 +160,7 @@ describe('BuyingShortlistService', () => {
       expect(result.skipped[0].text).toBe(
         '$150.00 is more than the $100.00 budget'
       );
+      expect(result.skipped[0].releaseId).toBe(10);
     });
 
     it('stops at the count without listing lower ranks', async () => {

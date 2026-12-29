@@ -28,8 +28,12 @@ service, and `StatsService.getPlayIdentityService()` returns it):
   `model.recordPlays(item)` (an owned record: every play that resolves to it
   or another copy), `model.albumPlays(artist, album)` (a merged album, or the
   record's plays when it's owned), `model.discogsAlbumPlayList(artist, title)`
-  (an album named the Discogs way, e.g. a wishlist record: also tries
-  spelling-tolerant names and the artist's Last.fm name) or `model.albums()`.
+  (an album named the Discogs way, e.g. a wishlist record: an owned record's
+  plays, else what it would count once bought, with other editions, spellings
+  and one artist of a collaboration) or `model.albums()`. Pass the collection
+  to `readModel`: without it an owned record misses plays. Album pages and
+  lists (Top Albums, History) keep each spelling of an album you don't own
+  apart, until an album mapping merges them.
 
 Both are cached until the history, a mapping, an alias or the collection
 changes. In `StatsService` use `this.createPlayIdentity(collection)` or

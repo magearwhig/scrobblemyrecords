@@ -908,43 +908,55 @@ export class LastFmService {
     artist: string
   ): Promise<Array<{ name: string; count: number }>> {
     try {
-      const credentials = await this.authService.getLastFmCredentials();
-      if (!credentials.apiKey) {
-        return [];
-      }
+      return (await this.lookUpArtistTags(artist)) ?? [];
+    } catch {
+      this.logger.debug('Error getting artist top tags', { artist });
+      return [];
+    }
+  }
 
-      const response = await this.axios.get('', {
+  /**
+   * getArtistTopTags for lookups that are remembered: throws when Last.fm
+   * couldn't answer (network, rate limit), so a failure isn't kept as "no
+   * tags". Empty for an artist without tags or one Last.fm doesn't know;
+   * null when there is no API key.
+   */
+  async lookUpArtistTags(
+    artist: string
+  ): Promise<Array<{ name: string; count: number }> | null> {
+    const credentials = await this.authService.getLastFmCredentials();
+    if (!credentials.apiKey) return null;
+
+    const response = await this.axios
+      .get('', {
         params: {
           method: 'artist.getTopTags',
           api_key: credentials.apiKey,
           artist,
           format: 'json',
         },
+      })
+      .catch((error: { response?: { data?: { error?: unknown } } }) => {
+        // Last.fm can send its own errors with an HTTP error status
+        if (error.response?.data?.error) return { data: error.response.data };
+        throw error;
       });
 
-      if (response.data.error) {
-        this.logger.debug('Last.fm artist.getTopTags error', {
-          error: response.data.error,
-          message: response.data.message,
-          artist,
-        });
-        return [];
-      }
-
-      const toptags = response.data.toptags?.tag;
-      if (!Array.isArray(toptags)) {
-        return [];
-      }
-
-      return toptags.map((tag: { name: string; count: string | number }) => ({
-        name: tag.name,
-        count:
-          typeof tag.count === 'string' ? parseInt(tag.count, 10) : tag.count,
-      }));
-    } catch {
-      this.logger.debug('Error getting artist top tags', { artist });
-      return [];
+    if (response.data.error) {
+      // 6: no such artist
+      if (response.data.error === 6) return [];
+      throw new Error(
+        `Last.fm artist.getTopTags: ${response.data.message ?? response.data.error}`
+      );
     }
+
+    const toptags = response.data.toptags?.tag;
+    if (!Array.isArray(toptags)) return [];
+    return toptags.map((tag: { name: string; count: string | number }) => ({
+      name: tag.name,
+      count:
+        typeof tag.count === 'string' ? parseInt(tag.count, 10) : tag.count,
+    }));
   }
 
   /**

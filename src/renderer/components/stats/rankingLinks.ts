@@ -1,10 +1,11 @@
 /**
  * Links to a Stats ranking's full list (#rankings), carrying the list, the
- * period (with a custom range's dates) and the page, so "View all" opens the
+ * period (with a custom range's dates), genre and page, so "View all" opens the
  * same ranking the box shows, already filtered.
  */
 
 import { DateRange } from '../../../shared/types';
+import { isDiscogsGenre } from '../../../shared/utils/genres';
 
 import { Period } from './PeriodSelector';
 
@@ -32,6 +33,8 @@ export interface RankingsView {
   type: RankingType;
   period: Period;
   dateRange?: DateRange;
+  /** Only plays of this Discogs genre */
+  genre?: string;
   page: number;
 }
 
@@ -40,13 +43,15 @@ export function rankingsHref(
   type: RankingType,
   period: Period,
   dateRange?: DateRange,
-  page = 1
+  page = 1,
+  genre?: string
 ): string {
   const params = new URLSearchParams({ type, period });
   if (period === 'custom' && dateRange) {
     params.set('start', String(dateRange.startDate));
     params.set('end', String(dateRange.endDate));
   }
+  if (genre) params.set('genre', genre);
   if (page > 1) params.set('page', String(page));
   return `#rankings?${params.toString()}`;
 }
@@ -60,6 +65,7 @@ export function rankingsFromHash(hash: string): RankingsView {
   const start = Number(params.get('start'));
   const end = Number(params.get('end'));
   const hasRange = start > 0 && end > 0 && end >= start;
+  const genre = params.get('genre');
   const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
 
   const period =
@@ -72,6 +78,7 @@ export function rankingsFromHash(hash: string): RankingsView {
     ...(period === 'custom' && {
       dateRange: { startDate: start, endDate: end },
     }),
+    ...(isDiscogsGenre(genre) && { genre }),
     page,
   };
 }

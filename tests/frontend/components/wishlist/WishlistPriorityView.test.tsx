@@ -142,6 +142,17 @@ describe('WishlistPriorityView', () => {
     ).toBeInTheDocument();
   });
 
+  it('opens the record page, or the album page for a monitored album', async () => {
+    server.ranked[0].releaseId = 55;
+    await renderView();
+    const href = (name: string) =>
+      screen.getByRole('link', { name }).getAttribute('href');
+    expect(href('View record details for First')).toMatch(
+      /^#release-details\?id=55&/
+    );
+    expect(href('View album details for Second')).toMatch(/^#album\?/);
+  });
+
   it('moves a far-down record to the top in one click', async () => {
     await renderView();
     await user.click(

@@ -31,6 +31,24 @@ describe('rankings links', () => {
     });
   });
 
+  it('carries a genre', () => {
+    const href = rankingsHref(
+      'tracks',
+      'year',
+      undefined,
+      1,
+      'Folk, World, & Country'
+    );
+    expect(rankingsFromHash(href)).toEqual({
+      type: 'tracks',
+      period: 'year',
+      page: 1,
+      genre: 'Folk, World, & Country',
+    });
+    // Not one of Discogs' genres
+    expect(rankingsFromHash('#rankings?genre=Nope').genre).toBeUndefined();
+  });
+
   it('falls back to albums, this month, page 1', () => {
     expect(
       rankingsFromHash('#rankings?type=nope&period=decade&page=-2')

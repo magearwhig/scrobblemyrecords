@@ -75,7 +75,11 @@ const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
       </div>
       <div className='wishlist-card-content'>
         <h4 className='wishlist-card-title'>
-          <AlbumLink artist={item.artist} album={item.title} />
+          <AlbumLink
+            artist={item.artist}
+            album={item.title}
+            releaseId={item.releaseId}
+          />
         </h4>
         <p className='wishlist-card-artist'>
           <ArtistCreditLinks credit={item.artist} />

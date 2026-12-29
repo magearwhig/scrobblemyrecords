@@ -247,7 +247,7 @@ describe('discogsAlbumPlays (an album named the Discogs way)', () => {
     })),
   });
 
-  it('falls back to edition spellings only when the name itself was never played', async () => {
+  it('counts edition spellings together, whether or not the name itself was played', async () => {
     const onlyDeluxe = await service({
       'band|album (deluxe edition)': played(2),
     }).readModel();
@@ -260,9 +260,8 @@ describe('discogsAlbumPlays (an album named the Discogs way)', () => {
       playCount: 2,
       matchType: 'fuzzy',
     });
-    // Played under its own name: that album, as before
     expect(both.discogsAlbumPlays('Band', 'Album')).toMatchObject({
-      playCount: 1,
+      playCount: 3,
       matchType: 'exact',
     });
   });
@@ -401,5 +400,250 @@ describe('a merged album owned through a respelled version', () => {
     expect(
       model.discogsAlbumPlayList('The Rosebuds', 'The Rosebuds Make Out').plays
     ).toHaveLength(4);
+  });
+});
+
+describe("a record you don't own counts what it would once you buy it", () => {
+  const realFuzzyKey = new ScrobbleHistoryStorage({} as FileStorage);
+  let clock = 0;
+  const played = (count: number, track = 'Song') => {
+    const plays = Array.from({ length: count }, () => ({
+      timestamp: ++clock,
+      track,
+    }));
+    return { lastPlayed: clock, playCount: count, plays };
+  };
+  const link = (
+    [historyArtist, historyAlbum]: [string, string],
+    [collectionArtist, collectionAlbum]: [string, string],
+    collectionId = 0
+  ): AlbumMapping => ({
+    historyArtist,
+    historyAlbum,
+    collectionArtist,
+    collectionAlbum,
+    collectionId,
+    createdAt: 1,
+  });
+  const move = (
+    from: [string, string, string],
+    to: [string, string, string]
+  ) => ({
+    historyArtist: from[0],
+    historyAlbum: from[1],
+    historyTrack: from[2],
+    cacheArtist: to[0],
+    cacheAlbum: to[1],
+    cacheTrack: to[2],
+    createdAt: 1,
+  });
+
+  const serviceOf = (
+    albums: ScrobbleHistoryIndex['albums'],
+    albumMappings: AlbumMapping[] = [],
+    trackMappings: ReturnType<typeof move>[] = []
+  ) => {
+    const s = new PlayIdentityService({
+      getIndex: jest
+        .fn()
+        .mockResolvedValue({ ...index, albums, unresolved: {} }),
+      fuzzyNormalizeKey: (artist: string, album: string) =>
+        realFuzzyKey.fuzzyNormalizeKey(artist, album),
+    } as unknown as ScrobbleHistoryStorage);
+    s.setMappingService({
+      getAllAlbumMappings: jest.fn().mockResolvedValue(albumMappings),
+    });
+    s.setTrackMappingService(
+      new TrackMappingService({
+        readJSON: jest
+          .fn()
+          .mockResolvedValue({ schemaVersion: 1, mappings: trackMappings }),
+        writeJSONWithBackup: jest.fn(),
+      } as unknown as FileStorage)
+    );
+    return s;
+  };
+
+  /** The want's count, checked against the same record once it's owned */
+  const countAsWanted = async (
+    s: PlayIdentityService,
+    artist: string,
+    title: string,
+    owned: CollectionItem[] = []
+  ) => {
+    const wanted = (await s.readModel(owned)).discogsAlbumPlayList(
+      artist,
+      title
+    );
+    const record = item(1, artist, title);
+    const bought = (await s.readModel([...owned, record])).recordResolvedPlays(
+      record
+    );
+    const times = (plays: Array<{ timestamp: number }>) =>
+      plays.map(p => p.timestamp).sort((a, b) => a - b);
+    expect(times(wanted.plays)).toEqual(times(bought));
+    return wanted.plays.length;
+  };
+
+  it.each([
+    [
+      'The Oranges Band',
+      'The World & Everything In It',
+      ['the oranges band|the world & everything in it', 2],
+      ['the oranges band|the world and everything in it', 60],
+    ],
+    [
+      'Harvey Danger (2)',
+      'Little By Little...',
+      ['harvey danger|little by little', 19],
+      ['harvey danger|little by little... deluxe edition', 14],
+    ],
+    [
+      'Lift To Experience',
+      'The Texas-Jerusalem Crossroads',
+      ['lift to experience|the texas-jerusalem crossroads', 12],
+      ['lift to experience|the texas jerusalem crossroads - disc 1', 1],
+    ],
+    [
+      'Method Man & Redman',
+      'Blackout!',
+      ['method man|blackout!', 9],
+      ['method man & redman|blackout!', 0],
+    ],
+    [
+      'Ben Nichols, Rick Steff',
+      'Lucero Unplugged',
+      ['ben nichols|lucero unplugged', 4],
+      ['ben nichols|the last pale light in the west', 0],
+    ],
+    [
+      'Grimace Federation, Aesop Rock',
+      'The Measure in Mixture',
+      ['grimace federation|the measure in mixture', 8],
+      ['aesop rock|none shall pass', 0],
+    ],
+  ] as Array<[string, string, [string, number], [string, number]]>)(
+    '%s - %s',
+    async (artist, title, first, second) => {
+      const albums = Object.fromEntries(
+        [first, second]
+          .filter(([, count]) => count > 0)
+          .map(([name, count]) => [name, played(count)])
+      );
+
+      expect(await countAsWanted(serviceOf(albums), artist, title)).toBe(
+        first[1] + second[1]
+      );
+    }
+  );
+
+  it('counts plays once when an exact, an edition and a credit name all match', async () => {
+    const s = serviceOf({
+      'a, b|title': played(1),
+      'a, b|title (deluxe edition)': played(2),
+      'a|title': played(4),
+      'b|title': played(8),
+    });
+
+    expect(await countAsWanted(s, 'A, B', 'Title')).toBe(15);
+  });
+
+  it('counts two plays at the same second', async () => {
+    const twice = {
+      lastPlayed: 5,
+      playCount: 2,
+      plays: [
+        { timestamp: 5, track: 'One' },
+        { timestamp: 5, track: 'Two' },
+      ],
+    };
+
+    expect(
+      await countAsWanted(
+        serviceOf({ 'band|album (remastered)': twice }),
+        'Band',
+        'Album'
+      )
+    ).toBe(2);
+  });
+
+  it('takes only the matching edition of an album merged into another', async () => {
+    const s = serviceOf(
+      {
+        'band|first (deluxe edition)': played(2),
+        'band|anthology': played(10),
+      },
+      [link(['band', 'first (deluxe edition)'], ['Band', 'Anthology'])]
+    );
+
+    expect(await countAsWanted(s, 'Band', 'First')).toBe(2);
+  });
+
+  it('leaves plays linked to a record you own with that record', async () => {
+    const owned = item(7, 'A', 'Box Set');
+    const s = serviceOf({ 'a|title': played(3), 'b|title': played(1) }, [
+      link(['a', 'title'], ['A', 'Box Set'], 7),
+    ]);
+
+    expect(await countAsWanted(s, 'A, B', 'Title', [owned])).toBe(1);
+  });
+
+  it("leaves another record's linked plays even when only a Discogs number differs", async () => {
+    const owned = item(7, 'A, B', 'Box Set');
+    const s = serviceOf(
+      {
+        'a (2), b|first': played(1),
+        'a, b|first': played(1),
+        'a, b|box set': played(1),
+      },
+      [link(['A, B', 'First'], ['A, B', 'Box Set'], 7)]
+    );
+
+    expect(await countAsWanted(s, 'A (2), B', 'First', [owned])).toBe(1);
+  });
+
+  it('takes plays another record only has by a looser match', async () => {
+    const owned = item(7, 'Band', 'Anthology');
+    const s = serviceOf({ 'band|first (deluxe)': played(1) }, [
+      link(['band', 'first (deluxe)'], ['Band', 'Anthology (Deluxe)']),
+    ]);
+
+    expect(await countAsWanted(s, 'Band', 'First', [owned])).toBe(1);
+  });
+
+  it('follows track mappings: moved-in plays count, moved-out plays do not', async () => {
+    const s = serviceOf(
+      { 'band|singles': played(3, 'Hit'), 'band|album': played(2, 'Other') },
+      [],
+      [
+        move(['band', 'singles', 'Hit'], ['band', 'album (deluxe)', 'Hit']),
+        move(['band', 'album', 'Other'], ['band', 'live', 'Other']),
+      ]
+    );
+
+    expect(await countAsWanted(s, 'Band', 'Album')).toBe(3);
+    expect(await countAsWanted(s, 'Band', 'Singles')).toBe(0);
+  });
+
+  it('counts a merged album one of whose versions is spelled like the record', async () => {
+    const s = serviceOf({ 'the rosebuds|therosebudsmakeout': played(4) }, [
+      link(
+        ['the rosebuds', 'therosebudsmakeout'],
+        ['the rosebuds', 'make out']
+      ),
+    ]);
+
+    expect(
+      await countAsWanted(s, 'The Rosebuds', 'The Rosebuds Make Out')
+    ).toBe(4);
+  });
+
+  it('an owned record with no plays has none', async () => {
+    const owned = item(7, 'Band', 'Album');
+    const s = serviceOf({ 'band|other': played(3) });
+
+    expect(
+      (await s.readModel([owned])).discogsAlbumPlays('Band', 'Album')
+    ).toEqual({ playCount: 0, lastPlayed: null, matchType: 'none' });
   });
 });

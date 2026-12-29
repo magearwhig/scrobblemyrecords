@@ -114,9 +114,9 @@ describe('WishlistPriorityService', () => {
       want(3, 0, 'No Master'),
     ];
     const { unranked } = await service.getSnapshot();
-    expect(unranked.map(r => [r.key, r.wantIds])).toEqual([
-      ['master:100', [1, 2]],
-      ['release:30', [3]],
+    expect(unranked.map(r => [r.key, r.wantIds, r.releaseId])).toEqual([
+      ['master:100', [1, 2], 10],
+      ['release:30', [3], 30],
     ]);
   });
 

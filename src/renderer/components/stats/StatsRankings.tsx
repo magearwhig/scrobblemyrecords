@@ -13,6 +13,7 @@ import { getApiService } from '../../services/api';
 import { statsApi } from '../../services/statsApi';
 import { createLogger } from '../../utils/logger';
 
+import { GenreNote, GenreSelect, useGenreSummary } from './GenreFilter';
 import { Period, PeriodSelector } from './PeriodSelector';
 import { withAlbumCovers, withArtistImages } from './rankingImages';
 import { rankingsHref } from './rankingLinks';
@@ -35,13 +36,15 @@ const SUBJECTS: Array<{ value: Subject; label: string }> = [
 
 /**
  * The Stats page's rankings: top albums, labels, artists and tracks for one
- * period, chosen once for all four. On a narrow screen one list shows at a
+ * period and genre, chosen once for all four. On a narrow screen one list shows at a
  * time. Rankings over time sit behind a button, so their data only loads
  * when asked for.
  */
 export const StatsRankings: React.FC = () => {
   const [period, setPeriod] = useState<Period>('month');
   const [dateRange, setDateRange] = useState<DateRange | undefined>();
+  const [genre, setGenre] = useState<string | undefined>();
+  const genreSummary = useGenreSummary(period, dateRange, genre);
   const [subject, setSubject] = useState<Subject>('albums');
   const [albums, setAlbums] = useState<AlbumPlayCount[]>([]);
   const [labels, setLabels] = useState<LabelPlayCount[]>([]);
@@ -53,6 +56,7 @@ export const StatsRankings: React.FC = () => {
     artists: true,
     tracks: true,
   });
+  const [failed, setFailed] = useState<Partial<Record<Subject, boolean>>>({});
   const [unresolvedCount, setUnresolvedCount] = useState(0);
   const [showOverTime, setShowOverTime] = useState(false);
 
@@ -60,54 +64,68 @@ export const StatsRankings: React.FC = () => {
   // can't replace them
   const generation = useRef(0);
 
-  const load = useCallback((next: Period, range?: DateRange) => {
-    const request = ++generation.current;
-    const current = () => request === generation.current;
-    setLoading({ albums: true, labels: true, artists: true, tracks: true });
-    const done = (which: Subject) => {
-      if (current()) setLoading(prev => ({ ...prev, [which]: false }));
-    };
-    const fail = (which: Subject) => (err: unknown) => {
-      logger.error(`Failed to load top ${which}`, err);
-    };
+  const load = useCallback(
+    (next: Period, range?: DateRange, inGenre?: string) => {
+      const request = ++generation.current;
+      const current = () => request === generation.current;
+      setLoading({ albums: true, labels: true, artists: true, tracks: true });
+      const done = (which: Subject) => {
+        if (current()) setLoading(prev => ({ ...prev, [which]: false }));
+      };
+      const fail = (which: Subject) => (err: unknown) => {
+        logger.error(`Failed to load top ${which}`, err);
+        if (current()) setFailed(prev => ({ ...prev, [which]: true }));
+      };
+      // The rows of another period or genre never stand in for these
+      setFailed({});
+      setAlbums([]);
+      setLabels([]);
+      setArtists([]);
+      setTracks([]);
 
-    statsApi
-      .getTopAlbums(next, LIST_LENGTH, range)
-      .then(res => {
-        if (!current() || !res.success || !res.data) return;
-        setAlbums(res.data);
-        void withAlbumCovers(res.data).then(withCovers => {
-          if (current()) setAlbums(withCovers);
-        });
-      })
-      .catch(fail('albums'))
-      .finally(() => done('albums'));
-    statsApi
-      .getTopLabels(next, LIST_LENGTH, range)
-      .then(res => {
-        if (current() && res.success && res.data) setLabels(res.data);
-      })
-      .catch(fail('labels'))
-      .finally(() => done('labels'));
-    statsApi
-      .getTopArtists(next, LIST_LENGTH, range)
-      .then(res => {
-        if (!current() || !res.success || !res.data) return;
-        setArtists(res.data);
-        void withArtistImages(res.data).then(withImages => {
-          if (current()) setArtists(withImages);
-        });
-      })
-      .catch(fail('artists'))
-      .finally(() => done('artists'));
-    statsApi
-      .getTopTracks(next, LIST_LENGTH, range)
-      .then(res => {
-        if (current() && res.success && res.data) setTracks(res.data);
-      })
-      .catch(fail('tracks'))
-      .finally(() => done('tracks'));
-  }, []);
+      statsApi
+        .getTopAlbums(next, LIST_LENGTH, range, inGenre)
+        .then(res => {
+          if (!res.success || !res.data) return fail('albums')(res.error);
+          if (!current()) return;
+          setAlbums(res.data);
+          void withAlbumCovers(res.data).then(withCovers => {
+            if (current()) setAlbums(withCovers);
+          });
+        })
+        .catch(fail('albums'))
+        .finally(() => done('albums'));
+      statsApi
+        .getTopLabels(next, LIST_LENGTH, range, inGenre)
+        .then(res => {
+          if (!res.success || !res.data) return fail('labels')(res.error);
+          if (current()) setLabels(res.data);
+        })
+        .catch(fail('labels'))
+        .finally(() => done('labels'));
+      statsApi
+        .getTopArtists(next, LIST_LENGTH, range, inGenre)
+        .then(res => {
+          if (!res.success || !res.data) return fail('artists')(res.error);
+          if (!current()) return;
+          setArtists(res.data);
+          void withArtistImages(res.data).then(withImages => {
+            if (current()) setArtists(withImages);
+          });
+        })
+        .catch(fail('artists'))
+        .finally(() => done('artists'));
+      statsApi
+        .getTopTracks(next, LIST_LENGTH, range, inGenre)
+        .then(res => {
+          if (!res.success || !res.data) return fail('tracks')(res.error);
+          if (current()) setTracks(res.data);
+        })
+        .catch(fail('tracks'))
+        .finally(() => done('tracks'));
+    },
+    []
+  );
 
   useEffect(() => {
     const requests = generation;
@@ -132,9 +150,17 @@ export const StatsRankings: React.FC = () => {
     (next: Period, range?: DateRange) => {
       setPeriod(next);
       setDateRange(range);
-      load(next, range);
+      load(next, range, genre);
     },
-    [load]
+    [load, genre]
+  );
+
+  const handleGenreChange = useCallback(
+    (next: string | undefined) => {
+      setGenre(next);
+      load(period, dateRange, next);
+    },
+    [load, period, dateRange]
   );
 
   const listClass = (which: Subject) =>
@@ -159,6 +185,11 @@ export const StatsRankings: React.FC = () => {
               ))}
             </select>
           </label>
+          <GenreSelect
+            genre={genre}
+            onChange={handleGenreChange}
+            summary={genreSummary}
+          />
           <PeriodSelector
             currentPeriod={period}
             onPeriodChange={handlePeriodChange}
@@ -168,14 +199,17 @@ export const StatsRankings: React.FC = () => {
         </div>
       </div>
 
+      {genre && <GenreNote summary={genreSummary} />}
+
       <div className='stats-rankings-grid'>
         <div className={listClass('albums')}>
           <TopList
             title='Top Albums'
             type='albums'
             data={albums}
-            viewAllHref={rankingsHref('albums', period, dateRange)}
+            viewAllHref={rankingsHref('albums', period, dateRange, 1, genre)}
             loading={loading.albums}
+            failed={failed.albums}
           />
         </div>
         <div className={listClass('labels')}>
@@ -183,8 +217,9 @@ export const StatsRankings: React.FC = () => {
             title='Top Labels'
             type='labels'
             data={labels}
-            viewAllHref={rankingsHref('labels', period, dateRange)}
+            viewAllHref={rankingsHref('labels', period, dateRange, 1, genre)}
             loading={loading.labels}
+            failed={failed.labels}
           />
         </div>
         <div className={listClass('artists')}>
@@ -192,8 +227,9 @@ export const StatsRankings: React.FC = () => {
             title='Top Artists'
             type='artists'
             data={artists}
-            viewAllHref={rankingsHref('artists', period, dateRange)}
+            viewAllHref={rankingsHref('artists', period, dateRange, 1, genre)}
             loading={loading.artists}
+            failed={failed.artists}
           />
         </div>
         <div className={listClass('tracks')}>
@@ -201,8 +237,9 @@ export const StatsRankings: React.FC = () => {
             title='Top Tracks'
             type='tracks'
             data={tracks}
-            viewAllHref={rankingsHref('tracks', period, dateRange)}
+            viewAllHref={rankingsHref('tracks', period, dateRange, 1, genre)}
             loading={loading.tracks}
+            failed={failed.tracks}
           />
         </div>
       </div>

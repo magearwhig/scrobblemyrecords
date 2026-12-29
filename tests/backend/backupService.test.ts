@@ -917,6 +917,37 @@ describe('BackupService', () => {
       ]);
     });
 
+    it('backs up and restores the genres you set', async () => {
+      const FILE = 'mappings/genre-overrides.json';
+      const artist = { artist: 'WHY?', genres: ['Hip Hop'], setAt: 10 };
+      const album = { ...artist, album: 'Aokohio', genres: ['Rock'] };
+      await fileStorage.writeJSON(FILE, {
+        schemaVersion: 1,
+        overrides: [artist, album],
+      });
+      const read = async () =>
+        (await fileStorage.readJSON<{ overrides: object[] }>(FILE))!.overrides;
+
+      expect((await service.getBackupPreview()).genreOverridesCount).toBe(2);
+      const backupJson = await service.exportBackup({
+        includeCredentials: false,
+      });
+      const newer = { ...artist, artist: 'why?', genres: ['Pop'], setAt: 50 };
+      await fileStorage.writeJSON(FILE, {
+        schemaVersion: 1,
+        overrides: [newer],
+      });
+      expect(
+        (await service.previewImport(backupJson)).summary.genreOverrides
+      ).toEqual({ new: 1, existing: 1 });
+
+      await service.importBackup(backupJson, { mode: 'merge' });
+      expect(await read()).toEqual([newer, album]);
+
+      await service.importBackup(backupJson, { mode: 'replace' });
+      expect(await read()).toEqual([artist, album]);
+    });
+
     it('backs up and restores Data Quality: ignored issues and applied fixes', async () => {
       const IGNORED = 'data-quality/ignored.json';
       const JOURNAL = 'data-quality/journal.json';

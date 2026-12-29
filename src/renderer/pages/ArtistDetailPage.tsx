@@ -5,6 +5,7 @@ import './ArtistDetailPage.page.css';
 
 import { ArtistDetailResponse } from '../../shared/types';
 import AlbumLink from '../components/AlbumLink';
+import GenreLine from '../components/GenreLine';
 import ListenedTracks from '../components/ListenedTracks';
 import PlayTrendChart from '../components/PlayTrendChart';
 import { AlbumListeningArc } from '../components/stats/AlbumListeningArc';
@@ -399,6 +400,7 @@ const ArtistDetailPage: React.FC = () => {
         )}
         <div className='detail-page-info'>
           <h1 className='detail-page-title'>{data.artist}</h1>
+          <GenreLine artist={data.artist} />
           <p className='detail-page-meta'>
             {data.totalPlayCount.toLocaleString()} total scrobbles
             {firstPlayedDisplay && (

@@ -83,6 +83,16 @@ describe('WishlistItemCard', () => {
     expect(screen.getByText('Radiohead')).toBeInTheDocument();
   });
 
+  it('opens the record page, which counts plays the way the card does', () => {
+    render(<WishlistItemCard {...defaultProps} />);
+
+    expect(
+      screen
+        .getByRole('link', { name: 'View record details for OK Computer' })
+        .getAttribute('href')
+    ).toMatch(/^#release-details\?id=789&/);
+  });
+
   it('renders cover image when available', () => {
     // Act
     render(<WishlistItemCard {...defaultProps} />);

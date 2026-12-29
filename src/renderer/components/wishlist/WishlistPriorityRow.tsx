@@ -145,6 +145,7 @@ const WishlistPriorityRow: React.FC<WishlistPriorityRowProps> = ({
         <AlbumLink
           artist={record.artist}
           album={record.title}
+          releaseId={record.releaseId}
           className='wishlist-priority-title'
         />
         <span className='wishlist-priority-artist'>

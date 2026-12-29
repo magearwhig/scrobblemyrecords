@@ -396,8 +396,8 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
     [api, playCounts, getPlayCountKey]
   );
 
-  // Fetch play counts eagerly on load for all wishlist items
-  // Also include local monitored items when toggle is on
+  // Fetch play counts eagerly on load for all wishlist items, and monitored
+  // albums: their saved count is from the day they were added
   useEffect(() => {
     const albums: AlbumIdentifier[] = [];
 
@@ -406,17 +406,14 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
       albums.push({ artist: item.artist, title: item.title });
     }
 
-    // Add local monitored items if toggle is on
-    if (includeMonitored) {
-      for (const item of localWantItems) {
-        albums.push({ artist: item.artist, title: item.album });
-      }
+    for (const item of localWantItems) {
+      albums.push({ artist: item.artist, title: item.album });
     }
 
     if (albums.length > 0) {
       fetchPlayCounts(albums);
     }
-  }, [items, localWantItems, includeMonitored, fetchPlayCounts]);
+  }, [items, localWantItems, fetchPlayCounts]);
 
   // Ask for the record store order when it's chosen, and again when the
   // wishlist changes. A reply for an older list, another sort or a page
@@ -722,6 +719,11 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
       !onHipHopShelf.slice(firstOther).includes(true)
     );
   }, [sortBy, storeOrder, storeHipHop, filteredItems, localWantItems]);
+
+  /** A monitored album's plays now; the saved count until they load */
+  const localWantPlays = (item: LocalWantItem) =>
+    playCounts.get(getPlayCountKey(item.artist, item.album))?.playCount ??
+    item.playCount;
 
   const filteredLocalWantItems = useMemo(
     () => localWantItems.filter(item => matchesSearch(item.artist, item.album)),
@@ -1289,9 +1291,10 @@ const WishlistPage: React.FC<WishlistPageProps> = ({ embedded = false }) => {
                       <span className='wishlist-card-date'>
                         Added: {new Date(item.addedAt).toLocaleDateString()}
                       </span>
-                      {item.playCount > 0 && (
+                      {localWantPlays(item) > 0 && (
                         <span className='wishlist-card-plays'>
-                          {item.playCount} plays
+                          {localWantPlays(item)}{' '}
+                          {localWantPlays(item) === 1 ? 'play' : 'plays'}
                         </span>
                       )}
                     </div>
