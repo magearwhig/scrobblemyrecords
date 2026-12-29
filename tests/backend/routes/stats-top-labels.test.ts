@@ -93,4 +93,51 @@ describe('GET /api/v1/stats/top/labels/:period', () => {
     ).toBe(400);
     expect(statsService.getTopLabels).not.toHaveBeenCalled();
   });
+
+  it('passes a genre on to every list, and refuses one Discogs lacks', async () => {
+    statsService.getTopArtists = jest.fn().mockResolvedValue([]);
+    statsService.getTopAlbums = jest.fn().mockResolvedValue([]);
+    statsService.getTopTracks = jest.fn().mockResolvedValue([]);
+
+    for (const type of ['labels', 'artists', 'albums', 'tracks']) {
+      const url = `/api/v1/stats/top/${type}/year?genre=`;
+      expect((await request(app).get(`${url}Hip%20Hop`)).status).toBe(200);
+      expect((await request(app).get(`${url}Nope`)).status).toBe(400);
+    }
+
+    expect(statsService.getTopLabels.mock.calls[0][3]).toMatchObject({
+      genre: 'Hip Hop',
+    });
+    for (const call of [
+      statsService.getTopArtists,
+      statsService.getTopAlbums,
+      statsService.getTopTracks,
+    ]) {
+      expect(call).toHaveBeenCalledTimes(1);
+      const args: unknown[] = jest.mocked(call).mock.calls[0];
+      expect(args[args.length - 1]).toBe('Hip Hop');
+    }
+  });
+
+  it("splits a period's plays into genres", async () => {
+    const summary = {
+      genres: [{ genre: 'Rock', playCount: 3 }],
+      totalPlays: 4,
+      unknownPlays: 1,
+      pendingArtists: 1,
+    };
+    statsService.getGenreSummary = jest.fn().mockResolvedValue(summary);
+
+    const res = await request(app).get(
+      '/api/v1/stats/top/genres/custom?startDate=10&endDate=20'
+    );
+
+    expect(res.body).toEqual({ success: true, data: summary });
+    expect(statsService.getGenreSummary).toHaveBeenCalledWith('custom', 10, 20);
+    for (const path of ['decade', 'custom']) {
+      expect(
+        (await request(app).get(`/api/v1/stats/top/genres/${path}`)).status
+      ).toBe(400);
+    }
+  });
 });

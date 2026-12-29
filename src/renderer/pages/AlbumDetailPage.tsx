@@ -15,6 +15,7 @@ import ArtistCreditLinks from '../components/ArtistCreditLinks';
 import ArtistLink from '../components/ArtistLink';
 import CoverImage from '../components/CoverImage';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
+import GenreLine from '../components/GenreLine';
 import ListenedTracks from '../components/ListenedTracks';
 import OwnedAlbumLabelLine from '../components/OwnedAlbumLabelLine';
 import { AlbumListeningArc } from '../components/stats/AlbumListeningArc';
@@ -456,6 +457,9 @@ const AlbumDetailPage: React.FC = () => {
             <OwnedAlbumLabelLine
               recordLabels={data.records.map(record => record.label)}
             />
+          )}
+          {albumInfo && (
+            <GenreLine artist={albumInfo.artist} album={albumInfo.album} />
           )}
           <p className='detail-page-meta'>
             {data.playCount.toLocaleString()}{' '}

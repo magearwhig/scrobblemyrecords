@@ -147,6 +147,7 @@ export class FileStorage {
     'wishlist/pressing-prices.json',
     'releases/collection-artists-cache.json',
     'cache/artist-tags.json',
+    'cache/artist-genre-tags.json',
     'collection-analytics/value-cache.json',
     'sellers/inventory-cache/', // trailing slash = directory prefix
   ];

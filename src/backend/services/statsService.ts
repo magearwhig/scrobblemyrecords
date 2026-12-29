@@ -23,6 +23,7 @@ import {
   EmergingFavoritesResult,
   ForgottenArtist,
   ForgottenTrack,
+  GenreSummary,
   HistoryAlbumRow,
   HistoryArtistRow,
   HistoryListPage,
@@ -89,6 +90,8 @@ import {
   findForgottenArtists,
   withoutSpellings,
 } from './forgottenArtists';
+import type { GenreSubject } from './genres/genreResolver';
+import type { GenreLookupCandidate, GenreService } from './genres/genreService';
 import { MappingService } from './mappingService';
 import { loadAlbumMappings } from './mergedAlbumHistory';
 import { PlayIdentity, PlayIdentityResolver } from './playIdentity';
@@ -114,6 +117,17 @@ const AVG_TRACK_DURATION_SECONDS = 210;
  * are grouped), so caches built by older code are recomputed.
  */
 const WARM_CACHE_VERSION = 14;
+
+/** The periods a ranking can cover ('custom' with start and end dates) */
+export type RankingPeriod =
+  | 'week'
+  | 'month'
+  | 'year'
+  | 'all'
+  | 'days30'
+  | 'days90'
+  | 'days365'
+  | 'custom';
 
 /**
  * A page of a Stats ranking (its "View all" list): rows from `offset`; the
@@ -180,6 +194,7 @@ export class StatsService {
     Map<string, Promise<unknown[]>>
   >();
   private albumLabelService: Pick<AlbumLabelService, 'getAll'> | null = null;
+  private genreService: Pick<GenreService, 'resolver'> | null = null;
   private compoundArtistMappingService: CompoundArtistMappingServiceLike | null =
     null;
   private logger = createLogger('StatsService');
@@ -304,10 +319,131 @@ export class StatsService {
     album: string | null,
     track: string | undefined
   ): readonly string[] {
-    if (track) return identity.play(artist, album, track).artistKeys;
+    return this.resolvePlay(identity, artist, album, track).artistKeys;
+  }
+
+  /** What a history play is; an entry's play can lack its track name */
+  private resolvePlay(
+    identity: PlayIdentityResolver,
+    artist: string,
+    album: string | null,
+    track: string | undefined
+  ): GenreSubject {
+    if (track) return identity.play(artist, album, track);
     return album === null
-      ? identity.artistKeysOf(artist)
-      : identity.album(artist, album).artistKeys;
+      ? { artistKeys: identity.artistKeysOf(artist), albumKey: null }
+      : identity.album(artist, album);
+  }
+
+  /** Genres of plays, for genre-filtered rankings (services/genres) */
+  setGenreService(service: Pick<GenreService, 'resolver'>): void {
+    this.genreService = service;
+  }
+
+  /**
+   * Whether a resolved play counts in a genre; every play without one.
+   * Resolve plays with this collection, so ownership is known.
+   */
+  private async genreFilter(
+    genre: string | undefined,
+    collection: CollectionItem[]
+  ): Promise<(play: GenreSubject) => boolean> {
+    if (genre === undefined) return () => true;
+    const genres = await this.genreService?.resolver(collection);
+    return play => genres?.of(play)?.genres.includes(genre) ?? false;
+  }
+
+  /** How the plays of a period split into genres (see GenreSummary) */
+  async getGenreSummary(
+    period: RankingPeriod,
+    startDate?: number,
+    endDate?: number
+  ): Promise<GenreSummary> {
+    const summary: GenreSummary = {
+      genres: [],
+      totalPlays: 0,
+      unknownPlays: 0,
+      pendingArtists: 0,
+    };
+    const index = await this.historyStorage.getIndex();
+    if (!index || !this.genreService) return summary;
+    const custom =
+      period === 'custom' && startDate !== undefined && endDate !== undefined;
+    const start = custom ? startDate : this.getPeriodCutoff(period);
+    const end = custom ? endDate : Date.now() / 1000;
+
+    const collection = await this.ownedCollection();
+    const identity = await this.createPlayIdentity(collection);
+    const resolver = await this.genreService.resolver(collection);
+    const counts = new Map<string, number>();
+    const pending = new Set<string>();
+    for (const { artist, album, entry } of listeningEntries(index)) {
+      for (const { timestamp, track } of entry.plays) {
+        if (timestamp < start || timestamp > end) continue;
+        summary.totalPlays++;
+        const play = this.resolvePlay(identity, artist, album, track);
+        const info = resolver.of(play);
+        for (const genre of info?.genres ?? []) {
+          counts.set(genre, (counts.get(genre) ?? 0) + 1);
+        }
+        if (info) continue;
+        summary.unknownPlays++;
+        for (const key of play.artistKeys) {
+          if (resolver.needsTags(key) && !resolver.lookedUp(key)) {
+            pending.add(key);
+          }
+        }
+      }
+    }
+    summary.genres = Array.from(counts, ([genre, playCount]) => ({
+      genre,
+      playCount,
+    })).sort(
+      (a, b) => b.playCount - a.playCount || a.genre.localeCompare(b.genre)
+    );
+    summary.pendingArtists = pending.size;
+    return summary;
+  }
+
+  /**
+   * Artists whose Last.fm tags would tell their genre: ones you own no
+   * records by, or too few to say. Asked for by the name most of their plays
+   * were scrobbled under.
+   */
+  async getGenreLookupCandidates(): Promise<GenreLookupCandidate[]> {
+    const index = await this.historyStorage.getIndex();
+    if (!index || !this.genreService) return [];
+    const collection = await this.ownedCollection();
+    const identity = await this.createPlayIdentity(collection);
+    const genres = await this.genreService.resolver(collection);
+    const artists = new Map<
+      string,
+      { playCount: number; names: Map<string, number> }
+    >();
+    for (const { artist, album, entry } of listeningEntries(index)) {
+      for (const { track } of entry.plays) {
+        const { artistKeys } = this.resolvePlay(identity, artist, album, track);
+        for (const key of artistKeys) {
+          if (!genres.needsTags(key)) continue;
+          const row = artists.get(key) ?? { playCount: 0, names: new Map() };
+          row.playCount++;
+          // Not a collaboration's credit, nor another artist a play moved from
+          const own = identity.artistKeysOf(artist);
+          const isName = own.length === 1 && own[0] === key;
+          const name = isName ? artist : key;
+          row.names.set(name, (row.names.get(name) ?? 0) + (isName ? 1 : 0));
+          artists.set(key, row);
+        }
+      }
+    }
+    return Array.from(artists, ([artistKey, { playCount, names }]) => ({
+      artistKey,
+      name: Array.from(names).sort((a, b) => b[1] - a[1])[0][0],
+      playCount,
+    })).sort(
+      (a, b) =>
+        b.playCount - a.playCount || a.artistKey.localeCompare(b.artistKey)
+    );
   }
 
   /**
@@ -1055,25 +1191,19 @@ export class StatsService {
    * Get top artists for a time period or custom date range
    */
   async getTopArtists(
-    period:
-      | 'week'
-      | 'month'
-      | 'year'
-      | 'all'
-      | 'days30'
-      | 'days90'
-      | 'days365'
-      | 'custom',
+    period: RankingPeriod,
     limit: number = 10,
     startDate?: number,
     endDate?: number,
-    page?: RankingPage
+    page?: RankingPage,
+    genre?: string
   ): Promise<ArtistPlayCount[]> {
     // Serve from warm cache for standard periods at default limit
     if (
       (period === 'month' || period === 'year' || period === 'all') &&
       limit === 10 &&
       !page &&
+      genre === undefined &&
       startDate === undefined &&
       endDate === undefined
     ) {
@@ -1108,9 +1238,9 @@ export class StatsService {
     // for (play identity: a track mapping can move a play to another artist,
     // and a split credit or split record counts for each of its artists).
     // Unresolved plays count: the artist is known.
-    const identity = await this.createPlayIdentity(
-      await this.ownedCollection()
-    );
+    const collection = await this.ownedCollection();
+    const identity = await this.createPlayIdentity(collection);
+    const inGenre = await this.genreFilter(genre, collection);
     const artistCounts = new Map<string, number>();
 
     for (const { artist, album, entry } of listeningEntries(index)) {
@@ -1118,12 +1248,9 @@ export class StatsService {
         if (play.timestamp < cutoffTimestamp || play.timestamp > endTimestamp) {
           continue;
         }
-        for (const key of this.playArtistKeys(
-          identity,
-          artist,
-          album,
-          play.track
-        )) {
+        const target = this.resolvePlay(identity, artist, album, play.track);
+        if (!inGenre(target)) continue;
+        for (const key of target.artistKeys) {
           artistCounts.set(key, (artistCounts.get(key) || 0) + 1);
         }
       }
@@ -1147,26 +1274,20 @@ export class StatsService {
    * Get top albums for a time period or custom date range
    */
   async getTopAlbums(
-    period:
-      | 'week'
-      | 'month'
-      | 'year'
-      | 'all'
-      | 'days30'
-      | 'days90'
-      | 'days365'
-      | 'custom',
+    period: RankingPeriod,
     limit: number = 10,
     startDate?: number,
     endDate?: number,
     collection?: CollectionItem[],
-    page?: RankingPage
+    page?: RankingPage,
+    genre?: string
   ): Promise<AlbumPlayCount[]> {
     // Serve from warm cache for standard periods at default limit (without collection enrichment)
     if (
       (period === 'month' || period === 'year' || period === 'all') &&
       limit === 10 &&
       !page &&
+      genre === undefined &&
       startDate === undefined &&
       endDate === undefined &&
       !collection
@@ -1201,7 +1322,12 @@ export class StatsService {
     // Count plays per album in the period by play identity: versions merged
     // by album mappings are one album, a play a track mapping moves counts on
     // the album it moved to, and the album shows under its most-played artist
-    const identity = await this.createPlayIdentity(collection ?? []);
+    const items =
+      genre === undefined
+        ? (collection ?? [])
+        : await this.ownedCollection(collection);
+    const identity = await this.createPlayIdentity(items);
+    const inGenre = await this.genreFilter(genre, items);
     const albumCounts = new Map<
       string,
       {
@@ -1223,6 +1349,7 @@ export class StatsService {
           ? identity.play(artist, album, play.track)
           : identity.album(artist, album);
         if (target.album === null || target.albumKey === null) continue;
+        if (!inGenre(target)) continue;
         const existing = albumCounts.get(target.albumKey);
         if (existing) {
           existing.playCount++;
@@ -1313,25 +1440,19 @@ export class StatsService {
    * Get top tracks for a time period or custom date range
    */
   async getTopTracks(
-    period:
-      | 'week'
-      | 'month'
-      | 'year'
-      | 'all'
-      | 'days30'
-      | 'days90'
-      | 'days365'
-      | 'custom',
+    period: RankingPeriod,
     limit: number = 10,
     startDate?: number,
     endDate?: number,
-    page?: RankingPage
+    page?: RankingPage,
+    genre?: string
   ): Promise<TrackPlayCount[]> {
     // Serve from warm cache for standard periods at default limit
     if (
       (period === 'month' || period === 'year' || period === 'all') &&
       limit === 10 &&
       !page &&
+      genre === undefined &&
       startDate === undefined &&
       endDate === undefined
     ) {
@@ -1364,7 +1485,10 @@ export class StatsService {
 
     // Count plays per track in the period, after track mappings and merged
     // album versions. Key: normalized "artist|album|track"
-    const identity = await this.createPlayIdentity();
+    // (the collection changes no key here, but says which genre a play is)
+    const collection = genre === undefined ? [] : await this.ownedCollection();
+    const identity = await this.createPlayIdentity(collection);
+    const inGenre = await this.genreFilter(genre, collection);
     const trackCounts = new Map<
       string,
       {
@@ -1386,6 +1510,7 @@ export class StatsService {
           play.track
         ) {
           const target = identity.play(artist, album, play.track);
+          if (!inGenre(target)) continue;
           const trackKey = target.trackKey;
           const existing = trackCounts.get(trackKey);
           if (existing) {
@@ -3222,15 +3347,7 @@ export class StatsService {
    * Placeholder labels ("Not On Label") are left out.
    */
   async getTopLabels(
-    period:
-      | 'week'
-      | 'month'
-      | 'year'
-      | 'all'
-      | 'days30'
-      | 'days90'
-      | 'days365'
-      | 'custom',
+    period: RankingPeriod,
     limit: number,
     collection: CollectionItem[],
     options: {
@@ -3238,6 +3355,7 @@ export class StatsService {
       endDate?: number;
       includeUnowned?: boolean;
       page?: RankingPage;
+      genre?: string;
     } = {}
   ): Promise<LabelPlayCount[]> {
     const custom =
@@ -3249,6 +3367,8 @@ export class StatsService {
 
     const { groups, playsByGroup, unowned } =
       await this.matchCollectionToHistory(collection);
+
+    const inGenre = await this.genreFilter(options.genre, collection);
 
     type Tally = {
       ownedSpellings: Map<string, number>;
@@ -3285,6 +3405,7 @@ export class StatsService {
       const found: Array<{ identity: string; timestamp: number }> = [];
       for (const play of plays) {
         if (play.timestamp < start || play.timestamp > end) continue;
+        if (!inGenre(play)) continue;
         found.push({
           identity: JSON.stringify([
             this.resolveArtistName(play.artist),

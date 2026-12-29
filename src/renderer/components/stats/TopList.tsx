@@ -51,6 +51,8 @@ interface TopListProps {
   onPeriodChange?: (period: Period, dateRange?: DateRange) => void;
   currentPeriod?: Period;
   loading?: boolean;
+  /** The list couldn't be loaded, so no rows doesn't mean no plays */
+  failed?: boolean;
   customDateRange?: DateRange;
   /** Where "View all" goes: the full list for the same period */
   viewAllHref?: string;
@@ -68,6 +70,7 @@ export const TopList: React.FC<TopListProps> = ({
   onPeriodChange,
   currentPeriod,
   loading,
+  failed,
   customDateRange,
   viewAllHref,
   rankOffset = 0,
@@ -124,7 +127,9 @@ export const TopList: React.FC<TopListProps> = ({
           <div className='top-list-loading'>Loading...</div>
         ) : data.length === 0 ? (
           <div className='top-list-empty'>
-            No {getEmptyMessage()} for this period
+            {failed
+              ? 'Could not load this list'
+              : `No ${getEmptyMessage()} for this period`}
           </div>
         ) : (
           <>

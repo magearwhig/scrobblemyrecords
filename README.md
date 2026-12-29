@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8211%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8327%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -277,7 +277,8 @@ Your personalized dashboard showing key metrics and insights at a glance:
 Comprehensive listening statistics and visualizations, most-used first:
 
 - **Overview**: four cards (plays this month, collection coverage, new artists, listening streak) and one line under them with all-time and yearly plays, the next scrobble milestone, estimated listening time (plays times an average track length) and the share scrobbled through this app. Two cards per row on a phone
-- **Rankings**: Top Albums, Labels, Artists and Tracks with one period control for all four (week/month/year/30/90/365 days/all time/custom), cover art, "Owned" badges and Spotify play buttons. On a phone one list shows at a time, picked from a menu. **View all albums / labels / artists / tracks** opens that ranking's whole list, 50 a page, for the same period (custom ranges included); the address keeps the list, period and page
+- **Rankings**: Top Albums, Labels, Artists and Tracks with one period control for all four (week/month/year/30/90/365 days/all time/custom), cover art, "Owned" badges and Spotify play buttons. On a phone one list shows at a time, picked from a menu. **View all albums / labels / artists / tracks** opens that ranking's whole list, 50 a page, for the same period (custom ranges included); the address keeps the list, period, genre and page
+  - **By genre**: pick a genre to see the top albums, labels, artists and tracks within it (hip hop, say), for any period, in the boxes and the full lists. Genres are Discogs' own. A record you own counts by its Discogs genres; one tagged with several keeps those that at least a third of the artist's records share, so a James Blake record tagged Hip Hop too stays Electronic. Albums you don't own, and plays without an album, count as the artist's main genre, from your records by them or else their Last.fm tags (looked up in the background, most played first). A note says how many plays have no known genre. Wrong? **Change genre** on an album or artist page: an artist's covers everything by them except albums you set yourself, and both are in backups
   - **Top Labels** count like the label page: albums you own by your copies' labels, others by their looked-up label. Each opens its label page
   - **Rankings over time** (the animated race) sit behind a button and load only when opened. Track rankings count tracks the same way Top Tracks does: per album, after track mappings and merged album versions, with plays that have no album as their own rows. Two tracks with the same name show the album in their label
   - **Plays without album info**: a note links to the Unresolved tab to fix them
@@ -489,6 +490,7 @@ Sync and manage your Discogs wantlist with vinyl availability tracking:
 - **CD-Only Tracking**: Identify albums only available on CD/digital
 - **Progressive Checking**: Vinyl availability checked progressively to respect API limits
 - **Refresh All**: Force re-check vinyl status for all items
+- **Play Counts**: Each card shows the plays the record would have if you bought it, other editions and spellings included (monitored albums too), and its title opens the record page with the same count
 
 **Lowest Listing & Price Alerts:**
 - **Lowest Listing**: Each record shows its cheapest current vinyl listing across all pressings (e.g. "Lowest $11.83 · 1988 UK LP · 23 for sale"), linked to that pressing's Discogs marketplace page
@@ -1004,6 +1006,7 @@ src/
 │   │   ├── analyticsService.ts    # Listening analytics
 │   │   ├── statsService.ts        # Stats calculations
 │   │   ├── genreAnalysisService.ts # Genre distribution via Last.fm tags
+│   │   ├── genres/                # What genre each play is (genre-filtered rankings)
 │   │   ├── rankingsService.ts     # Rankings over time
 │   │   ├── imageService.ts        # Album/artist images
 │   │   ├── suggestionService.ts   # Recommendation algorithm

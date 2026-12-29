@@ -16,6 +16,7 @@ jest.mock('../../../../src/renderer/services/statsApi', () => ({
     getTopAlbums: jest.fn(),
     getTopTracks: jest.fn(),
     getTopLabels: jest.fn(),
+    getGenreSummary: jest.fn(),
     getRankingsOverTime: jest.fn(),
   },
   imagesApi: {
@@ -72,6 +73,18 @@ describe('StatsRankings', () => {
       success: true,
       data: [labelRow('Merge')],
     });
+    mockStatsApi.getGenreSummary.mockResolvedValue({
+      success: true,
+      data: {
+        genres: [
+          { genre: 'Rock', playCount: 1200 },
+          { genre: 'Hip Hop', playCount: 90 },
+        ],
+        totalPlays: 1500,
+        unknownPlays: 210,
+        pendingArtists: 12,
+      },
+    });
     mockStatsApi.getRankingsOverTime.mockResolvedValue({
       success: true,
       data: { type: 'artists', topN: 10, snapshots: [] },
@@ -99,7 +112,7 @@ describe('StatsRankings', () => {
       mockStatsApi.getTopArtists,
       mockStatsApi.getTopTracks,
     ]) {
-      expect(call).toHaveBeenCalledWith('month', 10, undefined);
+      expect(call).toHaveBeenCalledWith('month', 10, undefined, undefined);
     }
   });
 
@@ -118,13 +131,109 @@ describe('StatsRankings', () => {
         mockStatsApi.getTopArtists,
         mockStatsApi.getTopTracks,
       ]) {
-        expect(call).toHaveBeenLastCalledWith('year', 10, undefined);
+        expect(call).toHaveBeenLastCalledWith('year', 10, undefined, undefined);
       }
     });
     expect(screen.getByRole('button', { name: 'Year' })).toHaveAttribute(
       'aria-pressed',
       'true'
     );
+  });
+
+  it('one genre control filters every list, and their View all', async () => {
+    const user = userEvent.setup();
+    render(<StatsRankings />);
+    await screen.findByText('Gimme Fiction');
+    const select = screen.getByRole('combobox', { name: 'Genre' });
+    expect(
+      await screen.findByRole('option', { name: 'Hip Hop (90)' })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no known genre/)).not.toBeInTheDocument();
+
+    await user.selectOptions(select, 'Hip Hop');
+
+    await waitFor(() => {
+      for (const call of [
+        mockStatsApi.getTopAlbums,
+        mockStatsApi.getTopLabels,
+        mockStatsApi.getTopArtists,
+        mockStatsApi.getTopTracks,
+      ]) {
+        expect(call).toHaveBeenLastCalledWith(
+          'month',
+          10,
+          undefined,
+          'Hip Hop'
+        );
+      }
+    });
+    expect(screen.getByText('View all tracks')).toHaveAttribute(
+      'href',
+      '#rankings?type=tracks&period=month&genre=Hip+Hop'
+    );
+    // Says what the filter can't see
+    expect(
+      screen.getByText(/210 of 1,500 plays in this period have no known genre/)
+    ).toHaveTextContent('12 artists still to look up');
+
+    // Another period keeps the genre
+    await user.click(screen.getByRole('button', { name: 'Year' }));
+    await waitFor(() =>
+      expect(mockStatsApi.getTopTracks).toHaveBeenLastCalledWith(
+        'year',
+        10,
+        undefined,
+        'Hip Hop'
+      )
+    );
+    expect(mockStatsApi.getGenreSummary).toHaveBeenLastCalledWith(
+      'year',
+      undefined
+    );
+  });
+
+  it("a list that fails to load doesn't show the last genre's rows", async () => {
+    const user = userEvent.setup();
+    render(<StatsRankings />);
+    await screen.findByText('The Way We Get By');
+    await screen.findByRole('option', { name: 'Rock (1,200)' });
+    mockStatsApi.getTopTracks.mockRejectedValue(new Error('down'));
+    mockStatsApi.getTopLabels.mockResolvedValue({ success: false });
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Genre' }),
+      'Rock'
+    );
+
+    expect(await screen.findAllByText('Could not load this list')).toHaveLength(
+      2
+    );
+    expect(screen.queryByText('The Way We Get By')).not.toBeInTheDocument();
+    expect(screen.getByText('Gimme Fiction')).toBeInTheDocument();
+  });
+
+  it('counts genres again with each choice: lookups may have added some', async () => {
+    const user = userEvent.setup();
+    render(<StatsRankings />);
+    await screen.findByRole('option', { name: 'Rock (1,200)' });
+    mockStatsApi.getGenreSummary.mockResolvedValue({
+      success: true,
+      data: {
+        genres: [{ genre: 'Rock', playCount: 1300 }],
+        totalPlays: 1500,
+        unknownPlays: 10,
+        pendingArtists: 0,
+      },
+    });
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Genre' }),
+      'Rock'
+    );
+
+    expect(
+      await screen.findByRole('option', { name: 'Rock (1,300)' })
+    ).toBeInTheDocument();
   });
 
   it("each box's View all opens its full list for the period chosen", async () => {

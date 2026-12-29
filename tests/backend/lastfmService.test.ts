@@ -1750,6 +1750,47 @@ describe('LastFmService', () => {
     });
   });
 
+  describe('lookUpArtistTags', () => {
+    beforeEach(() => {
+      mockAuthService.getLastFmCredentials.mockResolvedValue({
+        apiKey: 'testkey',
+      });
+    });
+
+    it('is empty for an artist Last.fm does not know', async () => {
+      mockAxiosInstance.get.mockResolvedValue({
+        data: { error: 6, message: 'Artist not found' },
+      });
+      expect(await lastfmService.lookUpArtistTags('Nope')).toEqual([]);
+      // Sent with an error status
+      mockAxiosInstance.get.mockRejectedValue(
+        Object.assign(new Error('400'), {
+          isAxiosError: true,
+          response: { status: 400, data: { error: 6 } },
+        })
+      );
+      expect(await lastfmService.lookUpArtistTags('Nope')).toEqual([]);
+    });
+
+    it('throws when Last.fm could not answer', async () => {
+      mockAxiosInstance.get.mockResolvedValue({
+        data: { error: 29, message: 'Rate limit exceeded' },
+      });
+      await expect(lastfmService.lookUpArtistTags('Spoon')).rejects.toThrow(
+        'Rate limit exceeded'
+      );
+      mockAxiosInstance.get.mockRejectedValue(new Error('offline'));
+      await expect(lastfmService.lookUpArtistTags('Spoon')).rejects.toThrow(
+        'offline'
+      );
+    });
+
+    it('is null when Last.fm is not connected', async () => {
+      mockAuthService.getLastFmCredentials.mockResolvedValue({});
+      expect(await lastfmService.lookUpArtistTags('Spoon')).toBeNull();
+    });
+  });
+
   describe('getArtistTopTags', () => {
     it('should get artist top tags successfully', async () => {
       mockAuthService.getLastFmCredentials.mockResolvedValue({

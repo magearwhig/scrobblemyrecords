@@ -1056,6 +1056,50 @@ export interface GenreData {
   artistCount: number; // How many of user's artists have this tag
 }
 
+/** Where the genres of an album or artist came from */
+export type GenreSource =
+  | 'album-override'
+  | 'artist-override'
+  /** The Discogs genres of a record you own */
+  | 'record'
+  /** The Discogs genres of the artist's records you own */
+  | 'artist-records'
+  | 'lastfm';
+
+/** What an album's or artist's plays count as in genre-filtered stats */
+export interface GenreInfo {
+  genres: string[];
+  source: GenreSource;
+}
+
+/** GET /api/v1/genres: the genres of an album or artist */
+export interface GenreAnswer {
+  info: GenreInfo | null;
+  /** You set this album's (or artist's) genres yourself */
+  overridden: boolean;
+  /** False for a credit split into several artists: set theirs instead */
+  editable: boolean;
+}
+
+/** A genre you set for an artist (album absent) or one album */
+export interface GenreOverride {
+  artist: string;
+  album?: string;
+  genres: string[];
+  setAt: number;
+}
+
+/** GET /api/v1/stats/top/genres/:period */
+export interface GenreSummary {
+  /** Most played first. A play of two genres counts in both. */
+  genres: Array<{ genre: string; playCount: number }>;
+  totalPlays: number;
+  /** Plays whose genre isn't known */
+  unknownPlays: number;
+  /** Artists of those plays still to be looked up on Last.fm */
+  pendingArtists: number;
+}
+
 /**
  * Genre distribution result from Last.fm tag analysis
  */
@@ -1711,6 +1755,8 @@ export interface WishlistPriorityRecord {
   year?: number;
   coverImage?: string;
   masterId?: number;
+  /** The first want's release, to open its record page; absent for a local want */
+  releaseId?: number;
   /** Discogs wants in this record (one per pressing) */
   wantIds: number[];
   /** Local wants in this record */
@@ -1754,6 +1800,8 @@ export interface BuyingShortlistPick {
 /** A ranked record the shortlist had to pass over */
 export interface BuyingShortlistSkip {
   key: string;
+  /** Opens its record page; absent for a local want */
+  releaseId?: number;
   rank: number;
   artist: string;
   title: string;
@@ -2753,6 +2801,8 @@ export interface BackupData {
 
   /** Labels you set for albums you don't own (optional for older backups) */
   albumLabelOverrides?: Array<{ key: string; labels: string[]; setAt: number }>;
+  /** Genres you set for artists and albums (optional for older backups) */
+  genreOverrides?: GenreOverride[];
   /** Data Quality: ignored issues and applied fixes (added 2026-12) */
   dataQualityIgnored?: DataQualityIgnoredItem[];
   dataQualityJournal?: DataQualityJournalEntry[];
@@ -2810,6 +2860,7 @@ export interface BackupPreview {
   wishlistPrioritiesCount?: number;
   artistFilingOverridesCount?: number;
   albumLabelOverridesCount?: number;
+  genreOverridesCount?: number;
   dataQualityIgnoredCount?: number;
   /** Applied fixes that have not been undone */
   dataQualityFixesCount?: number;
@@ -2856,6 +2907,7 @@ export interface BackupImportPreview {
     crateSuggestions?: ImportCategorySummary;
     artistFilingOverrides?: ImportCategorySummary;
     albumLabelOverrides?: ImportCategorySummary;
+    genreOverrides?: ImportCategorySummary;
     dataQualityIgnored?: ImportCategorySummary;
     dataQualityJournal?: ImportCategorySummary;
     settingsWillMerge: boolean;

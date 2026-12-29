@@ -11,6 +11,7 @@ import { FileStorage } from '../../src/backend/utils/fileStorage';
 import {
   AlbumIdentifier,
   AlbumMapping,
+  CollectionItem,
   ScrobbleHistoryIndex,
 } from '../../src/shared/types';
 
@@ -74,13 +75,24 @@ const fuzzyNormalizeKey = (artist: string, album: string) => {
 
 function createTestApp(
   historyStorage?: Partial<ScrobbleHistoryStorage>,
-  mappingService?: Partial<MappingService>
+  mappingService?: Partial<MappingService>,
+  owned: CollectionItem[] = []
 ): express.Application {
   const app = express();
   app.use(express.json());
 
-  const mockFileStorage = {} as FileStorage;
-  const mockAuthService = {} as AuthService;
+  const mockFileStorage = {
+    readJSON: jest.fn(async (path: string) =>
+      path === 'collections/me-page-1.json'
+        ? { data: owned, timestamp: Date.now() }
+        : null
+    ),
+  } as unknown as FileStorage;
+  const mockAuthService = {
+    getUserSettings: jest
+      .fn()
+      .mockResolvedValue({ discogs: { username: 'me' } }),
+  } as unknown as AuthService;
   // Play counts come from the shared play identity service
   const statsService = new StatsService(
     mockFileStorage,
@@ -444,6 +456,60 @@ describe('POST /api/v1/stats/album-play-counts', () => {
       ]);
 
       expect(response.body.data.results[0].playCount).toBe(5);
+    });
+  });
+
+  // ==========================================
+  // Owned records: the same count as the record's own page
+  // ==========================================
+  describe('Owned records', () => {
+    const record = (
+      id: number,
+      artist: string,
+      title: string
+    ): CollectionItem => ({
+      id,
+      date_added: '2026-12-28T00:00:00Z',
+      release: {
+        id,
+        artist,
+        title,
+        format: ['Vinyl'],
+        label: [],
+        resource_url: '',
+      },
+    });
+    const visitations = record(1136974, 'Clinic', 'Visitations');
+    const history = {
+      'clinic|visitations (deluxe edition)': played(75, 1388915006),
+      'clinic|visitations': played(1, 1796601320),
+    };
+
+    it('counts every version that resolves to the record, not only the exact name', async () => {
+      const app = createTestApp(historyOf(history), mockMappingService, [
+        visitations,
+      ]);
+
+      const response = await post(app, [
+        { artist: 'Clinic', title: 'Visitations' },
+      ]);
+
+      expect(response.body.data.results[0]).toMatchObject({
+        playCount: 76,
+        lastPlayed: 1796601320,
+      });
+    });
+
+    it('counts the same before you own it', async () => {
+      const app = createTestApp(historyOf(history), mockMappingService, [
+        record(2, 'Radiohead', 'Kid A'),
+      ]);
+
+      const response = await post(app, [
+        { artist: 'Clinic', title: 'Visitations' },
+      ]);
+
+      expect(response.body.data.results[0].playCount).toBe(76);
     });
   });
 

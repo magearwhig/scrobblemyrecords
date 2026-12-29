@@ -20,6 +20,7 @@ import {
   EmergingFavoritesResult,
   FormatBreakdown,
   GenreDistributionResult,
+  GenreSummary,
   GrowthTimeline,
   HourlyDistributionResult,
   LabelDistribution,
@@ -92,6 +93,10 @@ type RankingRow<T extends RankingType> = T extends 'albums'
       ? ArtistPlayCount
       : TrackPlayCount;
 
+/** Limits a ranking to one genre */
+const genreParam = (genre?: string) =>
+  genre ? `&genre=${encodeURIComponent(genre)}` : '';
+
 export const statsApi = {
   /**
    * Get full stats overview
@@ -158,7 +163,8 @@ export const statsApi = {
       | 'days365'
       | 'custom',
     limit: number = 10,
-    dateRange?: DateRange
+    dateRange?: DateRange,
+    genre?: string
   ): Promise<ApiResponse<ArtistPlayCount[]>> {
     let url = `${API_BASE}/stats/top/artists/${period}?limit=${limit}`;
 
@@ -166,6 +172,7 @@ export const statsApi = {
       url += `&startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
     }
 
+    url += genreParam(genre);
     const response = await authedFetch(url);
     return response.json();
   },
@@ -187,7 +194,8 @@ export const statsApi = {
       | 'days365'
       | 'custom',
     limit: number = 10,
-    dateRange?: DateRange
+    dateRange?: DateRange,
+    genre?: string
   ): Promise<ApiResponse<AlbumPlayCount[]>> {
     let url = `${API_BASE}/stats/top/albums/${period}?limit=${limit}`;
 
@@ -195,6 +203,7 @@ export const statsApi = {
       url += `&startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
     }
 
+    url += genreParam(genre);
     const response = await authedFetch(url);
     return response.json();
   },
@@ -214,12 +223,14 @@ export const statsApi = {
       | 'days365'
       | 'custom',
     limit: number = 10,
-    dateRange?: DateRange
+    dateRange?: DateRange,
+    genre?: string
   ): Promise<ApiResponse<LabelPlayCount[]>> {
     let url = `${API_BASE}/stats/top/labels/${period}?limit=${limit}`;
     if (period === 'custom' && dateRange) {
       url += `&startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
     }
+    url += genreParam(genre);
     const response = await authedFetch(url);
     return response.json();
   },
@@ -241,7 +252,8 @@ export const statsApi = {
       | 'days365'
       | 'custom',
     limit: number = 10,
-    dateRange?: DateRange
+    dateRange?: DateRange,
+    genre?: string
   ): Promise<ApiResponse<TrackPlayCount[]>> {
     let url = `${API_BASE}/stats/top/tracks/${period}?limit=${limit}`;
 
@@ -249,6 +261,7 @@ export const statsApi = {
       url += `&startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
     }
 
+    url += genreParam(genre);
     const response = await authedFetch(url);
     return response.json();
   },
@@ -262,13 +275,28 @@ export const statsApi = {
     period: Period,
     offset: number,
     limit: number,
-    dateRange?: DateRange
+    dateRange?: DateRange,
+    genre?: string
   ): Promise<
     ApiResponse<RankingRow<T>[]> & { total?: number; offset?: number }
   > {
     let url = `${API_BASE}/stats/top/${type}/${period}?limit=${limit}&offset=${offset}`;
     if (period === 'custom' && dateRange) {
       url += `&startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
+    }
+    url += genreParam(genre);
+    const response = await authedFetch(url);
+    return response.json();
+  },
+
+  /** How a period's plays split into genres, and how many have none known */
+  async getGenreSummary(
+    period: Period,
+    dateRange?: DateRange
+  ): Promise<ApiResponse<GenreSummary>> {
+    let url = `${API_BASE}/stats/top/genres/${period}`;
+    if (period === 'custom' && dateRange) {
+      url += `?startDate=${dateRange.startDate}&endDate=${dateRange.endDate}`;
     }
     const response = await authedFetch(url);
     return response.json();

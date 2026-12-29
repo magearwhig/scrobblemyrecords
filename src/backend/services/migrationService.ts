@@ -496,6 +496,21 @@ export class MigrationService {
       optional: true,
     });
 
+    // Genres (genre-filtered stats)
+    this.register('genre-overrides', {
+      path: 'mappings/genre-overrides.json',
+      currentVersion: 1,
+      migrations: [],
+      optional: true,
+    });
+
+    this.register('artist-genre-tags', {
+      path: 'cache/artist-genre-tags.json',
+      currentVersion: 1,
+      migrations: [],
+      optional: true,
+    });
+
     this.register('album-label-cache', {
       path: 'cache/album-labels.json',
       currentVersion: 1,

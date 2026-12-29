@@ -29,6 +29,36 @@ describe('statsApi', () => {
     });
   });
 
+  describe('genres', () => {
+    it('every ranking can ask for one genre', async () => {
+      const genre = 'Folk, World, & Country';
+      const asked = expect.stringContaining(
+        '&genre=Folk%2C%20World%2C%20%26%20Country'
+      );
+      for (const call of [
+        () => statsApi.getTopArtists('all', 10, undefined, genre),
+        () => statsApi.getTopAlbums('all', 10, undefined, genre),
+        () => statsApi.getTopLabels('all', 10, undefined, genre),
+        () => statsApi.getTopTracks('all', 10, undefined, genre),
+        () => statsApi.getRankingPage('tracks', 'all', 0, 50, undefined, genre),
+      ]) {
+        mockJsonResponse({ success: true, data: [] });
+        await call();
+        expect(mockFetch).toHaveBeenLastCalledWith(asked);
+      }
+    });
+
+    it('sums a period up by genre', async () => {
+      mockJsonResponse({ success: true, data: {} });
+      await statsApi.getGenreSummary('custom', { startDate: 1, endDate: 2 });
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        expect.stringContaining(
+          '/stats/top/genres/custom?startDate=1&endDate=2'
+        )
+      );
+    });
+  });
+
   describe('getLabelDetail', () => {
     it('fetches a label by name with the trend period', async () => {
       const mockData = { success: true, data: { label: 'Sub Pop' } };

@@ -55,6 +55,7 @@ export function buildWishlistRecords(
         year: want.year,
         coverImage: want.coverImage,
         masterId: want.masterId > 0 ? want.masterId : undefined,
+        releaseId: want.releaseId,
         wantIds: [],
         localIds: [],
       };

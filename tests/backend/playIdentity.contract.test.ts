@@ -3,8 +3,10 @@
  * plays. If this fails, a page is grouping plays its own way instead of by
  * play identity (services/playIdentity). See .plan/play-identity-plan.md.
  */
+import { getAlbumPlayCounts } from '../../src/backend/services/albumPlayCountService';
 import { ArtistNameResolver } from '../../src/backend/services/artistNameResolver';
 import { DataQualityService } from '../../src/backend/services/dataQuality/dataQualityService';
+import { GenreService } from '../../src/backend/services/genres/genreService';
 import { MappingService } from '../../src/backend/services/mappingService';
 import { PlaylistService } from '../../src/backend/services/playlists/playlistService';
 import { RankingsService } from '../../src/backend/services/rankingsService';
@@ -12,7 +14,7 @@ import { ScrobbleHistoryStorage } from '../../src/backend/services/scrobbleHisto
 import { StatsService } from '../../src/backend/services/statsService';
 import { TrackMappingService } from '../../src/backend/services/trackMappingService';
 import { FileStorage } from '../../src/backend/utils/fileStorage';
-import { ScrobbleHistoryIndex } from '../../src/shared/types';
+import { ScrobbleHistoryIndex, StatsCache } from '../../src/shared/types';
 
 const DAY = 24 * 60 * 60;
 const now = Math.floor(Date.now() / 1000);
@@ -234,6 +236,20 @@ describe('play identity contract', () => {
         .filter(a => isDogProblems(a.album))
         .map(a => a.playCount)
     ).toEqual([6]);
+  });
+
+  it("the collection card shows the record page's count", async () => {
+    const playIdentity = stats.getPlayIdentityService();
+    const [card] = await getAlbumPlayCounts(
+      [{ artist: 'The Format (2)', title: 'Dog Problems' }],
+      { playIdentity, collection }
+    );
+    const page = (
+      await playIdentity.readModel(collection)
+    ).discogsAlbumPlayList('The Format (2)', 'Dog Problems');
+
+    expect(card.playCount).toBe(6);
+    expect(page.plays).toHaveLength(6);
   });
 
   it('the demo no longer counts on the album it was moved from', async () => {
@@ -1407,6 +1423,323 @@ describe("play identity contract: plays scrobbled under the wrong artist count f
     expect(await albumsOn('El-P')).toEqual([
       ['cancer 4 cure', 4, true],
       ['run the jewels 4', 2, true],
+    ]);
+  });
+});
+
+// Rankings filtered by genre count the same plays. All plays this month:
+// - 3 of Skelethon (Hip Hop), 1 of them scrobbled on a b-sides album and
+//   moved by a track mapping
+// - 2 of Garbology by Aesop Rock & Blockhead (Hip Hop and Rock: both artists'
+//   records are hip hop)
+// - 1 by The Band on a Various Artists soundtrack (Stage & Screen), scrobbled
+//   under the performer
+// - 4 by The Band on an album you don't own (their records: Rock)
+// - 1 by Aesop Rock with no album
+// - 5 by an artist nothing is known about
+describe("play identity contract: a wanted record you don't own", () => {
+  const real = new ScrobbleHistoryStorage(fileStorage);
+  const wanted = { artist: 'Method Man & Redman', title: 'Blackout!' };
+  const album = (count: number, from: number) => ({
+    lastPlayed: from,
+    playCount: count,
+    plays: plays(
+      Array.from({ length: count }, (_, i) => from - i),
+      'Da Rockwilder'
+    ),
+  });
+  const storage = {
+    ...historyStorage,
+    getIndex: jest.fn().mockResolvedValue({
+      albums: {
+        'method man & redman|blackout! (deluxe edition)': album(2, 100),
+        'method man & redman|blackout!': album(1, 200),
+        'method man|blackout!': album(4, 300),
+        'method man|tical': album(5, 400),
+      },
+      unresolved: {},
+      totalScrobbles: 12,
+      lastSyncTimestamp: now,
+      oldestScrobbleDate: 1,
+    }),
+    fuzzyNormalizeKey: (artist: string, name: string) =>
+      real.fuzzyNormalizeKey(artist, name),
+  } as unknown as ScrobbleHistoryStorage;
+  const stats = () => new StatsService(fileStorage, storage);
+
+  it('the card and the record page agree', async () => {
+    const service = stats();
+    const playIdentity = service.getPlayIdentityService();
+    const [card] = await getAlbumPlayCounts([wanted], {
+      playIdentity,
+      collection: [],
+    });
+    const record = (await playIdentity.readModel([])).discogsAlbumPlayList(
+      wanted.artist,
+      wanted.title
+    );
+    expect(card.playCount).toBe(7);
+    expect(record.plays).toHaveLength(7);
+  });
+
+  it('Top Albums and the album page keep each spelling on its own', async () => {
+    const top = await stats().getTopAlbums('all', 50);
+
+    const page = await stats().getAlbumDetail(wanted.artist, wanted.title, []);
+
+    expect(top.map(a => a.playCount).sort()).toEqual([1, 2, 4, 5]);
+    expect(page.playCount).toBe(1);
+  });
+});
+
+describe('play identity contract: rankings filtered by genre', () => {
+  const recent = (n: number, track: string, from: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      timestamp: now - (from + i) * 60,
+      track,
+    }));
+  const entry = (list: Array<{ timestamp: number; track: string }>) => ({
+    lastPlayed: list[0].timestamp,
+    playCount: list.length,
+    plays: list,
+  });
+  const genreIndex = {
+    albums: {
+      'aesop rock|skelethon': entry(recent(2, 'Zero Dark Thirty', 1)),
+      'aesop rock|b-sides': entry(recent(1, 'ZDT (Demo)', 3)),
+      'aesop rock, blockhead|garbology': entry(recent(2, 'Jazz Hands', 4)),
+      'the band|the soundtrack': entry(recent(1, 'The Weight', 6)),
+      'the band|cahoots': entry(recent(4, 'Life Is a Carnival', 7)),
+      'nobody|nothing': entry(recent(5, 'Zero', 11)),
+    },
+    unresolved: { 'aesop rock': entry(recent(1, 'Loose', 16)) },
+    totalScrobbles: 16,
+    lastSyncTimestamp: now,
+    oldestScrobbleDate: now - 16 * 60,
+  } as unknown as ScrobbleHistoryIndex;
+
+  const record = (
+    id: number,
+    artist: string,
+    title: string,
+    label: string
+  ) => ({
+    id,
+    date_added: '2024-01-01T00:00:00Z',
+    release: {
+      id,
+      title,
+      artist,
+      format: ['Vinyl'],
+      label: [label],
+      resource_url: '',
+    },
+  });
+  const owned = [
+    record(1, 'Aesop Rock', 'Skelethon', 'Rhymesayers'),
+    record(2, 'Aesop Rock, Blockhead', 'Garbology', 'Rhymesayers'),
+    record(3, 'Blockhead', 'Music By Cavelight', 'Ninja Tune'),
+    record(4, 'Various', 'The Soundtrack', 'Capitol'),
+    record(5, 'The Band', 'Music From Big Pink', 'Capitol'),
+  ];
+  const discogsGenres: Record<string, string[]> = {
+    'collections/release-1.json': ['Hip Hop'],
+    'collections/release-2.json': ['Hip Hop', 'Rock'],
+    'collections/release-3.json': ['Hip Hop'],
+    'collections/release-4.json': ['Stage & Screen'],
+    'collections/release-5.json': ['Rock'],
+  };
+
+  let stats: StatsService;
+  let files: FileStorage;
+
+  beforeEach(async () => {
+    const storage = {
+      ...historyStorage,
+      getIndex: jest.fn().mockResolvedValue(genreIndex),
+      getLastSyncTimestamp: jest.fn().mockResolvedValue(now),
+      getTotalScrobbles: jest.fn().mockResolvedValue(16),
+      getHourlyDistribution: jest.fn().mockResolvedValue(Array(24).fill(0)),
+      getDayOfWeekDistribution: jest.fn().mockResolvedValue(Array(7).fill(0)),
+    } as unknown as ScrobbleHistoryStorage;
+    const mappings = {
+      getAllAlbumMappings: jest.fn().mockResolvedValue([
+        {
+          historyArtist: 'the band',
+          historyAlbum: 'the soundtrack',
+          collectionArtist: 'Various',
+          collectionAlbum: 'The Soundtrack',
+          collectionId: 4,
+          createdAt: 1,
+        },
+      ]),
+      getAllArtistMappings: jest.fn().mockResolvedValue([]),
+      getAlbumMapping: jest.fn().mockResolvedValue(null),
+    } as unknown as MappingService;
+    const saved = new Map<string, unknown>();
+    const save = async (path: string, data: unknown) => {
+      saved.set(path, data);
+    };
+    files = {
+      readJSON: jest.fn(async (path: string) =>
+        discogsGenres[path]
+          ? { genres: discogsGenres[path] }
+          : (saved.get(path) ?? null)
+      ),
+      writeJSON: jest.fn(save),
+      writeJSONWithBackup: jest.fn(save),
+    } as unknown as FileStorage;
+    stats = new StatsService(files, storage);
+    stats.setMappingService(mappings);
+    stats.setTrackMappingService(
+      new TrackMappingService({
+        readJSON: jest.fn().mockResolvedValue({
+          schemaVersion: 1,
+          mappings: [
+            {
+              historyArtist: 'aesop rock',
+              historyAlbum: 'b-sides',
+              historyTrack: 'ZDT (Demo)',
+              cacheArtist: 'aesop rock',
+              cacheAlbum: 'skelethon',
+              cacheTrack: 'Zero Dark Thirty',
+              createdAt: 1,
+            },
+          ],
+        }),
+        writeJSONWithBackup: jest.fn(),
+      } as unknown as FileStorage)
+    );
+    stats.setCollectionLoader(async () => owned);
+    const artists = new ArtistNameResolver(
+      { getAllMappings: () => [], hasMapping: () => false },
+      mappings,
+      {
+        getAllMappings: jest.fn().mockResolvedValue([
+          {
+            compoundName: 'Aesop Rock, Blockhead',
+            components: ['Aesop Rock', 'Blockhead'],
+            autoDetected: false,
+            createdAt: 1,
+          },
+        ]),
+        getMapping: jest.fn().mockResolvedValue(null),
+      }
+    );
+    await artists.rebuild(await stats.buildArtistPlayCountMap());
+    stats.setArtistNameResolver(artists);
+    stats.setGenreService(
+      new GenreService(files, {
+        playIdentity: stats.getPlayIdentityService(),
+        loadCollection: async () => owned,
+        lookUpTags: async () => null,
+        fetchRelease: async () => undefined,
+      })
+    );
+  });
+
+  const lists = async (genre: string) => {
+    const none = undefined;
+    const name = (s: string) => s.toLowerCase();
+    return {
+      artists: (
+        await stats.getTopArtists('all', 50, none, none, none, genre)
+      ).map(a => [name(a.artist), a.playCount]),
+      albums: (
+        await stats.getTopAlbums('all', 50, none, none, owned, none, genre)
+      ).map(a => [name(a.album), a.playCount]),
+      tracks: (
+        await stats.getTopTracks('all', 50, none, none, none, genre)
+      ).map(t => [name(t.track), t.playCount]),
+      labels: (await stats.getTopLabels('all', 50, owned, { genre })).map(l => [
+        name(l.label),
+        l.playCount,
+      ]),
+    };
+  };
+
+  it('hip hop: every list counts the same plays', async () => {
+    expect(await lists('Hip Hop')).toEqual({
+      // The collaboration counts for both; the albumless play for its artist
+      artists: [
+        ['aesop rock', 6],
+        ['blockhead', 2],
+      ],
+      albums: [
+        ['skelethon', 3],
+        ['garbology', 2],
+      ],
+      tracks: [
+        ['zero dark thirty', 3],
+        ['jazz hands', 2],
+        ['loose', 1],
+      ],
+      labels: [['rhymesayers', 5]],
+    });
+  });
+
+  it("rock: an album you don't own by its artist, never the soundtrack", async () => {
+    const rock = await lists('Rock');
+
+    expect(rock.artists).toEqual([['the band', 4]]);
+    expect(rock.albums).toEqual([['cahoots', 4]]);
+    expect(rock.tracks).toEqual([['life is a carnival', 4]]);
+    expect((await lists('Stage & Screen')).tracks).toEqual([['the weight', 1]]);
+  });
+
+  it('the genre list adds up to the same plays, and says what is unknown', async () => {
+    expect(await stats.getGenreSummary('all')).toEqual({
+      genres: [
+        { genre: 'Hip Hop', playCount: 6 },
+        { genre: 'Rock', playCount: 4 },
+        { genre: 'Stage & Screen', playCount: 1 },
+      ],
+      totalPlays: 16,
+      unknownPlays: 5,
+      pendingArtists: 1,
+    });
+  });
+
+  it('pages and totals are of the filtered list', async () => {
+    const page: { offset: number; total?: number } = { offset: 1 };
+
+    const rows = await stats.getTopTracks(
+      'all',
+      1,
+      undefined,
+      undefined,
+      page,
+      'Hip Hop'
+    );
+
+    expect(rows.map(r => r.track)).toEqual(['Jazz Hands']);
+    expect(page.total).toBe(3);
+  });
+
+  it('never answers from the cached, unfiltered top ten', async () => {
+    await stats.warmCache();
+    const cache = await files.readJSON<StatsCache>('stats/stats-cache.json');
+    expect(cache?.warm?.topTracks.all[0].track).toBe('Zero');
+
+    const none = undefined;
+    const genre = 'Hip Hop';
+    expect(
+      (await stats.getTopTracks('all', 10, none, none, none, genre))[0].track
+    ).toBe('Zero Dark Thirty');
+    expect(
+      (
+        await stats.getTopArtists('all', 10, none, none, none, genre)
+      )[0].artist.toLowerCase()
+    ).toBe('aesop rock');
+    expect(
+      (await stats.getTopAlbums('all', 10, none, none, none, none, genre))[0]
+        .album
+    ).toBe('Skelethon');
+  });
+
+  it('artists whose tags would help are looked up, most played first', async () => {
+    expect(await stats.getGenreLookupCandidates()).toEqual([
+      { artistKey: 'nobody', name: 'nobody', playCount: 5 },
     ]);
   });
 });

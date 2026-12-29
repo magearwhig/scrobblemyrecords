@@ -78,6 +78,27 @@ export type AlbumIdentity = Pick<
   albumKey: string;
 };
 
+/**
+ * How an album name finds the record it belongs to, strongest first (after a
+ * link to a record, which always wins; see ownedRecord):
+ * its name; the name it's merged into; the merged album; a merged album with
+ * a version spelled like the record; a spelling-tolerant name (editions, "&"
+ * for "and"), then that of the merged name; the same title by one artist of a
+ * collaboration.
+ */
+const NAME_TIERS = [
+  'name',
+  'mergedName',
+  'album',
+  'spelled',
+  'loose',
+  'mergedLoose',
+  'credit',
+] as const;
+/** Tiers from here on match another spelling or edition */
+export const FIRST_LOOSE_TIER = NAME_TIERS.indexOf('spelled');
+type NameTier = (typeof NAME_TIERS)[number];
+
 export interface PlayIdentityInputs {
   albumMappings: AlbumMapping[];
   /** Track mappings (createTrackMapper) */
@@ -135,6 +156,11 @@ export interface PlayIdentityResolver {
    */
   artistKeysOf(artist: string): readonly string[];
   /**
+   * The artists a record is credited to, by the keys their plays count
+   * under: its split, else its artist without a Discogs "(2)" suffix
+   */
+  recordArtistKeys(item: CollectionItem): readonly string[];
+  /**
    * Every record you own of an album (each pressing once): the owner
    * `album()` gives first, then records whose own name, or a mapping linked
    * to them, is this album, then other copies of the owner (`recordKey`)
@@ -145,6 +171,20 @@ export interface PlayIdentityResolver {
    * copy counts for all; see PlayIdentityService.readModel
    */
   recordKey(item: CollectionItem): string;
+  /**
+   * The keys a record named the Discogs way is found by, one list per tier
+   * (strongest first). A record that isn't in the collection would have the
+   * plays of a name that shares a key with it at a stronger tier than the
+   * name's `ownerTier`.
+   */
+  recordNameKeys(artist: string, title: string): string[][];
+  /** The key an album name (after track mappings) looks for at each tier */
+  nameKeys(artist: string, album: string): string[];
+  /**
+   * The tier that gives an album name its owned record: -1 for a link,
+   * Infinity when it isn't owned
+   */
+  ownerTier(artist: string, album: string): number;
   /**
    * The track mappings saved under any version of an album (merged album),
    * e.g. to line a tracklist's titles up with the tracks they count as
@@ -222,8 +262,7 @@ export function createPlayIdentityResolver(
   // A record's artist as credited, without Discogs suffixes on every artist
   // of a collaboration ("A (2), B (3)"), and as its plays are scrobbled
   // (artist mappings)
-  const recordArtists = (item: CollectionItem): Set<string> => {
-    const credited = item.release.artist;
+  const recordArtists = (credited: string): Set<string> => {
     const plain = stripDiscogsSuffixes(credited);
     const names = new Set([credited, plain]);
     if (inputs.lastfmArtistOf) {
@@ -231,6 +270,13 @@ export function createPlayIdentityResolver(
       names.add(inputs.lastfmArtistOf(plain));
     }
     return names;
+  };
+  /** The artists of a collaboration credit; none for a single artist */
+  const creditParts = (credited: string): string[] => {
+    const parts = stripDiscogsSuffixes(credited)
+      .split(/\s*(?:,|&|\/)\s*/)
+      .filter(Boolean);
+    return parts.length < 2 ? [] : parts;
   };
 
   const itemsById = new Map<number, CollectionItem>();
@@ -263,7 +309,7 @@ export function createPlayIdentityResolver(
     if (!byFuzzyKey.has(fuzzy)) byFuzzyKey.set(fuzzy, item);
   };
   for (const item of collection) {
-    for (const artist of recordArtists(item)) {
+    for (const artist of recordArtists(item.release.artist)) {
       index(artist, item.release.title, item);
     }
   }
@@ -271,11 +317,7 @@ export function createPlayIdentityResolver(
   // Blockhead") under each of them, for the same title spelled the same way
   const byCreditKey = new Map<string, CollectionItem>();
   for (const item of collection) {
-    const parts = stripDiscogsSuffixes(item.release.artist)
-      .split(/\s*(?:,|&|\/)\s*/)
-      .filter(Boolean);
-    if (parts.length < 2) continue;
-    for (const part of parts) {
+    for (const part of creditParts(item.release.artist)) {
       const key = fuzzyKey(part, item.release.title);
       if (!byCreditKey.has(key)) byCreditKey.set(key, item);
     }
@@ -306,7 +348,7 @@ export function createPlayIdentityResolver(
   // spelling, including Discogs "(2)" suffixes) shares one owner
   const byAlbumKey = new Map<string, CollectionItem>();
   for (const item of collection) {
-    for (const artist of recordArtists(item)) {
+    for (const artist of recordArtists(item.release.artist)) {
       const { key } = canonicalize(artist, item.release.title);
       if (!byAlbumKey.has(key)) byAlbumKey.set(key, item);
     }
@@ -329,7 +371,7 @@ export function createPlayIdentityResolver(
   // neither (the other tiers still apply).
   const recordsBySpelling = new Map<string, CollectionItem[]>();
   for (const item of collection) {
-    for (const artist of recordArtists(item)) {
+    for (const artist of recordArtists(item.release.artist)) {
       const key = albumGroupKey(artist, item.release.title);
       const items = recordsBySpelling.get(key) ?? [];
       if (!items.includes(item)) items.push(item);
@@ -359,25 +401,46 @@ export function createPlayIdentityResolver(
     }
   }
 
+  const recordsByTier: Record<NameTier, Map<string, CollectionItem>> = {
+    name: byExactKey,
+    mergedName: byExactKey,
+    album: byAlbumKey,
+    spelled: bySpelledVersion,
+    loose: byFuzzyKey,
+    mergedLoose: byFuzzyKey,
+    credit: byCreditKey,
+  };
+  const nameKeys = (artist: string, albumName: string): string[] => {
+    const merged = canonicalize(artist, albumName);
+    const own = fuzzyKey(artist, albumName);
+    const keys: Record<NameTier, string> = {
+      name: albumNameKey(artist, albumName),
+      mergedName: albumNameKey(merged.artist, merged.album),
+      album: merged.key,
+      spelled: merged.key,
+      loose: own,
+      mergedLoose: fuzzyKey(merged.artist, merged.album),
+      credit: own,
+    };
+    return NAME_TIERS.map(tier => keys[tier]);
+  };
   const ownedRecord = (
     artist: string,
-    album: string,
-    mergedArtist: string,
-    mergedAlbum: string,
-    albumKey: string
-  ): CollectionItem | undefined => {
-    return (
-      linkedBySource.get(albumNameKey(artist, album)) ??
-      linkedByAlbumKey.get(albumKey) ??
-      byExactKey.get(albumNameKey(artist, album)) ??
-      byExactKey.get(albumNameKey(mergedArtist, mergedAlbum)) ??
-      byAlbumKey.get(albumKey) ??
-      bySpelledVersion.get(albumKey) ??
-      byFuzzyKey.get(fuzzyKey(artist, album)) ??
-      byFuzzyKey.get(fuzzyKey(mergedArtist, mergedAlbum)) ??
-      byCreditKey.get(fuzzyKey(artist, album))
-    );
+    albumName: string
+  ): { item?: CollectionItem; tier: number } => {
+    const keys = nameKeys(artist, albumName);
+    const linked =
+      linkedBySource.get(albumNameKey(artist, albumName)) ??
+      linkedByAlbumKey.get(keys[NAME_TIERS.indexOf('album')]);
+    if (linked) return { item: linked, tier: -1 };
+    for (const [tier, name] of NAME_TIERS.entries()) {
+      const item = recordsByTier[name].get(keys[tier]);
+      if (item) return { item, tier };
+    }
+    return { tier: Infinity };
   };
+  const ownerTier = (artist: string, albumName: string) =>
+    ownedRecord(artist, albumName).tier;
 
   // A merged album is shown by the name its mappings point to, whichever
   // version a play was scrobbled on
@@ -387,19 +450,45 @@ export function createPlayIdentityResolver(
     if (!nameByAlbumKey.has(key)) nameByAlbumKey.set(key, m.collectionAlbum);
   }
 
+  // The same tiers for a record that isn't in the collection
+  const albumKeysBySpelling = new Map<string, string[]>();
+  for (const [albumKey, versions] of versionsByAlbumKey) {
+    for (const version of versions) {
+      const keys = albumKeysBySpelling.get(version) ?? [];
+      keys.push(albumKey);
+      albumKeysBySpelling.set(version, keys);
+    }
+  }
+  const recordNameKeys = (artist: string, title: string): string[][] => {
+    const own = Array.from(recordArtists(artist), name => ({
+      artist: name,
+      album: title,
+    }));
+    const all = [...own, ...namesFor(artist, title).slice(1)];
+    const exact = all.map(name => albumNameKey(name.artist, name.album));
+    const loose = all.map(name => fuzzyKey(name.artist, name.album));
+    const keys: Record<NameTier, string[]> = {
+      name: exact,
+      mergedName: exact,
+      album: own.map(name => canonicalize(name.artist, name.album).key),
+      spelled: own.flatMap(
+        name =>
+          albumKeysBySpelling.get(albumGroupKey(name.artist, name.album)) ?? []
+      ),
+      loose,
+      mergedLoose: loose,
+      credit: creditParts(artist).map(part => fuzzyKey(part, title)),
+    };
+    return NAME_TIERS.map(tier => keys[tier]);
+  };
+
   const albumCache = new Map<string, AlbumIdentity>();
   const album = (artist: string, albumName: string): AlbumIdentity => {
     const cacheKey = `${artist}\u0000${albumName}`;
     const cached = albumCache.get(cacheKey);
     if (cached) return cached;
     const canonical = canonicalize(artist, albumName);
-    const collectionItem = ownedRecord(
-      artist,
-      albumName,
-      canonical.artist,
-      canonical.album,
-      canonical.key
-    );
+    const { item: collectionItem } = ownedRecord(artist, albumName);
     const shown =
       canonical.mapping && creditsRecordArtist(canonical.mapping)
         ? recordArtistOf(canonical.mapping)
@@ -528,6 +617,8 @@ export function createPlayIdentityResolver(
     // Plays credited to the record's artist don't make it the plays' artist's
     if (item && !creditsRecordArtist(m)) addOwned(m.historyArtist, item);
   }
+  const recordArtistKeys = (item: CollectionItem) =>
+    splitOf(item.release.artist) ?? [artistKeyOf(item.release.artist)];
   const ownedByArtist = (artist: string) =>
     ownedByKey.get(artistKeyOf(artist)) ?? [];
 
@@ -573,7 +664,7 @@ export function createPlayIdentityResolver(
     copiesByAlbumKey.set(key, items);
   };
   for (const item of collection) {
-    for (const artist of recordArtists(item)) {
+    for (const artist of recordArtists(item.release.artist)) {
       addCopy(canonicalize(artist, item.release.title).key, item);
     }
   }
@@ -592,7 +683,7 @@ export function createPlayIdentityResolver(
       ...(copiesByAlbumKey.get(albumKey) ?? []),
       // The owner's own album too: a name that only matches the owner
       // loosely has a key of its own
-      ...Array.from(recordArtists(owner)).flatMap(
+      ...Array.from(recordArtists(owner.release.artist)).flatMap(
         name =>
           copiesByAlbumKey.get(canonicalize(name, owner.release.title).key) ??
           []
@@ -628,8 +719,12 @@ export function createPlayIdentityResolver(
     ownedByArtist,
     mayCredit,
     artistKeysOf: creditKeys,
+    recordArtistKeys,
     ownedCopies,
     recordKey,
+    recordNameKeys,
+    nameKeys,
+    ownerTier,
     isOwnName,
     trackMappingsFor,
   };

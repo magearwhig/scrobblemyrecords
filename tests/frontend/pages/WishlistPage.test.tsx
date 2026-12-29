@@ -369,6 +369,51 @@ describe('WishlistPage', () => {
     expect(screen.getByText('For Emma, Forever Ago')).toBeInTheDocument();
   });
 
+  describe('plays on the Monitoring tab', () => {
+    const openMonitoring = async () => {
+      const user = userEvent.setup();
+      renderWishlistPage();
+      await screen.findByText('Radiohead');
+      await user.click(screen.getByText(/Monitoring \(/));
+      await screen.findByText('Bon Iver');
+    };
+    const live = (playCount: number) =>
+      mockGetAlbumPlayCounts.mockImplementation(
+        async (albums: Array<{ artist: string; title: string }>) => ({
+          results: albums.map(album => ({
+            ...album,
+            playCount: album.artist === 'Bon Iver' ? playCount : 0,
+            lastPlayed: null,
+            matchType: 'exact',
+          })),
+        })
+      );
+
+    it('are the current count, not the one saved when it was added', async () => {
+      live(135);
+      await openMonitoring();
+
+      expect(await screen.findByText('135 plays')).toBeInTheDocument();
+      expect(screen.queryByText('15 plays')).not.toBeInTheDocument();
+    });
+
+    it('show nothing when the current count is zero', async () => {
+      live(0);
+      await openMonitoring();
+
+      await waitFor(() =>
+        expect(screen.queryByText('15 plays')).not.toBeInTheDocument()
+      );
+    });
+
+    it('fall back to the saved count when the current one fails', async () => {
+      mockGetAlbumPlayCounts.mockRejectedValue(new Error('offline'));
+      await openMonitoring();
+
+      expect(await screen.findByText('15 plays')).toBeInTheDocument();
+    });
+  });
+
   it('triggers sync when clicking Sync button', async () => {
     renderWishlistPage();
 

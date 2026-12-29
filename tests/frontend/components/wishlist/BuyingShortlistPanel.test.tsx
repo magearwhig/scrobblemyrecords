@@ -166,6 +166,21 @@ describe('BuyingShortlistPanel', () => {
     expect(screen.queryByText(/#7 Artist/)).not.toBeInTheDocument();
   });
 
+  it('opens the record page of a passed-over record it has a release for', async () => {
+    mockGet.mockResolvedValue(
+      shortlist({ skipped: [{ ...skip(1), releaseId: 55 }] })
+    );
+    renderPanel();
+    await ask();
+    expect(
+      (
+        await screen.findByRole('link', {
+          name: 'View record details for Album 1',
+        })
+      ).getAttribute('href')
+    ).toMatch(/^#release-details\?id=55&/);
+  });
+
   it('has an empty state', async () => {
     mockGet.mockResolvedValue(
       shortlist({ picks: [], total: 0, leftOver: 100 })

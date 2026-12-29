@@ -67,6 +67,14 @@ jest.mock('../../../src/renderer/hooks/useNotifications', () => ({
   useNotifications: () => ({ addNotification: mockAddNotification }),
 }));
 
+// Loads its own data; tested in GenreLine.test.tsx
+jest.mock('../../../src/renderer/components/GenreLine', () => ({
+  __esModule: true,
+  default: ({ artist, album }: { artist: string; album?: string }) => (
+    <div data-testid='genre-line'>{`${artist}|${album ?? ''}`}</div>
+  ),
+}));
+
 jest.mock('../../../src/renderer/services/api', () => ({
   getApiService: () => ({
     createAlbumMappingsBatch: mockCreateAlbumMappingsBatch,

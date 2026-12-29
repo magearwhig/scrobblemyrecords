@@ -346,6 +346,7 @@ export class BuyingShortlistService {
       const skip = (reason: BuyingShortlistSkip['reason'], text: string) =>
         skipped.push({
           key: record.key,
+          releaseId: record.releaseId,
           rank: record.rank as number,
           artist: record.artist,
           title: record.title,

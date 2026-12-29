@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 
 import {
+  GenreAnswer,
   ListenedTrack,
   AddDiscardPileItemRequest,
   AlbumIdentifier,
@@ -705,6 +706,28 @@ class ApiService {
 
   async rejectAlbumLabel(artist: string, album: string): Promise<void> {
     await this.api.post('/album-labels/reject', { artist, album });
+  }
+
+  /** The genres an album's plays count in; without an album, the artist's */
+  async getGenres(artist: string, album?: string): Promise<GenreAnswer> {
+    const response = await this.api.get('/genres', {
+      params: { artist, album },
+    });
+    return response.data.data;
+  }
+
+  /** Set the genres of an album, or of everything by an artist */
+  async setGenres(
+    artist: string,
+    album: string | undefined,
+    genres: string[]
+  ): Promise<void> {
+    await this.api.put('/genres', { artist, album, genres });
+  }
+
+  /** Go back to the genres found */
+  async clearGenres(artist: string, album?: string): Promise<void> {
+    await this.api.delete('/genres', { params: { artist, album } });
   }
 
   async getCompoundArtistMappings(): Promise<{
