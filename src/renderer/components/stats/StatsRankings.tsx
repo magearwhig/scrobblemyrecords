@@ -18,6 +18,7 @@ import { Period, PeriodSelector } from './PeriodSelector';
 import { withAlbumCovers, withArtistImages } from './rankingImages';
 import { rankingsHref } from './rankingLinks';
 import { RankingsOverTime } from './RankingsOverTime';
+import { TopGenres } from './TopGenres';
 import { TopList } from './TopList';
 import './StatsRankings.css';
 
@@ -27,7 +28,8 @@ const LIST_LENGTH = 10;
 
 type Subject = 'albums' | 'labels' | 'artists' | 'tracks';
 
-const SUBJECTS: Array<{ value: Subject; label: string }> = [
+const SUBJECTS: Array<{ value: Subject | 'genres'; label: string }> = [
+  { value: 'genres', label: 'Genres' },
   { value: 'albums', label: 'Albums' },
   { value: 'labels', label: 'Labels' },
   { value: 'artists', label: 'Artists' },
@@ -35,17 +37,18 @@ const SUBJECTS: Array<{ value: Subject; label: string }> = [
 ];
 
 /**
- * The Stats page's rankings: top albums, labels, artists and tracks for one
- * period and genre, chosen once for all four. On a narrow screen one list shows at a
- * time. Rankings over time sit behind a button, so their data only loads
+ * The Stats page's rankings for one period: top genres, and the top albums,
+ * labels, artists and tracks, of one genre when it's chosen (from the top
+ * genres or the menu). On a narrow screen one list shows at a time. Rankings over time sit behind a button, so their data only loads
  * when asked for.
  */
 export const StatsRankings: React.FC = () => {
   const [period, setPeriod] = useState<Period>('month');
   const [dateRange, setDateRange] = useState<DateRange | undefined>();
   const [genre, setGenre] = useState<string | undefined>();
-  const genreSummary = useGenreSummary(period, dateRange, genre);
-  const [subject, setSubject] = useState<Subject>('albums');
+  const genres = useGenreSummary(period, dateRange, genre);
+  const [subject, setSubject] = useState<Subject | 'genres'>('albums');
+  const subjectPicker = useRef<React.ComponentRef<'select'>>(null);
   const [albums, setAlbums] = useState<AlbumPlayCount[]>([]);
   const [labels, setLabels] = useState<LabelPlayCount[]>([]);
   const [artists, setArtists] = useState<ArtistPlayCount[]>([]);
@@ -159,12 +162,14 @@ export const StatsRankings: React.FC = () => {
     (next: string | undefined) => {
       setGenre(next);
       load(period, dateRange, next);
+      // Where one list shows at a time: on to what was played in it
+      if (next && subject === 'genres') setSubject('albums');
     },
-    [load, period, dateRange]
+    [load, period, dateRange, subject]
   );
 
-  const listClass = (which: Subject) =>
-    `stats-rankings-list${subject === which ? ' stats-rankings-list--active' : ''}`;
+  const listClass = (which: Subject | 'genres', active = subject === which) =>
+    `stats-rankings-list${active ? ' stats-rankings-list--active' : ''}`;
 
   return (
     <section className='stats-rankings' aria-labelledby='stats-rankings-title'>
@@ -174,9 +179,10 @@ export const StatsRankings: React.FC = () => {
           <label className='stats-rankings-subject'>
             <span className='sr-only'>List to show</span>
             <select
+              ref={subjectPicker}
               aria-label='List to show'
               value={subject}
-              onChange={e => setSubject(e.target.value as Subject)}
+              onChange={e => setSubject(e.target.value as Subject | 'genres')}
             >
               {SUBJECTS.map(s => (
                 <option key={s.value} value={s.value}>
@@ -188,7 +194,7 @@ export const StatsRankings: React.FC = () => {
           <GenreSelect
             genre={genre}
             onChange={handleGenreChange}
-            summary={genreSummary}
+            summary={genres.summary}
           />
           <PeriodSelector
             currentPeriod={period}
@@ -199,7 +205,23 @@ export const StatsRankings: React.FC = () => {
         </div>
       </div>
 
-      {genre && <GenreNote summary={genreSummary} />}
+      <div className={listClass('genres')}>
+        <TopGenres
+          summary={genres.summary}
+          failed={genres.failed}
+          selected={genre ?? null}
+          onSelect={next => {
+            handleGenreChange(next);
+            // The row it was on is then hidden; the picker names the new list
+            if (next && subject === 'genres') subjectPicker.current?.focus();
+          }}
+        />
+      </div>
+      <div
+        className={listClass('genres', subject === 'genres' || Boolean(genre))}
+      >
+        <GenreNote summary={genres.summary} />
+      </div>
 
       <div className='stats-rankings-grid'>
         <div className={listClass('albums')}>

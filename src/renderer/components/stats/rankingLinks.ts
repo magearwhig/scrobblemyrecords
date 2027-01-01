@@ -18,6 +18,11 @@ export const RANKING_TYPES: RankingType[] = [
   'tracks',
 ];
 
+/** What the rankings page lists: a paged ranking, or the top genres */
+export type RankingsList = RankingType | 'genres';
+
+export const RANKINGS_LISTS: RankingsList[] = ['genres', ...RANKING_TYPES];
+
 const PERIODS: Period[] = [
   'week',
   'month',
@@ -30,7 +35,7 @@ const PERIODS: Period[] = [
 ];
 
 export interface RankingsView {
-  type: RankingType;
+  type: RankingsList;
   period: Period;
   dateRange?: DateRange;
   /** Only plays of this Discogs genre */
@@ -40,7 +45,7 @@ export interface RankingsView {
 
 /** The address of a ranking's full list */
 export function rankingsHref(
-  type: RankingType,
+  type: RankingsList,
   period: Period,
   dateRange?: DateRange,
   page = 1,
@@ -60,20 +65,24 @@ export function rankingsHref(
 export function rankingsFromHash(hash: string): RankingsView {
   const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
   const params = new URLSearchParams(query);
-  const type = params.get('type') as RankingType;
+  const type = params.get('type') as RankingsList;
   const asked = params.get('period') as Period;
   const start = Number(params.get('start'));
   const end = Number(params.get('end'));
   const hasRange = start > 0 && end > 0 && end >= start;
-  const genre = params.get('genre');
-  const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
+  // The genres list is whole, for every genre
+  const listsGenres = type === 'genres';
+  const genre = listsGenres ? null : params.get('genre');
+  const page = listsGenres
+    ? 1
+    : Math.max(1, Math.floor(Number(params.get('page')) || 1));
 
   const period =
     PERIODS.includes(asked) && (asked !== 'custom' || hasRange)
       ? asked
       : 'month';
   return {
-    type: RANKING_TYPES.includes(type) ? type : 'albums',
+    type: RANKINGS_LISTS.includes(type) ? type : 'albums',
     period,
     ...(period === 'custom' && {
       dateRange: { startDate: start, endDate: end },

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import '@testing-library/jest-dom';
@@ -210,5 +210,47 @@ describe('RankingsPage', () => {
       )
     );
     expect(window.location.hash).toBe('#rankings?type=tracks&period=all');
+  });
+
+  it('lists the top genres, each opening its albums', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#rankings?type=artists&period=year&genre=Rock';
+    render(<RankingsPage />);
+    await screen.findByText('Artist 1');
+    mockPage.mockClear();
+
+    await user.selectOptions(screen.getByLabelText('List'), 'genres');
+
+    const row = await screen.findByRole('button', { name: /Hip Hop/ });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Top Genres'
+    );
+    expect(window.location.hash).toBe('#rankings?type=genres&period=year');
+    expect(screen.queryByLabelText('Genre')).not.toBeInTheDocument();
+    expect(screen.queryByText('Artist 1')).not.toBeInTheDocument();
+    expect(mockPage).not.toHaveBeenCalled();
+    // It opens another list, so it isn't an on/off button
+    expect(row).not.toHaveAttribute('aria-pressed');
+
+    let finish: (value: unknown) => void = () => undefined;
+    mockPage.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+    await user.click(row);
+
+    await waitFor(() =>
+      expect(mockPage).toHaveBeenLastCalledWith(
+        'albums',
+        'year',
+        0,
+        50,
+        undefined,
+        'Hip Hop'
+      )
+    );
+    expect(window.location.hash).toBe(
+      '#rankings?type=albums&period=year&genre=Hip+Hop'
+    );
+    // Not the last list's page count while this one loads
+    expect(screen.queryByText(/^Page 1 of/)).not.toBeInTheDocument();
+    await act(async () => finish({ success: true, data: [], total: 0 }));
   });
 });

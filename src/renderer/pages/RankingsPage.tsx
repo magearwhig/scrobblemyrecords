@@ -19,14 +19,16 @@ import {
   withArtistImages,
 } from '../components/stats/rankingImages';
 import {
-  RANKING_TYPES,
-  RankingType,
+  RANKINGS_LISTS,
+  RankingsList,
   RankingsView,
   rankingsFromHash,
   rankingsHref,
 } from '../components/stats/rankingLinks';
+import { TopGenres } from '../components/stats/TopGenres';
 import { TopList } from '../components/stats/TopList';
 import { Button } from '../components/ui/Button';
+import { navigate } from '../routes';
 import { statsApi } from '../services/statsApi';
 import { createLogger } from '../utils/logger';
 import './RankingsPage.page.css';
@@ -35,14 +37,16 @@ const logger = createLogger('RankingsPage');
 
 const PAGE_SIZE = 50;
 
-const TITLES: Record<RankingType, string> = {
+const TITLES: Record<RankingsList, string> = {
+  genres: 'Top Genres',
   albums: 'Top Albums',
   labels: 'Top Labels',
   artists: 'Top Artists',
   tracks: 'Top Tracks',
 };
 
-const LIST_NAMES: Record<RankingType, string> = {
+const LIST_NAMES: Record<RankingsList, string> = {
+  genres: 'Genres',
   albums: 'Albums',
   labels: 'Labels',
   artists: 'Artists',
@@ -60,7 +64,7 @@ const RankingsPage: React.FC = () => {
   const [view, setView] = useState<RankingsView>(() =>
     rankingsFromHash(window.location.hash)
   );
-  const genreSummary = useGenreSummary(view.period, view.dateRange, view.genre);
+  const genres = useGenreSummary(view.period, view.dateRange, view.genre);
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -100,6 +104,11 @@ const RankingsPage: React.FC = () => {
     setError(null);
     // Another list, period or page: don't show the old rows under it
     setRows([]);
+    // The genres come with the genre menu's counts
+    if (view.type === 'genres') {
+      setTotal(0);
+      return;
+    }
     statsApi
       .getRankingPage(
         view.type,
@@ -167,25 +176,31 @@ const RankingsPage: React.FC = () => {
               aria-label='List'
               value={view.type}
               onChange={e =>
-                setView(v => ({
-                  ...v,
-                  type: e.target.value as RankingType,
-                  page: 1,
-                }))
+                setView(({ genre, ...v }) => {
+                  const type = e.target.value as RankingsList;
+                  return {
+                    ...v,
+                    type,
+                    page: 1,
+                    ...(genre && type !== 'genres' && { genre }),
+                  };
+                })
               }
             >
-              {RANKING_TYPES.map(type => (
+              {RANKINGS_LISTS.map(type => (
                 <option key={type} value={type}>
                   {LIST_NAMES[type]}
                 </option>
               ))}
             </select>
           </label>
-          <GenreSelect
-            genre={view.genre}
-            onChange={genre => setView(v => ({ ...v, genre, page: 1 }))}
-            summary={genreSummary}
-          />
+          {view.type !== 'genres' && (
+            <GenreSelect
+              genre={view.genre}
+              onChange={genre => setView(v => ({ ...v, genre, page: 1 }))}
+              summary={genres.summary}
+            />
+          )}
           <PeriodSelector
             currentPeriod={view.period}
             customDateRange={view.dateRange}
@@ -197,9 +212,22 @@ const RankingsPage: React.FC = () => {
         </div>
       </div>
 
-      {view.genre && <GenreNote summary={genreSummary} />}
+      {(view.genre || view.type === 'genres') && (
+        <GenreNote summary={genres.summary} />
+      )}
 
-      {error ? (
+      {view.type === 'genres' ? (
+        <TopGenres
+          summary={genres.summary}
+          failed={genres.failed}
+          onSelect={genre =>
+            // A navigation, so Back returns to the genres
+            navigate(
+              rankingsHref('albums', view.period, view.dateRange, 1, genre)
+            )
+          }
+        />
+      ) : error ? (
         <p className='rankings-error' role='alert'>
           {error}
         </p>
