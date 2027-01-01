@@ -365,6 +365,14 @@ class ApiService {
     return response.data.data;
   }
 
+  /** Fetch a release's details from Discogs again */
+  async refreshRelease(releaseId: number): Promise<DiscogsRelease> {
+    const response = await this.api.post(
+      `/collection/release/${releaseId}/refresh`
+    );
+    return response.data.data;
+  }
+
   /** Whether this exact release is in the collection */
   async isReleaseOwned(releaseId: number): Promise<boolean> {
     const response = await this.api.get(

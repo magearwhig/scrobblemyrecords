@@ -41,6 +41,11 @@ export class DiscogsService {
   private baseUrl = 'https://api.discogs.com';
   private logger = createLogger('DiscogsService');
 
+  private releaseRefreshedListeners: Array<(releaseId: number) => void> = [];
+
+  /** Release fetches under way, by release ID */
+  private releaseFetches = new Map<number, Promise<DiscogsRelease>>();
+
   // Lock to prevent concurrent preloading
   private preloadingInProgress: Map<string, boolean> = new Map();
 
@@ -439,52 +444,101 @@ export class DiscogsService {
 
       // Try cache first
       const cached = await this.fileStorage.readJSON<DiscogsRelease>(cacheKey);
-      if (
-        cached &&
-        cached.genres !== undefined &&
-        !needsTracklistRefetch(cached)
-      ) {
-        return cached;
+      if (cached && cached.genres !== undefined) {
+        if (cached.fetchedAt === undefined) {
+          // Saved before the date was kept: the file is only written on a fetch
+          const stats = await this.fileStorage.getStats(cacheKey);
+          cached.fetchedAt = stats?.mtime?.getTime();
+        }
+        if (!needsTracklistRefetch(cached)) return cached;
+        // Re-fetching only for lost track parts: keep the copy as a fallback
+        staleCopy = cached;
       }
-      // Re-fetching only for lost track parts: keep the copy as a fallback
-      if (cached && cached.genres !== undefined) staleCopy = cached;
 
-      // Add delay to respect rate limits (1 request per second)
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      const headers = await this.getAuthHeaders();
-      const response = await this.axios.get(`/releases/${releaseId}`, {
-        headers,
-      });
-
-      const rawRelease: DiscogsRawReleaseResponse = response.data;
-      const release: DiscogsRelease = {
-        id: rawRelease.id,
-        master_id: rawRelease.master_id,
-        title: rawRelease.title,
-        artist:
-          rawRelease.artists?.map((a: DiscogsRawArtist) => a.name).join(', ') ||
-          'Unknown Artist',
-        year: rawRelease.year,
-        format: rawRelease.formats?.map((f: DiscogsRawFormat) => f.name) || [],
-        genres: rawRelease.genres ?? [],
-        styles: rawRelease.styles ?? [],
-        label: rawRelease.labels?.map((l: DiscogsRawLabel) => l.name) || [],
-        catalog_number: rawRelease.catalog_number,
-        cover_image: rawRelease.images?.[0]?.uri,
-        resource_url: rawRelease.resource_url,
-        tracklist: fromDiscogsTracklist(rawRelease.tracklist),
-        tracklistVersion: TRACKLIST_VERSION,
-      };
-
-      // Cache the release
-      await this.fileStorage.writeJSON(cacheKey, release);
-
-      return release;
+      return await this.fetchRelease(releaseId);
     } catch (error) {
       this.logger.error('Error fetching release details', error);
       return staleCopy;
     }
+  }
+
+  /**
+   * Fetch a release from Discogs again, replacing the saved copy. Throws,
+   * leaving the saved copy as it was, when Discogs doesn't answer.
+   */
+  async refreshRelease(releaseId: number): Promise<DiscogsRelease> {
+    const release = await this.fetchRelease(releaseId);
+    for (const listener of this.releaseRefreshedListeners) listener(releaseId);
+    return release;
+  }
+
+  /** Called after refreshRelease, to drop copies of the old details */
+  onReleaseRefreshed(listener: (releaseId: number) => void): void {
+    this.releaseRefreshedListeners.push(listener);
+  }
+
+  /**
+   * Fetch a release from Discogs and save it. One fetch per release at a
+   * time, so a slow older answer can't replace a newer one.
+   */
+  private fetchRelease(releaseId: number): Promise<DiscogsRelease> {
+    let fetching = this.releaseFetches.get(releaseId);
+    if (!fetching) {
+      fetching = this.fetchAndSaveRelease(releaseId).finally(() =>
+        this.releaseFetches.delete(releaseId)
+      );
+      this.releaseFetches.set(releaseId, fetching);
+    }
+    return fetching;
+  }
+
+  private async fetchAndSaveRelease(
+    releaseId: number
+  ): Promise<DiscogsRelease> {
+    // Add delay to respect rate limits (1 request per second)
+    await new Promise(resolve => setTimeout(resolve, 1000));
+
+    const headers = await this.getAuthHeaders();
+    const response = await this.axios.get(`/releases/${releaseId}`, {
+      headers,
+    });
+
+    const rawRelease: DiscogsRawReleaseResponse = response.data;
+    // An incomplete answer must not replace a good saved copy
+    if (
+      rawRelease?.id !== releaseId ||
+      !rawRelease.title ||
+      !Array.isArray(rawRelease.tracklist)
+    ) {
+      throw new Error(`Discogs did not return release ${releaseId}`);
+    }
+    const release: DiscogsRelease = {
+      id: rawRelease.id,
+      master_id: rawRelease.master_id,
+      title: rawRelease.title,
+      artist:
+        rawRelease.artists?.map((a: DiscogsRawArtist) => a.name).join(', ') ||
+        'Unknown Artist',
+      year: rawRelease.year,
+      format: rawRelease.formats?.map((f: DiscogsRawFormat) => f.name) || [],
+      genres: rawRelease.genres ?? [],
+      styles: rawRelease.styles ?? [],
+      label: rawRelease.labels?.map((l: DiscogsRawLabel) => l.name) || [],
+      catalog_number: rawRelease.catalog_number,
+      cover_image: rawRelease.images?.[0]?.uri,
+      resource_url: rawRelease.resource_url,
+      tracklist: fromDiscogsTracklist(rawRelease.tracklist),
+      tracklistVersion: TRACKLIST_VERSION,
+      fetchedAt: Date.now(),
+    };
+
+    // Cache the release
+    await this.fileStorage.writeJSON(
+      `collections/release-${releaseId}.json`,
+      release
+    );
+
+    return release;
   }
 
   async preloadAllCollectionPages(

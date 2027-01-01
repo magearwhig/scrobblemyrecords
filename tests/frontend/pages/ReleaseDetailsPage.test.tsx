@@ -17,6 +17,7 @@ const mockApiService = {
   scrobbleBatch: jest.fn(),
   getScrobbleProgress: jest.fn(),
   getReleaseDetails: jest.fn(),
+  refreshRelease: jest.fn(),
   isReleaseOwned: jest.fn(),
   getDiscardPileCollectionIds: jest.fn(),
   getMarketplaceStats: jest.fn().mockResolvedValue(null),
@@ -1875,4 +1876,65 @@ describe('ReleaseDetailsPage records by several artists', () => {
       ).not.toBeInTheDocument();
     }
   );
+});
+
+describe('ReleaseDetailsPage refresh from Discogs', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLocalStorage.clear();
+    mockLocalStorage.setItem('selectedRelease', JSON.stringify(mockRelease));
+    mockApiService.getReleaseDetails.mockResolvedValue(mockRelease);
+  });
+
+  const refresh = async (fresh: unknown) => {
+    const user = userEvent.setup();
+    mockApiService.refreshRelease.mockResolvedValue(fresh);
+    renderWithProviders(<ReleaseDetailsPage />);
+    await user.click((await screen.findAllByRole('checkbox'))[0]);
+    expect(screen.getByText('Tracks (2 selected)')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Refresh from Discogs' })
+    );
+  };
+
+  it('shows the new sides, with every track selected', async () => {
+    await refresh({
+      ...mockRelease,
+      tracklist: mockMultiSideRelease.tracklist,
+    });
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Deselect side D with 2 tracks',
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Tracks (8 selected)')).toBeInTheDocument();
+  });
+
+  it("can't scrobble the old tracks while refreshing", async () => {
+    let answer: (r: unknown) => void = () => undefined;
+    mockApiService.refreshRelease.mockReturnValue(
+      new Promise(resolve => (answer = resolve))
+    );
+    renderWithProviders(<ReleaseDetailsPage />);
+    const scrobble = await screen.findByRole('button', {
+      name: 'Scrobble 3 Tracks',
+    });
+    expect(scrobble).toBeEnabled();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Refresh from Discogs' }));
+    expect(scrobble).toBeDisabled();
+
+    await act(async () => answer(mockRelease));
+    expect(scrobble).toBeEnabled();
+  });
+
+  it('keeps your selection when the tracklist is the same', async () => {
+    await refresh({ ...mockRelease, year: 1999 });
+
+    expect(await screen.findByText(/1999/)).toBeInTheDocument();
+    expect(screen.getByText('Tracks (2 selected)')).toBeInTheDocument();
+  });
 });

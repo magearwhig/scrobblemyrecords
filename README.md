@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.12.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8345%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8393%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -213,12 +213,14 @@ without a `duration` field.
 - **Home Dashboard**: Engaging dashboard with quick stats, quick actions, recent albums, and monthly highlights
 - **Collection Browser**: Search and filter your Discogs collection; your search, filters and scroll position come back when you return from an album
 - **Release Details**: Laid out like the album page (cover, actions, then tracks beside scrobble history and marketplace prices); side/disc track selection, and the selected count and Scrobble button stay in view at the bottom while you scroll the tracklist. "Listening stats" opens the album page, which leads back here
+- **Refresh from Discogs**: Release Details says when its details (tracklist, sides, genres, label) were saved, and **Refresh** gets them again, e.g. after correcting the record on Discogs. The saved copy stays if Discogs can't be reached. Refreshing the collection only updates the list of records, not these details
 - **Tracks with parts**: a track Discogs lists in parts ("Intro / Sweet Jane", "The Czar") is one track, with its parts shown underneath; **Split** scrobbles it as its parts instead, remembered per release
 - **Track Selection**: Choose individual tracks or entire albums
 - **Batch Scrobbling**: Scrobble multiple items with progress tracking
 - **Smart Timing**: Auto timing (simulates just finishing listening) or custom timestamps
 - **History View**: Dual-tab history showing app scrobble sessions and synced Last.fm listening history
-- **Stats Dashboard**: Comprehensive listening statistics, listening patterns, genre analysis, and visualizations
+- **Navigation**: Home, Stats, Collection, Marketplace and History stay at the top of the sidebar, with Settings at the bottom. Everything else is under **More**, which opens by itself on its own pages and otherwise stays how you left it. On a phone the main pages are a bar at the bottom of the screen
+- **Stats**: Comprehensive listening statistics, listening patterns, genre analysis, and visualizations
 - **Collection Analytics**: Format breakdown, label distribution, decade histogram, growth timeline, and progressive collection value estimation from Discogs marketplace data
 - **Artist & Track Deep Dives**: Clickable artist/track names throughout the app link to rich detail pages
 - **What to Play Hub**: Play Suggestions, Forgotten Favorites, and Dusty Corners in one place
@@ -249,7 +251,7 @@ without a `duration` field.
 ### 🏠 Home Dashboard
 Your personalized dashboard showing key metrics and insights at a glance:
 
-**Quick Stats:**
+**Quick Stats** (each opens its details; **View stats** opens the Stats page):
 - Current listening streak and monthly scrobble count
 - New artists discovered this month
 - Collection coverage percentage
@@ -273,7 +275,7 @@ Your personalized dashboard showing key metrics and insights at a glance:
 - Discogs and Last.fm authentication
 - Auto-collapses when all services connected
 
-### 📈 Stats Dashboard
+### 📈 Stats
 Comprehensive listening statistics and visualizations, most-used first:
 
 - **Overview**: four cards (plays this month, collection coverage, new artists, listening streak) and one line under them with all-time and yearly plays, the next scrobble milestone, estimated listening time (plays times an average track length) and the share scrobbled through this app. Two cards per row on a phone
@@ -745,7 +747,7 @@ ollama pull mistral
 #### Enable Embedding-Based Recommendations
 
 1. Ensure `nomic-embed-text` is pulled: `ollama pull nomic-embed-text`
-2. Go to **Recommendations** (✨ in sidebar)
+2. Go to **More → Recommendations**
 3. Click "Rebuild All Embeddings" to index your collection
 4. First-time indexing fetches Last.fm tags (rate-limited at 1 req/sec) — large collections (500+ records) take 15-30+ minutes
 5. Subsequent rebuilds are incremental and much faster
@@ -1059,6 +1061,7 @@ src/
 │   │   ├── SearchBar.tsx          # Search input
 │   │   ├── ui/                    # Reusable primitives (Button, Modal, Badge, etc.)
 │   │   ├── dashboard/             # Dashboard widgets
+│   │   ├── navigation/            # Menu items, phone bar and More sheet
 │   │   ├── discard/              # Discard pile components (ItemCard, StatsBar, FilterBar, TradedInModal)
 │   │   ├── discovery/             # Discovery tab components
 │   │   ├── marketplace/           # Marketplace components

@@ -354,7 +354,7 @@ const CheckRecordPage: React.FC = () => {
         <p className='check-record-warning' role='status'>
           <AlertTriangle size={16} aria-hidden='true' />
           {cache.status === 'missing'
-            ? 'Your collection hasn’t been loaded yet, so ownership can’t be checked. Open Browse Collection first.'
+            ? 'Your collection hasn’t been loaded yet, so ownership can’t be checked. Open Collection first.'
             : `Only ${cache.itemsRead} of ${cache.itemsExpected ?? '?'} collection items are loaded, so a record missing here may still be on your shelf.`}
         </p>
       )}
@@ -362,7 +362,7 @@ const CheckRecordPage: React.FC = () => {
       {staleCollection && (
         <p className='check-record-warning' role='status'>
           <AlertTriangle size={16} aria-hidden='true' />
-          {`Your collection was last loaded ${formatLocalDateOnly(cachedAt)}, so records added or removed on Discogs since then aren’t reflected. Open Browse Collection to refresh it.`}
+          {`Your collection was last loaded ${formatLocalDateOnly(cachedAt)}, so records added or removed on Discogs since then aren’t reflected. Open Collection to refresh it.`}
         </p>
       )}
 

@@ -953,11 +953,20 @@ async function startServer() {
       );
     }
 
-    // Owned releases' tracklists for album suggestions. Release files rarely
-    // change, so tracklists are kept; the collection list is re-read after
-    // 5 minutes.
+    // Owned releases' tracklists for album suggestions. Release files only
+    // change on a refresh, so tracklists are kept; the collection list is
+    // re-read after 5 minutes.
     const releaseTracklists = new Map<number, string[] | null>();
     let collectionItems: { at: number; items: CollectionItem[] } | null = null;
+    // A record's details were fetched again: drop what was read from the old
+    let refreshes = 0;
+    discogsService.onReleaseRefreshed(id => {
+      refreshes++;
+      releaseTracklists.delete(id);
+      playlistService.forgetTracklist(id);
+      genreService.forgetRelease(id);
+      crateService.invalidate();
+    });
     const ownedReleaseTracks = async (isArtist: (name: string) => boolean) => {
       const username = (await authService.getUserSettings()).discogs.username;
       if (!username) return [];
@@ -978,17 +987,20 @@ async function startServer() {
           continue;
         }
         seen.add(id);
-        if (!releaseTracklists.has(id)) {
+        let tracks = releaseTracklists.get(id);
+        if (tracks === undefined) {
+          const before = refreshes;
           const details = await fileStorage.readJSON<{ tracklist?: Track[] }>(
             `collections/release-${id}.json`
           );
           // Tracks and the parts of tracks that have them
-          const tracks = tracklistMatchTitles(details?.tracklist).map(
+          const titles = tracklistMatchTitles(details?.tracklist).map(
             t => t.title
           );
-          releaseTracklists.set(id, tracks.length > 0 ? tracks : null);
+          tracks = titles.length > 0 ? titles : null;
+          // Not kept when a refresh came in during the read
+          if (before === refreshes) releaseTracklists.set(id, tracks);
         }
-        const tracks = releaseTracklists.get(id);
         if (tracks) releases.push({ title: item.release.title, tracks });
       }
       return releases;

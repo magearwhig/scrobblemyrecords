@@ -10,30 +10,44 @@ test.describe('Smoke Tests', () => {
     ).toBeVisible();
   });
 
-  test('sidebar navigation is visible', async ({ page }) => {
+  test('sidebar navigation is visible', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Phones have the bottom bar instead');
+
     await page.goto('/');
 
-    // Sidebar category headers (exact match to avoid ambiguity)
-    await expect(
-      page.locator('.nav-category-header', { hasText: 'Dashboard' })
-    ).toBeVisible();
-    await expect(
-      page.locator('.nav-category-header', { hasText: 'Library' })
-    ).toBeVisible();
+    const label = (text: string) =>
+      page.locator('.sidebar .nav-link-label', { hasText: text });
 
-    // Navigation items
-    await expect(
-      page.locator('.nav-link-label', { hasText: 'Home' })
-    ).toBeVisible();
-    await expect(
-      page.locator('.nav-link-label', { hasText: 'Browse Collection' })
-    ).toBeVisible();
-    await expect(
-      page.locator('.nav-link-label', { hasText: 'Marketplace' })
-    ).toBeVisible();
-    await expect(
-      page.locator('.nav-link-label', { hasText: 'Discard Pile' })
-    ).toBeVisible();
+    // The main pages are always there; the rest are behind More
+    for (const main of ['Home', 'Stats', 'Collection', 'Marketplace']) {
+      await expect(label(main)).toBeVisible();
+    }
+    await expect(label('Discard Pile')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(label('Discard Pile')).toBeVisible();
+  });
+
+  test('phone navigation is a bar at the bottom, with the rest behind More', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    await expect(page.locator('.sidebar')).toHaveCount(0);
+    const bar = page.locator('.phone-nav');
+    await expect(bar).toBeInViewport({ ratio: 1 });
+
+    await bar.getByRole('button', { name: 'More' }).click();
+    await page
+      .locator('.phone-more')
+      .getByRole('button', { name: 'Settings' })
+      .click();
+    await expect(page).toHaveURL(/#settings/);
+    await expect(page.locator('.phone-more')).toHaveCount(0);
+
+    await bar.getByRole('button', { name: 'Home' }).click();
+    await expect(page).toHaveURL(/#home/);
   });
 
   test('unauthenticated home page shows welcome message', async ({ page }) => {
@@ -75,7 +89,9 @@ test.describe('Smoke Tests', () => {
     ).toBeVisible();
   });
 
-  test('navigating between pages works', async ({ page }) => {
+  test('navigating between pages works', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Phones have the bottom bar instead');
+
     await page.goto('/');
 
     // Click Settings in sidebar (nav items use .nav-link, not <a role="link">)

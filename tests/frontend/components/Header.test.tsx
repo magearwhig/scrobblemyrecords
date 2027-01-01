@@ -46,9 +46,7 @@ jest.mock('lucide-react', () => ({
   Moon: ({ size }: { size: number }) => (
     <svg data-testid='moon-icon' data-size={size} />
   ),
-  Menu: () => <svg data-testid='menu-icon' />,
   ScanSearch: () => <svg data-testid='scan-search-icon' />,
-  X: () => <svg data-testid='close-icon' />,
 }));
 
 const renderHeader = (isDarkMode: boolean = false) => {
@@ -126,31 +124,6 @@ describe('Header', () => {
     expect(moonIcon).toHaveAttribute('data-size', '18');
   });
 
-  it('has no menu button outside the phone layout', () => {
-    renderHeader();
-    expect(
-      screen.queryByRole('button', { name: 'Open navigation' })
-    ).not.toBeInTheDocument();
-  });
-
-  it('shows a menu button that toggles the navigation drawer on phones', () => {
-    const onMenuToggle = jest.fn();
-    const { rerender } = render(
-      <Header showMenuButton menuOpen={false} onMenuToggle={onMenuToggle} />
-    );
-
-    const button = screen.getByRole('button', { name: 'Open navigation' });
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    expect(button).toHaveAttribute('aria-controls', 'app-sidebar');
-    button.click();
-    expect(onMenuToggle).toHaveBeenCalledTimes(1);
-
-    rerender(<Header showMenuButton menuOpen onMenuToggle={onMenuToggle} />);
-    expect(
-      screen.getByRole('button', { name: 'Close navigation' })
-    ).toHaveAttribute('aria-expanded', 'true');
-  });
-
   describe('Check a Record search', () => {
     beforeEach(() => {
       mockAuth.discogs.authenticated = true;
@@ -186,7 +159,7 @@ describe('Header', () => {
     });
 
     it('is a button on phones', () => {
-      render(<Header currentPage='home' showMenuButton />);
+      render(<Header currentPage='home' isPhone />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Check a record' }));
 

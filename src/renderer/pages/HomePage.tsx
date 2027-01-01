@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   BarChart3,
   Clock,
   Disc3,
@@ -31,12 +32,13 @@ import { SetupProgress } from '../components/SetupProgress';
 import { CalendarHeatmap } from '../components/stats/CalendarHeatmap';
 import { MilestoneProgress } from '../components/stats/MilestoneProgress';
 import { OnThisDay } from '../components/stats/OnThisDay';
+import { rankingsHref } from '../components/stats/rankingLinks';
 import { Button } from '../components/ui/Button';
 import { ErrorState } from '../components/ui/EmptyState';
 import { StatCardSkeleton } from '../components/ui/Skeleton';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { navigate } from '../routes';
+import { ROUTES, navigate } from '../routes';
 import { getApiService } from '../services/api';
 import { statsApi } from '../services/statsApi';
 import { getTimezoneOffset } from '../utils/dateUtils';
@@ -314,55 +316,72 @@ const HomePage: React.FC = () => {
 
       {/* Quick Stats Row */}
       {quickStats && (
-        <div className='dashboard-stats-row'>
-          <DashboardStatCard
-            icon={<Flame size={20} aria-hidden='true' />}
-            value={quickStats.currentStreak}
-            label='Day Streak'
-            subValue={
-              quickStats.longestStreak > quickStats.currentStreak
-                ? `Best: ${quickStats.longestStreak}`
-                : undefined
-            }
-            onClick={() => navigate('/stats')}
-          />
-          <DashboardStatCard
-            icon={<BarChart3 size={20} aria-hidden='true' />}
-            value={formatNumber(quickStats.scrobblesThisMonth)}
-            label='This Month'
-            subValue={`Avg: ${formatNumber(quickStats.averageMonthlyScrobbles)}`}
-          />
-          <DashboardStatCard
-            icon={<Mic2 size={20} aria-hidden='true' />}
-            value={quickStats.newArtistsThisMonth}
-            label='New Artists'
-            subValue='This month'
-            onClick={() => openStatDetails('new-artists')}
-          />
-          <DashboardStatCard
-            icon={<Disc3 size={20} aria-hidden='true' />}
-            value={`${quickStats.collectionCoverageThisMonth}%`}
-            label='Collection Played'
-            subValue='This month'
-          />
-          <DashboardStatCard
-            icon={<Clock size={20} aria-hidden='true' />}
-            value={`${quickStats.listeningHoursThisMonth}h`}
-            label='Listening Time'
-            subValue='This month'
-          />
-          <DashboardStatCard
-            icon={<Target size={20} aria-hidden='true' />}
-            value={formatNumber(quickStats.totalScrobbles)}
-            label='All Time'
-            subValue={
-              quickStats.nextMilestone
-                ? `Next: ${formatNumber(quickStats.nextMilestone)}`
-                : undefined
-            }
-            onClick={() => navigate('/stats')}
-          />
-        </div>
+        <section>
+          <div className='dashboard-section-header-row'>
+            <h3 className='dashboard-section-header'>Your listening</h3>
+            <Button
+              type='button'
+              variant='ghost'
+              size='small'
+              iconRight={<ArrowRight size={16} aria-hidden='true' />}
+              onClick={() => navigate(ROUTES.STATS)}
+            >
+              View stats
+            </Button>
+          </div>
+          <div className='dashboard-stats-row'>
+            <DashboardStatCard
+              icon={<Flame size={20} aria-hidden='true' />}
+              value={quickStats.currentStreak}
+              label='Day Streak'
+              subValue={
+                quickStats.longestStreak > quickStats.currentStreak
+                  ? `Best: ${quickStats.longestStreak}`
+                  : undefined
+              }
+              onClick={() => navigate(ROUTES.STATS)}
+            />
+            <DashboardStatCard
+              icon={<BarChart3 size={20} aria-hidden='true' />}
+              value={formatNumber(quickStats.scrobblesThisMonth)}
+              label='This Month'
+              subValue={`Avg: ${formatNumber(quickStats.averageMonthlyScrobbles)}`}
+              onClick={() => navigate(rankingsHref('albums', 'month'))}
+            />
+            <DashboardStatCard
+              icon={<Mic2 size={20} aria-hidden='true' />}
+              value={quickStats.newArtistsThisMonth}
+              label='New Artists'
+              subValue='This month'
+              onClick={() => openStatDetails('new-artists')}
+            />
+            <DashboardStatCard
+              icon={<Disc3 size={20} aria-hidden='true' />}
+              value={`${quickStats.collectionCoverageThisMonth}%`}
+              label='Collection Played'
+              subValue='This month'
+              onClick={() => navigate(ROUTES.STATS)}
+            />
+            <DashboardStatCard
+              icon={<Clock size={20} aria-hidden='true' />}
+              value={`${quickStats.listeningHoursThisMonth}h`}
+              label='Listening Time'
+              subValue='This month'
+              onClick={() => navigate(ROUTES.STATS)}
+            />
+            <DashboardStatCard
+              icon={<Target size={20} aria-hidden='true' />}
+              value={formatNumber(quickStats.totalScrobbles)}
+              label='All Time'
+              subValue={
+                quickStats.nextMilestone
+                  ? `Next: ${formatNumber(quickStats.nextMilestone)}`
+                  : undefined
+              }
+              onClick={() => navigate(ROUTES.STATS)}
+            />
+          </div>
+        </section>
       )}
 
       {/* Quick Actions */}

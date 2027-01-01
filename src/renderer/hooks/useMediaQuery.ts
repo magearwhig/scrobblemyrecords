@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** Phone layout: the sidebar becomes a drawer opened from the header */
+/** Phone layout: a bar at the bottom replaces the sidebar */
 export const PHONE_MEDIA_QUERY = '(max-width: 768px)';
 
 const matches = (query: string): boolean =>

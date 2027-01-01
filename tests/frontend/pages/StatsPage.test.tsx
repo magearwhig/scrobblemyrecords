@@ -290,7 +290,9 @@ describe('StatsPage', () => {
     render(<StatsPage />);
 
     await waitFor(() => {
-      expect(screen.getByText('Stats Dashboard')).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Stats', level: 1 })
+      ).toBeInTheDocument();
     });
   });
 
@@ -447,7 +449,9 @@ describe('StatsPage', () => {
 
     // Should still render the page despite image errors
     await waitFor(() => {
-      expect(screen.getByText('Stats Dashboard')).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Stats', level: 1 })
+      ).toBeInTheDocument();
       // Top lists section still renders
       const topListsRow = document.querySelector('.stats-rankings-grid');
       expect(topListsRow).toHaveTextContent('Top Artists');
@@ -637,7 +641,9 @@ describe('StatsPage', () => {
     render(<StatsPage />);
 
     await waitFor(() => {
-      expect(screen.getByText('Stats Dashboard')).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Stats', level: 1 })
+      ).toBeInTheDocument();
     });
   });
 
@@ -667,7 +673,9 @@ describe('StatsPage', () => {
       render(<StatsPage />);
 
       await waitFor(() => {
-        expect(screen.getByText('Stats Dashboard')).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Stats', level: 1 })
+        ).toBeInTheDocument();
       });
       expect(mockGetUnresolvedHistorySummary).toHaveBeenCalled();
       expect(screen.queryByText(/without album info/)).not.toBeInTheDocument();
@@ -679,7 +687,9 @@ describe('StatsPage', () => {
       render(<StatsPage />);
 
       await waitFor(() => {
-        expect(screen.getByText('Stats Dashboard')).toBeInTheDocument();
+        expect(
+          screen.getByRole('heading', { name: 'Stats', level: 1 })
+        ).toBeInTheDocument();
       });
       expect(screen.queryByText(/without album info/)).not.toBeInTheDocument();
     });

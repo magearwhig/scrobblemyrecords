@@ -84,6 +84,8 @@ export class GenreService {
     resolver: Promise<GenreResolverWithLookups>;
   } | null = null;
   private releaseGenres = new Map<number, string[]>();
+  /** Bumped by forgetRelease, so reads started before it aren't kept */
+  private forgotten = 0;
   private releaseReads: Promise<unknown> = Promise.resolve();
   private missing = { at: 0, ids: new Set<number>() };
   /** When lookups last failed, by 'artist:key' or 'release:id' */
@@ -360,6 +362,14 @@ export class GenreService {
     this.revision++;
   }
 
+  /** Read a record's genres again (its details were refreshed) */
+  forgetRelease(releaseId: number): void {
+    this.forgotten++;
+    this.releaseGenres.delete(releaseId);
+    this.missing.ids.delete(releaseId);
+    this.revision++;
+  }
+
   /**
    * Genres of the collection's records from their saved details. Each is
    * read once; those without genres again every few minutes.
@@ -382,11 +392,14 @@ export class GenreService {
     if (ids.length === 0) return;
     if (recheck) this.missing = { at: this.now(), ids: new Set() };
     let loaded = 0;
+    const forgotten = this.forgotten;
     await Promise.all(
       ids.map(async id => {
         const release = await this.fileStorage
           .readJSON<{ genres?: string[] }>(`collections/release-${id}.json`)
           .catch(() => null);
+        // A refresh came in during the read: this may be the old file
+        if (forgotten !== this.forgotten) return;
         if (Array.isArray(release?.genres)) {
           this.releaseGenres.set(id, release.genres);
           loaded++;

@@ -320,7 +320,7 @@ describe('CheckRecordPage', () => {
 
     await search('u2');
     expect(
-      screen.getByText(/Your collection was last loaded .* Browse Collection/)
+      screen.getByText(/Your collection was last loaded .* Open Collection/)
     ).toBeInTheDocument();
   });
 

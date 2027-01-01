@@ -25,8 +25,15 @@ export const DashboardStatCard: React.FC<DashboardStatCardProps> = ({
       onClick={onClick}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
-      aria-label={onClick ? `View ${label} details` : undefined}
-      onKeyDown={onClick ? e => e.key === 'Enter' && onClick() : undefined}
+      onKeyDown={
+        onClick
+          ? e => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault(); // Space would scroll the page
+              onClick();
+            }
+          : undefined
+      }
     >
       <div className='dashboard-stat-icon'>{icon}</div>
       <div className='dashboard-stat-content'>
