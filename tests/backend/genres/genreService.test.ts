@@ -345,6 +345,18 @@ describe('GenreService', () => {
     ).toHaveLength(1);
   });
 
+  it("reads a record's genres again once it was refreshed", async () => {
+    const service = make();
+    await service.get('Aesop Rock', 'Skelethon');
+    memory.files.set('collections/release-1.json', { id: 1, genres: ['Rock'] });
+
+    service.forgetRelease(1);
+
+    expect(
+      (await service.get('Aesop Rock', 'Skelethon'))?.info?.genres
+    ).toEqual(['Rock']);
+  });
+
   it('reads restored genres after clearCache', async () => {
     const service = make();
     await service.get('Aesop Rock');

@@ -419,6 +419,39 @@ export default function createCollectionRouter(
     }
   });
 
+  // Fetch a release's details from Discogs again
+  router.post(
+    '/release/:releaseId/refresh',
+    async (req: Request, res: Response) => {
+      const releaseId = Number(req.params.releaseId);
+      if (!Number.isInteger(releaseId) || releaseId <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid release ID',
+        });
+      }
+
+      try {
+        const release = await discogsService.refreshRelease(releaseId);
+        res.json({ success: true, data: release });
+      } catch (error) {
+        logger.warn(`Could not refresh release ${releaseId}`, error);
+        const discogsStatus = (error as { response?: { status?: number } })
+          ?.response?.status;
+        const [status, reason] =
+          discogsStatus === 404
+            ? [404, 'Discogs no longer has this record']
+            : discogsStatus === 429
+              ? [429, 'Discogs is busy. Try again in a minute']
+              : [502, "Couldn't get this record from Discogs"];
+        res.status(status).json({
+          success: false,
+          error: `${reason}. The saved copy is unchanged.`,
+        });
+      }
+    }
+  );
+
   // Whether a release is in the collection, for a record page opened
   // straight from its URL (the exact release, not another pressing)
   router.get(

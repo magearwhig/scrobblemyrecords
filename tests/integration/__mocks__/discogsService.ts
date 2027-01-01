@@ -21,6 +21,10 @@ export class DiscogsService {
     throw new Error('Test connection failed - no valid token');
   }
 
+  onReleaseRefreshed(): void {
+    return;
+  }
+
   async getCachedCollection(): Promise<any[]> {
     return [];
   }

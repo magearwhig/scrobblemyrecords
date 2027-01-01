@@ -36,6 +36,7 @@ import ArtistLink from '../components/ArtistLink';
 import AddToCrateMenu from '../components/crates/AddToCrateMenu';
 import LabelLink from '../components/LabelLink';
 import ListenedTracks from '../components/ListenedTracks';
+import ReleaseDataAge from '../components/ReleaseDataAge';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -90,6 +91,13 @@ const vinylSideOf = (position: string): string | null => {
   const match = position.trim().match(/^([A-Z])(?:\d|[IVX]+\.|$)/);
   return match ? match[1] : null;
 };
+
+/** Indices of a release's real tracks, without section headings */
+const trackIndices = (release: DiscogsRelease | null): number[] =>
+  release?.tracklist
+    ?.map((track, index) => ({ track, index }))
+    .filter(({ track }) => !isTracklistHeading(track))
+    .map(({ index }) => index) ?? [];
 
 /** localStorage key of a release's split tracks (convenience only) */
 const splitTracksKey = (releaseId: number) =>
@@ -146,6 +154,8 @@ const ReleaseDetailsPage: React.FC = () => {
   const [release, setRelease] = useState<DiscogsRelease | null>(null);
   const [loading, setLoading] = useState(true);
   const [scrobbling, setScrobbling] = useState(false);
+  // Getting the record from Discogs again
+  const [refreshing, setRefreshing] = useState(false);
   const [selectedTracks, setSelectedTracks] = useState<Set<number>>(new Set());
   // Tracks with parts to scrobble as their parts, remembered per release
   const [splitTracks, setSplitTracks] = useState<Set<number>>(new Set());
@@ -447,12 +457,7 @@ const ReleaseDetailsPage: React.FC = () => {
         .finally(() => setLoadingMarketplaceStats(false));
 
       // Select all actual tracks by default (filter out section headers)
-      const actualTrackIndices =
-        fullRelease.tracklist
-          ?.map((track, index) => ({ track, index }))
-          .filter(({ track }) => !isTracklistHeading(track))
-          .map(({ index }) => index) || [];
-      setSelectedTracks(new Set(actualTrackIndices));
+      setSelectedTracks(new Set(trackIndices(fullRelease)));
       setSplitTracks(readSplitTracks(fullRelease.id));
 
       // Check if this release is in the discard pile (it holds owned records
@@ -477,6 +482,21 @@ const ReleaseDetailsPage: React.FC = () => {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  /** Show details just fetched from Discogs again */
+  const handleRefreshed = (fresh: DiscogsRelease, newTracklist: boolean) => {
+    setRelease(fresh);
+    if (!newTracklist) return;
+    // Selections, splits and the automatic start time go by the old tracks
+    setSelectedTracks(new Set(trackIndices(fresh)));
+    setSplitTracks(new Set());
+    writeSplitTracks(fresh.id, new Set());
+    setShowDisambiguationWarning(false);
+    if (autoTimed) {
+      setStartTime('');
+      setAutoTimed(false);
     }
   };
 
@@ -573,11 +593,7 @@ const ReleaseDetailsPage: React.FC = () => {
   };
 
   // Indices of real tracks (section headings have no position)
-  const getActualTrackIndices = (): number[] =>
-    release?.tracklist
-      ?.map((track, index) => ({ track, index }))
-      .filter(({ track }) => !isTracklistHeading(track))
-      .map(({ index }) => index) || [];
+  const getActualTrackIndices = (): number[] => trackIndices(release);
 
   const handleSelectAllTracks = () => {
     const actualTrackIndices = getActualTrackIndices();
@@ -1153,6 +1169,8 @@ const ReleaseDetailsPage: React.FC = () => {
               {/* Crates and the discard pile hold owned albums only */}
               {collectionItemId && (
                 <AddToCrateMenu
+                  // A refresh can move the record in or out of a smart crate
+                  key={release.fetchedAt}
                   releaseIds={[collectionItemId]}
                   albumTitle={release.title}
                 />
@@ -1173,6 +1191,13 @@ const ReleaseDetailsPage: React.FC = () => {
                   </Button>
                 ))}
             </div>
+            <ReleaseDataAge
+              key={release.id}
+              release={release}
+              onRefreshed={handleRefreshed}
+              onBusyChange={setRefreshing}
+              disabled={scrobbling}
+            />
           </div>
         </div>
 
@@ -1695,6 +1720,7 @@ const ReleaseDetailsPage: React.FC = () => {
                   disabled={
                     selectedTracks.size === 0 ||
                     scrobbling ||
+                    refreshing ||
                     !authStatus.lastfm.authenticated
                   }
                 >

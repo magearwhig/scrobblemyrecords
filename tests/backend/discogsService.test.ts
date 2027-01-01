@@ -360,6 +360,103 @@ describe('DiscogsService', () => {
     });
   });
 
+  describe('when the details are from', () => {
+    const cached = { id: 7, title: 'Old', artist: 'Band', genres: ['Rock'] };
+
+    it('is saved with a release fetched from Discogs', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(5000);
+      jest.spyOn(discogsService as any, 'getAuthHeaders').mockResolvedValue({});
+      mockFileStorage.readJSON.mockResolvedValue(null);
+      mockAxiosInstance.get.mockResolvedValue({
+        data: { id: 7, title: 'Old', tracklist: [] },
+      });
+
+      const result = await discogsService.getReleaseDetails(7);
+
+      expect(result?.fetchedAt).toBe(5000);
+      expect(mockFileStorage.writeJSON).toHaveBeenCalledWith(
+        'collections/release-7.json',
+        expect.objectContaining({ fetchedAt: 5000 })
+      );
+    });
+
+    it("is the file's date for a copy saved before that was kept", async () => {
+      mockFileStorage.readJSON.mockResolvedValue(cached);
+      mockFileStorage.getStats = jest
+        .fn()
+        .mockResolvedValue({ exists: true, mtime: new Date(3000) });
+
+      const result = await discogsService.getReleaseDetails(7);
+
+      expect(result?.fetchedAt).toBe(3000);
+      expect(mockFileStorage.getStats).toHaveBeenCalledWith(
+        'collections/release-7.json'
+      );
+    });
+  });
+
+  describe('refreshRelease', () => {
+    beforeEach(() => {
+      jest.spyOn(discogsService as any, 'getAuthHeaders').mockResolvedValue({});
+      mockFileStorage.readJSON.mockResolvedValue({
+        id: 7,
+        title: 'Old',
+        genres: ['Rock'],
+        fetchedAt: 1000,
+      });
+    });
+
+    it('fetches again although a copy is saved, and says so', async () => {
+      const refreshed = jest.fn();
+      discogsService.onReleaseRefreshed(refreshed);
+      mockAxiosInstance.get.mockResolvedValue({
+        data: { id: 7, title: 'New', tracklist: [] },
+      });
+
+      const result = await discogsService.refreshRelease(7);
+
+      expect(result.title).toBe('New');
+      expect(mockFileStorage.writeJSON).toHaveBeenCalledWith(
+        'collections/release-7.json',
+        expect.objectContaining({ title: 'New' })
+      );
+      expect(refreshed).toHaveBeenCalledWith(7);
+    });
+
+    it('shares a fetch already under way, so an older answer never wins', async () => {
+      mockFileStorage.readJSON.mockResolvedValue(null);
+      mockAxiosInstance.get.mockResolvedValue({
+        data: { id: 7, title: 'New', tracklist: [] },
+      });
+
+      await Promise.all([
+        discogsService.getReleaseDetails(7),
+        discogsService.refreshRelease(7),
+      ]);
+
+      expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
+      expect(mockFileStorage.writeJSON).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['Discogs fails', () => Promise.reject(new Error('offline'))],
+      ['the answer is not that release', () => Promise.resolve({ data: {} })],
+      [
+        'the answer has no tracklist',
+        () => Promise.resolve({ data: { id: 7, title: 'New' } }),
+      ],
+    ])('keeps the saved copy when %s', async (_why, answer) => {
+      const refreshed = jest.fn();
+      discogsService.onReleaseRefreshed(refreshed);
+      mockAxiosInstance.get.mockImplementation(answer);
+
+      await expect(discogsService.refreshRelease(7)).rejects.toThrow();
+
+      expect(mockFileStorage.writeJSON).not.toHaveBeenCalled();
+      expect(refreshed).not.toHaveBeenCalled();
+    });
+  });
+
   describe('searchCollectionFromCache', () => {
     it('should return empty results when no cache exists', async () => {
       mockFileStorage.readJSON.mockResolvedValue(null);

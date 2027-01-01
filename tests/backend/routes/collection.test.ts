@@ -512,6 +512,50 @@ describe('Collection Routes', () => {
     });
   });
 
+  describe('POST /release/:releaseId/refresh', () => {
+    const post = (id: string) =>
+      request(app).post(`/api/v1/collection/release/${id}/refresh`);
+
+    it('returns the release fetched again', async () => {
+      const release = { id: 123, title: 'New', fetchedAt: 5000 };
+      mockDiscogsService.refreshRelease = jest.fn().mockResolvedValue(release);
+
+      const response = await post('123').expect(200);
+
+      expect(response.body).toEqual({ success: true, data: release });
+      expect(mockDiscogsService.refreshRelease).toHaveBeenCalledWith(123);
+    });
+
+    it.each([
+      [404, 404, 'Discogs no longer has this record'],
+      [429, 429, 'Discogs is busy. Try again in a minute'],
+      [500, 502, "Couldn't get this record from Discogs"],
+      [undefined, 502, "Couldn't get this record from Discogs"],
+    ])(
+      'explains a Discogs %s, keeping the saved copy',
+      async (discogs, status, error) => {
+        mockDiscogsService.refreshRelease = jest.fn().mockRejectedValue(
+          Object.assign(new Error('failed'), {
+            response: discogs ? { status: discogs } : undefined,
+          })
+        );
+
+        const response = await post('123').expect(status);
+
+        expect(response.body).toEqual({
+          success: false,
+          error: `${error}. The saved copy is unchanged.`,
+        });
+      }
+    );
+
+    it.each(['abc', '12abc', '0'])('refuses the id %s', async id => {
+      mockDiscogsService.refreshRelease = jest.fn();
+      await post(id).expect(400);
+      expect(mockDiscogsService.refreshRelease).not.toHaveBeenCalled();
+    });
+  });
+
   describe('GET /release/:releaseId/owned', () => {
     const page = (ids: number[]) => ({
       data: ids.map(id => ({

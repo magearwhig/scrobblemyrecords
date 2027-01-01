@@ -381,6 +381,11 @@ export class PlaylistService {
     };
   }
 
+  /** Read a record's tracklist again (its details were refreshed) */
+  forgetTracklist(releaseId: number): void {
+    this.tracklists.delete(releaseId);
+  }
+
   /** Cached Discogs tracklists of owned records, by release ID */
   private async loadTracklists(
     collection: CollectionItem[]

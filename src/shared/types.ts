@@ -14,6 +14,8 @@ export interface DiscogsRelease {
   tracklist?: Track[];
   /** TRACKLIST_VERSION the tracklist was saved with; absent means 1 */
   tracklistVersion?: number;
+  /** When these details were fetched from Discogs (ms) */
+  fetchedAt?: number;
 }
 
 export interface Track {
