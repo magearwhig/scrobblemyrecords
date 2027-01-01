@@ -93,7 +93,8 @@
 
 ### Feature C: website monitoring
 
-- `cheerio` is a dependency in `package.json`.
+- `src/backend/utils/pageText.ts` reads a page's text (it replaced `cheerio` on
+  2026-12-31).
 - Types in `src/shared/types.ts`: `MonitoredWebsite`, `WebsiteItem` (with
   `confidence`, `formatKind` and `matches`), `WebsiteScanStatus` (with
   `ollamaAvailable`), `WebsiteMonitoringSettings` and the store wrappers.

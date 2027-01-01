@@ -17,7 +17,7 @@ Active plans and feature specs. Completed plans are in `done/`. Cancelled plans 
 | done/album-pages-plan.md | Complete -- 2026-11-25; one album overview, one per-record scrobble screen, one artist page for collection and listening; step 1 (owned unplayed records on the artist page) merged (#37), step 2 (album page lists your records) and step 3 (album and record links in the URL, exact back links, server-side ownership by release) in the next PR |
 | done/forgotten-artists-plan.md | Complete -- 2026-12-01, merged (#39); Forgotten Favorites Artists view; 6 follow-up ideas open |
 | done/emerging-favorites-plan.md | Complete -- 2026-12-03 (branch feat/emerging-favorites); Stats section: new and rising artists, albums and tracks, 90 days by default; follow-ups listed in the plan |
-| tech-debt.md | Active -- 20 open (0 P1, 6 P2, 14 P3), 47 completed; P1 quick wins, M31 and backup mapping files fixed 2026-10-11; dev-tool audit findings added 2026-11-01 |
+| tech-debt.md | Active -- 19 open (0 P1, 6 P2, 13 P3), 48 completed; P1 quick wins, M31 and backup mapping files fixed 2026-10-11; all `npm audit` findings cleared 2026-12-31 |
 | done/wishlist-enhancements-plan.md | Complete -- all 4 enhancements implemented, tested, verified |
 | cancelled/spotify-integration-plan.md | Cancelled -- Spotify genre enrichment for embeddings |
 | cancelled/smart-scrobble-scheduling-plan.md | Cancelled -- superseded by memory-scrobble-plan |

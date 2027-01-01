@@ -1,7 +1,5 @@
 import crypto from 'crypto';
 
-import * as cheerio from 'cheerio';
-
 import {
   CollectionItem,
   MonitoredWebsite,
@@ -19,6 +17,7 @@ import {
 import { FileStorage } from '../utils/fileStorage';
 import { guardedFetchText } from '../utils/guardedFetch';
 import { createLogger } from '../utils/logger';
+import { pageText } from '../utils/pageText';
 import { defaultSsrfGuard, SsrfGuard } from '../utils/ssrfGuard';
 
 import { OllamaService } from './ollamaService';
@@ -419,50 +418,6 @@ export class WebsiteMonitoringService {
   }
 
   /**
-   * Use cheerio to scope HTML to a CSS selector and return both the HTML
-   * fragment and a normalized text representation.
-   */
-  private extractWithCheerio(
-    html: string,
-    selector?: string,
-    maxBytes: number = DEFAULT_MAX_BYTES
-  ): { text: string; html: string } {
-    const $ = cheerio.load(html);
-    // Strip noise nodes
-    $('script, style, noscript, svg, iframe').remove();
-
-    let scoped: cheerio.Cheerio<unknown> | null = null;
-    if (selector) {
-      try {
-        const matched = $(selector);
-        if (matched.length > 0) {
-          scoped = matched as unknown as cheerio.Cheerio<unknown>;
-        }
-      } catch {
-        // Bad selector — fall back to full body
-      }
-    }
-
-    const target = scoped ?? $('body');
-    const targetEl = target as unknown as { html(): string | null };
-    const fragmentHtml = targetEl.html() || '';
-    const targetText = (target as unknown as { text(): string }).text();
-    const text = targetText
-      .split('\n')
-      .map(l => l.trim())
-      .filter(Boolean)
-      .join('\n');
-
-    return {
-      text: text.length > maxBytes ? text.slice(0, maxBytes) : text,
-      html:
-        fragmentHtml.length > maxBytes
-          ? fragmentHtml.slice(0, maxBytes)
-          : fragmentHtml,
-    };
-  }
-
-  /**
    * Ask Ollama to extract structured product data. Returns null on any
    * extraction error so the caller can fall back to regex.
    */
@@ -850,11 +805,7 @@ export class WebsiteMonitoringService {
       );
     }
 
-    const { text } = this.extractWithCheerio(
-      html,
-      cssSelector,
-      settings.maxBytes
-    );
+    const text = pageText(html, cssSelector, settings.maxBytes);
 
     let ollamaAvailable = false;
     if (settings.ollamaEnabled) {
@@ -1056,11 +1007,7 @@ export class WebsiteMonitoringService {
             settings.fetchTimeoutMs,
             settings.maxBytes
           );
-          const { text } = this.extractWithCheerio(
-            html,
-            website.cssSelector,
-            settings.maxBytes
-          );
+          const text = pageText(html, website.cssSelector, settings.maxBytes);
 
           let extracted: WebsiteItem[] | null = null;
           if (ollamaAvailable && website.useOllama !== false) {

@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/magearwhig/scrobblemyrecords/actions/workflows/ci.yml/badge.svg)](https://github.com/magearwhig/scrobblemyrecords/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.12.0-brightgreen)](https://nodejs.org/)
 [![Last Commit](https://img.shields.io/github/last-commit/magearwhig/scrobblemyrecords)](https://github.com/magearwhig/scrobblemyrecords/commits/main)
-[![Code Coverage](https://img.shields.io/badge/coverage-8335%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
+[![Code Coverage](https://img.shields.io/badge/coverage-8345%20tests-brightgreen)](https://github.com/magearwhig/scrobblemyrecords)
 
 🎵 **Sync your Discogs vinyl collection to Last.fm automatically!**
 
@@ -41,7 +41,7 @@ A modern web application that bridges your Discogs collection with Last.fm scrob
 
 ## 📋 Prerequisites
 
-- **Node.js 18+** and npm
+- **Node.js 22.12+** and npm
 - **Discogs account** with API access
 - **Last.fm account** with API access
 
@@ -1114,7 +1114,7 @@ src/
 ### Common Issues
 
 **"Server won't start"**
-- Check Node.js version: `node --version` (needs 18+)
+- Check Node.js version: `node --version` (needs 22.12+)
 - Kill existing processes: `lsof -ti:3001 | xargs kill -9`
 - Reinstall dependencies: `rm -rf node_modules && npm install`
 

@@ -1,3 +1,19 @@
+// The HTML parsers pageText.ts uses ship only as ES modules, which Node loads
+// but Jest can't, so Jest compiles them
+const ESM_PACKAGES = [
+  'boolbase',
+  'css-select',
+  'css-what',
+  'dom-serializer',
+  'domelementtype',
+  'domhandler',
+  'domutils',
+  'entities',
+  'nth-check',
+  'parse5',
+  'parse5-htmlparser2-tree-adapter',
+].join('|');
+
 module.exports = {
   maxWorkers: '50%',
   openHandlesTimeout: 5000,
@@ -12,7 +28,15 @@ module.exports = {
       testMatch: ['**/backend/**/*.test.ts', '**/integration/**/*.test.ts'],
       transform: {
         '^.+\\.ts$': 'ts-jest',
+        [`/node_modules/(${ESM_PACKAGES})/.+\\.js$`]: [
+          'ts-jest',
+          {
+            diagnostics: false,
+            tsconfig: { allowJs: true, module: 'commonjs', target: 'ES2022' },
+          },
+        ],
       },
+      transformIgnorePatterns: [`/node_modules/(?!(${ESM_PACKAGES})/)`],
       collectCoverageFrom: [
         'src/backend/**/*.ts',
         'src/server.ts',

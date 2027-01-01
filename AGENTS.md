@@ -77,3 +77,18 @@ Rules:
 
 Showing raw scrobbled names (mapping editors, the Unresolved tools, Memory
 Scrobble's typeahead) is fine: those don't count plays or decide ownership.
+
+## Dependencies: no known advisories before a push
+
+Clear every dependency advisory before pushing, dev tools included and at any
+severity. `.husky/pre-push` runs `node scripts/audit-check.js --all` and stops
+the push if one is open. Fix it in this order:
+
+1. Update the package within its range (`npm audit fix`). Check the lockfile
+   diff: it sometimes "fixes" by downgrading. Never use `--force`.
+2. Raise the vulnerable package with an `overrides` entry in `package.json`,
+   when its parent still works with the fixed version. Remove the entry once
+   the parent asks for a fixed version itself.
+3. Replace or remove the package that brings it in.
+4. Only if none of those work, add it to `ALLOWED` in `scripts/audit-check.js`
+   with a reason and a date to look again.

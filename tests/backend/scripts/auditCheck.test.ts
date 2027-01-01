@@ -3,7 +3,8 @@ const { auditProblems } = require('../../../scripts/audit-check.js') as {
   auditProblems: (
     report: unknown,
     allowed: Array<{ id: string; until: string; why: string }>,
-    today: string
+    today: string,
+    options?: { everySeverity?: boolean }
   ) => string[];
 };
 
@@ -29,7 +30,7 @@ const report = (...advisories: Array<[string, string, string]>) => ({
 });
 
 const allowed = [
-  { id: 'GHSA-aaaa', until: '2027-01-21', why: 'waiting for cheerio' },
+  { id: 'GHSA-aaaa', until: '2027-01-21', why: 'waiting for a release' },
 ];
 
 describe('audit check', () => {
@@ -56,6 +57,20 @@ describe('audit check', () => {
     ).toEqual(['axios (critical): axios problem GHSA-cccc']);
   });
 
+  it('fails on any severity before a push', () => {
+    expect(
+      auditProblems(
+        report(
+          ['domutils', 'high', 'GHSA-aaaa'],
+          ['css-what', 'moderate', 'GHSA-bbbb']
+        ),
+        allowed,
+        '2026-12-22',
+        { everySeverity: true }
+      )
+    ).toEqual(['css-what (moderate): css-what problem GHSA-bbbb']);
+  });
+
   it('fails once an allowance has expired', () => {
     expect(
       auditProblems(
@@ -64,7 +79,7 @@ describe('audit check', () => {
         '2027-01-22'
       )
     ).toEqual([
-      'domutils (high): domutils problem GHSA-aaaa (allowed until 2027-01-21: waiting for cheerio; check again)',
+      'domutils (high): domutils problem GHSA-aaaa (allowed until 2027-01-21: waiting for a release; check again)',
     ]);
   });
 

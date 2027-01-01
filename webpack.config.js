@@ -1,7 +1,7 @@
 const path = require('path');
-const HtmlWebpackPlugin = require('html-webpack-plugin');
 const TerserPlugin = require('terser-webpack-plugin');
 const webpack = require('webpack');
+const { HtmlPagePlugin } = require('./scripts/html-page-plugin.js');
 require('dotenv').config();
 
 const FRONTEND_PORT = parseInt(process.env.FRONTEND_PORT || '8080', 10);
@@ -93,13 +93,12 @@ module.exports = (env, argv) => {
       },
     },
     plugins: [
-      new HtmlWebpackPlugin({
+      new HtmlPagePlugin({
         template: './public/index.html',
         filename: 'index.html',
-        title: 'Discogs to Last.fm Scrobbler',
         // The backend on any host, so a phone opening http://<laptop-ip>:8080
         // can call http://<laptop-ip>:<backend port>
-        templateParameters: { backendPort: BACKEND_PORT },
+        values: { backendPort: BACKEND_PORT },
       }),
       // Tells `serve` (npm run start:web) to have browsers recheck the page
       // on every load, so a phone does not keep showing an old build; the
