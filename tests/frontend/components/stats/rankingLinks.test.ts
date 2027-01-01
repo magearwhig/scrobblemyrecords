@@ -49,6 +49,15 @@ describe('rankings links', () => {
     expect(rankingsFromHash('#rankings?genre=Nope').genre).toBeUndefined();
   });
 
+  it('opens the genres list, which has no genre or page of its own', () => {
+    expect(rankingsHref('genres', 'year')).toBe(
+      '#rankings?type=genres&period=year'
+    );
+    expect(
+      rankingsFromHash('#rankings?type=genres&period=year&genre=Jazz&page=2')
+    ).toEqual({ type: 'genres', period: 'year', page: 1 });
+  });
+
   it('falls back to albums, this month, page 1', () => {
     expect(
       rankingsFromHash('#rankings?type=nope&period=decade&page=-2')

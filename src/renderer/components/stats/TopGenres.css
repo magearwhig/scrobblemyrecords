@@ -1,0 +1,131 @@
+/* Top genres: two columns of bars where there is room, ranked down each */
+.top-genres .top-list-empty {
+  min-height: 120px;
+}
+
+.top-genres-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.top-genres-item {
+  break-inside: avoid;
+}
+
+.top-genres-row {
+  display: grid;
+  grid-template-columns: 1.5rem 11rem minmax(3rem, 1fr) 2.75rem 6rem;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.top-genres-row:hover {
+  background-color: var(--bg-secondary);
+}
+
+.top-genres-row[aria-pressed='true'] {
+  background-color: var(--accent-primary-muted);
+}
+
+.top-genres-row:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.top-genres-rank {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.top-genres-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-genres-bar {
+  height: 8px;
+  overflow: hidden;
+  background-color: var(--bg-tertiary);
+  border-radius: var(--radius-full);
+}
+
+.top-genres-bar-fill {
+  display: block;
+  width: var(--share, 0%);
+  height: 100%;
+  background-color: var(--accent-primary);
+}
+
+.top-genres-share,
+.top-genres-plays {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.top-genres-plays {
+  color: var(--text-secondary);
+}
+
+@container top-list (min-width: 1000px) {
+  .top-genres-list {
+    columns: 2;
+    column-gap: var(--space-6);
+  }
+}
+
+/* Phones: the bar goes under the name */
+@container top-list (max-width: 479px) {
+  .top-genres-row {
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto auto;
+    row-gap: var(--space-1);
+  }
+
+  .top-genres-name {
+    white-space: normal;
+  }
+
+  .top-genres-bar {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
+}
+
+/* The narrowest phones: the name has the first line to itself */
+@container top-list (max-width: 250px) {
+  .top-genres-row {
+    grid-template-columns: 1.5rem auto 1fr;
+  }
+
+  .top-genres-name {
+    grid-column: 2 / -1;
+  }
+
+  .top-genres-share {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .top-genres-plays {
+    grid-row: 2;
+    grid-column: 3;
+  }
+
+  .top-genres-bar {
+    grid-row: 3;
+  }
+}

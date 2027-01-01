@@ -99,13 +99,19 @@ describe('StatsRankings', () => {
     });
   });
 
-  it('loads all four lists for this month, albums and labels first', async () => {
+  it('loads every list for this month, genres, albums and labels first', async () => {
     render(<StatsRankings />);
 
     expect(await screen.findByText('Gimme Fiction')).toBeInTheDocument();
     expect(
       screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)
-    ).toEqual(['Top Albums', 'Top Labels', 'Top Artists', 'Top Tracks']);
+    ).toEqual([
+      'Top Genres',
+      'Top Albums',
+      'Top Labels',
+      'Top Artists',
+      'Top Tracks',
+    ]);
     for (const call of [
       mockStatsApi.getTopAlbums,
       mockStatsApi.getTopLabels,
@@ -148,7 +154,6 @@ describe('StatsRankings', () => {
     expect(
       await screen.findByRole('option', { name: 'Hip Hop (90)' })
     ).toBeInTheDocument();
-    expect(screen.queryByText(/no known genre/)).not.toBeInTheDocument();
 
     await user.selectOptions(select, 'Hip Hop');
 
@@ -190,6 +195,80 @@ describe('StatsRankings', () => {
       'year',
       undefined
     );
+  });
+
+  it('shows the top genres; choosing one there filters the other lists', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<StatsRankings />);
+
+    const row = await screen.findByRole('button', { name: /Hip Hop/ });
+    expect(row).toHaveTextContent('90 plays');
+    // On a narrow screen only the genres show: the choice opens its albums
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'List to show' }),
+      'genres'
+    );
+    await user.click(row);
+
+    await waitFor(() =>
+      expect(mockStatsApi.getTopAlbums).toHaveBeenLastCalledWith(
+        'month',
+        10,
+        undefined,
+        'Hip Hop'
+      )
+    );
+    expect(screen.getByRole('combobox', { name: 'Genre' })).toHaveValue(
+      'Hip Hop'
+    );
+    expect(
+      screen.getByRole('button', { name: /Hip Hop/, pressed: true })
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector('.stats-rankings-list--active h3')
+    ).toHaveTextContent('Top Albums');
+    // The row it was on is hidden there: focus goes to the list picker
+    expect(
+      screen.getByRole('combobox', { name: 'List to show' })
+    ).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: /Hip Hop/ }));
+    await waitFor(() =>
+      expect(mockStatsApi.getTopAlbums).toHaveBeenLastCalledWith(
+        'month',
+        10,
+        undefined,
+        undefined
+      )
+    );
+  });
+
+  it('choosing from the genre menu leaves the genres list too', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<StatsRankings />);
+    await screen.findByRole('option', { name: 'Hip Hop (90)' });
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'List to show' }),
+      'genres'
+    );
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Genre' }),
+      'Hip Hop'
+    );
+
+    expect(
+      container.querySelector('.stats-rankings-list--active h3')
+    ).toHaveTextContent('Top Albums');
+  });
+
+  it('says so when the genres could not be loaded', async () => {
+    mockStatsApi.getGenreSummary.mockRejectedValue(new Error('down'));
+    render(<StatsRankings />);
+
+    expect(
+      await screen.findByText('Could not load this list')
+    ).toBeInTheDocument();
   });
 
   it("a list that fails to load doesn't show the last genre's rows", async () => {

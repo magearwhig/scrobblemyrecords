@@ -10,29 +10,36 @@ import './GenreFilter.css';
 const logger = createLogger('GenreFilter');
 
 /**
- * How a period's plays split into genres; null until loaded. Counted again
+ * How a period's plays split into genres; null until loaded (`failed` when
+ * it couldn't be). Counted again
  * when another genre is chosen, since lookups go on in the background.
  */
 export function useGenreSummary(
   period: Period,
   dateRange: DateRange | undefined,
   genre: string | undefined
-): GenreSummary | null {
+): { summary: GenreSummary | null; failed: boolean } {
   const [summary, setSummary] = useState<GenreSummary | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => setSummary(null), [period, dateRange]);
   useEffect(() => {
     let current = true;
+    setFailed(false);
     statsApi
       .getGenreSummary(period, dateRange)
       .then(res => {
-        if (current && res.success && res.data) setSummary(res.data);
+        if (!res.success || !res.data) throw new Error(res.error);
+        if (current) setSummary(res.data);
       })
-      .catch((err: unknown) => logger.error('Failed to load genres', err));
+      .catch((err: unknown) => {
+        logger.error('Failed to load genres', err);
+        if (current) setFailed(true);
+      });
     return () => {
       current = false;
     };
   }, [period, dateRange, genre]);
-  return summary;
+  return { summary, failed };
 }
 
 interface GenreSelectProps {
@@ -78,7 +85,8 @@ export const GenreNote: React.FC<{ summary: GenreSummary | null }> = ({
   return (
     <p className='genre-note'>
       Genres come from your records on Discogs, or Last.fm tags for other
-      artists. You can change them on artist and album pages.
+      artists. You can change them on artist and album pages. A play can count
+      in more than one.
       {unknownPlays > 0 && (
         <>
           {' '}

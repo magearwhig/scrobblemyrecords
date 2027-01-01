@@ -49,6 +49,11 @@
   margin-bottom: var(--space-4);
 }
 
+/* Under the top genres box */
+.stats-rankings-list > .genre-note {
+  margin-top: var(--space-2);
+}
+
 @container stats-rankings (max-width: 699px) {
   .stats-rankings-subject {
     display: block;
