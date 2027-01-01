@@ -31,7 +31,7 @@
 /* Stats Row */
 .dashboard-stats-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 1rem;
 }
 
@@ -134,6 +134,7 @@
   gap: 0.75rem;
   padding: 0.875rem 1rem;
   background: var(--bg-tertiary);
+  color: var(--text-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   cursor: pointer;

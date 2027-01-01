@@ -234,6 +234,12 @@
   animation: fadeInOut 2s ease-in-out;
 }
 
+@media (max-width: 768px) {
+  .copy-success-toast {
+    bottom: calc(var(--phone-nav-height) + 1rem);
+  }
+}
+
 @keyframes fadeInOut {
   0% {
     opacity: 0;

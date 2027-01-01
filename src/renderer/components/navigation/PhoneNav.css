@@ -1,0 +1,121 @@
+/* Phone navigation: a bar at the bottom of the screen and its More sheet.
+   The bar sits in the page's column, below .main-content, so nothing that
+   scrolls or sticks inside the page can end up under it. */
+.phone-nav {
+  display: flex;
+  flex-shrink: 0;
+  height: var(--phone-nav-height);
+  box-sizing: border-box;
+  background: var(--surface-raised);
+  border-top: 1px solid var(--border-default);
+}
+
+.phone-nav-button {
+  /* Wider for longer labels, so they don't touch on a small phone */
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.phone-nav-button .nav-link-icon {
+  margin-right: 0;
+  line-height: 1;
+}
+
+/* The label stays in the text color: small accent text is too faint on white */
+.phone-nav-button.active {
+  color: var(--text-default);
+  font-weight: var(--weight-semibold);
+  box-shadow: inset 0 2px 0 var(--accent-primary);
+}
+
+.phone-nav-button.active .nav-link-icon {
+  color: var(--accent-primary);
+}
+
+.phone-nav-more[aria-expanded='true']:not(.active) {
+  color: var(--text-default);
+  background: var(--bg-tertiary);
+}
+
+.phone-nav-button.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.phone-nav-button:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+
+.phone-more-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 899;
+  background: var(--surface-overlay);
+}
+
+.phone-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  box-sizing: border-box;
+  background: var(--surface-raised);
+  color: var(--text-default);
+  border-top: 1px solid var(--border-default);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-lg);
+  animation: slideUp 0.2s ease-out;
+}
+
+.phone-more-groups {
+  overflow-y: auto;
+  min-height: 0;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+
+.phone-more .nav-category-header {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+}
+
+/* Two across, so every page fits without scrolling */
+.phone-more-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--space-2);
+}
+
+.phone-more .nav-link {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+}
+
+/* Settings stays in reach while the pages above it scroll */
+.phone-more-footer {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-default);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-more {
+    animation: none;
+  }
+}

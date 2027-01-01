@@ -1,4 +1,4 @@
-import { Menu, Moon, ScanSearch, Sun, X } from 'lucide-react';
+import { Moon, ScanSearch, Sun } from 'lucide-react';
 import React from 'react';
 
 import { useAuth } from '../context/AuthContext';
@@ -10,20 +10,13 @@ import { CheckRecordSearch } from './checkRecord/CheckRecordSearch';
 import { NotificationBell } from './NotificationBell';
 
 interface HeaderProps {
-  /** Phone layout: show the button that opens the navigation drawer */
-  showMenuButton?: boolean;
-  menuOpen?: boolean;
-  onMenuToggle?: () => void;
+  /** Phone layout: no room for the Check a Record box */
+  isPhone?: boolean;
   /** Hides the Check a Record search on that page, which has its own */
   currentPage?: string;
 }
 
-const Header: React.FC<HeaderProps> = ({
-  showMenuButton = false,
-  menuOpen = false,
-  onMenuToggle,
-  currentPage,
-}) => {
+const Header: React.FC<HeaderProps> = ({ isPhone = false, currentPage }) => {
   const { isDarkMode, toggleDarkMode } = useTheme();
   const { authStatus } = useAuth();
   const showCheckRecord =
@@ -40,29 +33,13 @@ const Header: React.FC<HeaderProps> = ({
   return (
     <header className='header'>
       <div className='header-brand'>
-        {showMenuButton && (
-          <button
-            type='button'
-            onClick={onMenuToggle}
-            className='header-menu-toggle'
-            aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
-            aria-expanded={menuOpen}
-            aria-controls='app-sidebar'
-          >
-            {menuOpen ? (
-              <X size={20} aria-hidden='true' />
-            ) : (
-              <Menu size={20} aria-hidden='true' />
-            )}
-          </button>
-        )}
         <h1 className='header-title'>Listenography</h1>
       </div>
 
       <div className='header-controls'>
         {showCheckRecord &&
-          (showMenuButton ? (
-            // Phones: no room for a box, so a button that opens the page
+          (isPhone ? (
+            // A button that opens the page instead
             <button
               type='button'
               onClick={() => navigate(ROUTES.CHECK_RECORD)}

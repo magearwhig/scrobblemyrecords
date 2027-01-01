@@ -6,6 +6,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import Header from './components/Header';
 import KeyboardShortcutsHelp from './components/KeyboardShortcutsHelp';
 import MainContent from './components/MainContent';
+import { PhoneMoreSheet, PhoneNavBar } from './components/navigation/PhoneNav';
 import Sidebar from './components/Sidebar';
 import SyncStatusBar from './components/SyncStatusBar';
 import ToastContainer from './components/ToastContainer';
@@ -44,15 +45,16 @@ const App: React.FC = () => {
     return saved === 'true';
   });
   const [helpOpen, setHelpOpen] = useState(false);
-  // On phones the sidebar is a drawer, closed until the header menu opens it
+  // On phones a bar at the bottom replaces the sidebar; More opens the rest
   const isPhone = useMediaQuery(PHONE_MEDIA_QUERY);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  // Where focus goes once the drawer has closed (and the page is no longer
-  // inert): the chosen page after navigating, the menu button after dismissing
-  const focusAfterCloseRef = useRef<'content' | 'menu' | null>(null);
-  const closeMobileNav = useCallback((reason: 'navigate' | 'dismiss') => {
-    focusAfterCloseRef.current = reason === 'navigate' ? 'content' : 'menu';
-    setMobileNavOpen(false);
+  const [phoneMoreOpen, setPhoneMoreOpen] = useState(false);
+  // Dismissing More gives focus back to its button. However else it closes (a
+  // page picked, Back, a wider window), focus goes to the page.
+  const moreWasOpenRef = useRef(false);
+  const moreDismissedRef = useRef(false);
+  const dismissPhoneMore = useCallback(() => {
+    moreDismissedRef.current = true;
+    setPhoneMoreOpen(false);
   }, []);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -92,18 +94,26 @@ const App: React.FC = () => {
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
   };
 
-  // Leaving phone width closes the drawer, so it isn't open next time
+  // Leaving phone width closes More, so it isn't open next time
   useEffect(() => {
-    if (!isPhone) setMobileNavOpen(false);
+    if (!isPhone) setPhoneMoreOpen(false);
   }, [isPhone]);
 
+  // After More has closed, as the page is inert until then
   useEffect(() => {
-    if (mobileNavOpen || !focusAfterCloseRef.current) return;
-    const target = focusAfterCloseRef.current;
-    focusAfterCloseRef.current = null;
-    if (target === 'content') contentRef.current?.focus();
-    else document.querySelector<HTMLElement>('.header-menu-toggle')?.focus();
-  }, [mobileNavOpen]);
+    if (phoneMoreOpen) {
+      moreWasOpenRef.current = true;
+      moreDismissedRef.current = false;
+      return;
+    }
+    if (!moreWasOpenRef.current) return;
+    moreWasOpenRef.current = false;
+    if (moreDismissedRef.current) {
+      document.querySelector<HTMLElement>('.phone-nav-more')?.focus();
+    } else {
+      contentRef.current?.focus();
+    }
+  }, [phoneMoreOpen]);
 
   // Runs after child effects, so a newly mounted page can still see the
   // previous route when it initializes.
@@ -142,8 +152,8 @@ const App: React.FC = () => {
       }
 
       setCurrentPage(hash);
-      // Any navigation, from the drawer or a link in the page, closes it
-      setMobileNavOpen(false);
+      // Any navigation, from More or a link in the page, closes it
+      setPhoneMoreOpen(false);
     };
 
     // Set initial page based on hash
@@ -166,37 +176,24 @@ const App: React.FC = () => {
             <VinylArrivalsSetup />
             <div className='app'>
               <SyncStatusBar globalBar />
-              <Header
-                showMenuButton={isPhone}
-                menuOpen={mobileNavOpen}
-                onMenuToggle={() => setMobileNavOpen(open => !open)}
-                currentPage={currentPage}
-              />
+              <Header isPhone={isPhone} currentPage={currentPage} />
               <div
                 className={`main-content ${sidebarCollapsed && !isPhone ? 'sidebar-collapsed' : ''}`}
               >
-                {isPhone && mobileNavOpen && (
-                  <div
-                    className='sidebar-backdrop'
-                    onClick={() => closeMobileNav('dismiss')}
-                    aria-hidden='true'
+                {!isPhone && (
+                  <Sidebar
+                    currentPage={currentPage}
+                    onPageChange={setCurrentPage}
+                    collapsed={sidebarCollapsed}
+                    onCollapsedChange={handleSidebarCollapsedChange}
                   />
                 )}
-                <Sidebar
-                  currentPage={currentPage}
-                  onPageChange={setCurrentPage}
-                  collapsed={sidebarCollapsed && !isPhone}
-                  onCollapsedChange={handleSidebarCollapsedChange}
-                  isPhone={isPhone}
-                  mobileOpen={mobileNavOpen}
-                  onMobileClose={closeMobileNav}
-                />
                 <div
                   className='content'
                   ref={contentRef}
                   tabIndex={-1}
-                  // Behind an open drawer: keep keyboard focus out of the page
-                  inert={isPhone && mobileNavOpen ? true : undefined}
+                  // Behind an open More: keep keyboard focus out of the page
+                  inert={isPhone && phoneMoreOpen ? true : undefined}
                 >
                   <ErrorBoundary>
                     <div key={currentPage} className='page-enter'>
@@ -204,7 +201,29 @@ const App: React.FC = () => {
                     </div>
                   </ErrorBoundary>
                 </div>
+                {isPhone && phoneMoreOpen && (
+                  <PhoneMoreSheet
+                    currentPage={currentPage}
+                    onPageChange={setCurrentPage}
+                    onNavigate={() => setPhoneMoreOpen(false)}
+                    onDismiss={dismissPhoneMore}
+                  />
+                )}
               </div>
+              {isPhone && (
+                <PhoneNavBar
+                  currentPage={currentPage}
+                  onPageChange={setCurrentPage}
+                  moreOpen={phoneMoreOpen}
+                  onMoreToggle={() =>
+                    phoneMoreOpen ? dismissPhoneMore() : setPhoneMoreOpen(true)
+                  }
+                  onNavigate={() => {
+                    setPhoneMoreOpen(false);
+                    contentRef.current?.focus();
+                  }}
+                />
+              )}
               <ToastContainer />
               <KeyboardShortcutsHelp
                 isOpen={helpOpen}

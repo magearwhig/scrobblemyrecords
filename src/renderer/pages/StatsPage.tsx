@@ -423,7 +423,7 @@ export const StatsPage: React.FC = () => {
   return (
     <div className='stats-page'>
       <header className='stats-page-header'>
-        <h1>Stats Dashboard</h1>
+        <h1>Stats</h1>
       </header>
 
       {/* Overview: four cards and a summary line */}

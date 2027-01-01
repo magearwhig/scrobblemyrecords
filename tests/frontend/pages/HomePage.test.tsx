@@ -298,6 +298,49 @@ describe('HomePage Dashboard', () => {
       expect(window.location.hash).toBe('#check?q=boy');
     });
 
+    it('links to Stats, and every number card leads somewhere', async () => {
+      const authStatus: AuthStatus = {
+        discogs: { authenticated: true, username: 'discogs_user' },
+        lastfm: { authenticated: true, username: 'lastfm_user' },
+      };
+
+      mockApi.healthCheck.mockResolvedValue(undefined);
+      mockApi.getAuthStatus.mockResolvedValue(authStatus);
+      mockApi.getDashboard.mockResolvedValue(createMockDashboardData());
+
+      renderHomePageWithProviders(authStatus);
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'View stats' })
+      );
+      expect(window.location.hash).toBe('#stats');
+
+      for (const [card, hash] of [
+        ['Day Streak', '#stats'],
+        ['This Month', '#rankings?type=albums&period=month'],
+        ['Collection Played', '#stats'],
+        ['Listening Time', '#stats'],
+        ['All Time', '#stats'],
+      ]) {
+        window.location.hash = '#home';
+        fireEvent.click(
+          screen.getByRole('button', { name: new RegExp(`${card}.*`) })
+        );
+        expect([card, window.location.hash]).toEqual([card, hash]);
+      }
+
+      // The number is part of what a screen reader says, and Space works
+      window.location.hash = '#home';
+      fireEvent.keyDown(
+        screen.getByRole('button', { name: /25%.*Collection Played/ }),
+        { key: ' ' }
+      );
+      expect(window.location.hash).toBe('#stats');
+
+      fireEvent.click(screen.getByRole('button', { name: /New Artists/ }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    });
+
     it('shows quick actions when there are actionable items', async () => {
       const authStatus: AuthStatus = {
         discogs: { authenticated: true, username: 'discogs_user' },

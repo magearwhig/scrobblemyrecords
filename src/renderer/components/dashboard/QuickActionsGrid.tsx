@@ -5,7 +5,7 @@ import {
   DASHBOARD_COUNT_CAP,
   DashboardQuickActions,
 } from '../../../shared/types';
-import { navigate } from '../../routes';
+import { ROUTES, navigate } from '../../routes';
 
 interface QuickActionsGridProps {
   actions: DashboardQuickActions;
@@ -29,7 +29,7 @@ const ACTION_CARDS: ActionCard[] = [
     key: 'newSellerMatches',
     icon: <Target size={20} aria-hidden='true' />,
     label: 'active seller matches',
-    route: '/sellers',
+    route: 'marketplace?tab=matches',
     urgency: 'high',
     formatCount: count => `${count}`,
   },
@@ -37,7 +37,7 @@ const ACTION_CARDS: ActionCard[] = [
     key: 'missingAlbumsCount',
     icon: <Package size={20} aria-hidden='true' />,
     label: "albums you've played but don't own",
-    route: '/discovery',
+    route: ROUTES.DISCOVERY,
     urgency: 'medium',
     formatCount: formatCapped,
   },
@@ -45,7 +45,7 @@ const ACTION_CARDS: ActionCard[] = [
     key: 'wantListCount',
     icon: <Disc3 size={20} aria-hidden='true' />,
     label: 'items in your want list',
-    route: '/wishlist',
+    route: 'marketplace?tab=wishlist',
     urgency: 'medium',
     formatCount: count => `${count}`,
   },
@@ -53,7 +53,7 @@ const ACTION_CARDS: ActionCard[] = [
     key: 'dustyCornersCount',
     icon: <Sparkles size={20} aria-hidden='true' />,
     label: 'albums need some attention',
-    route: '/stats',
+    route: 'what-to-play?tab=dusty',
     urgency: 'low',
     formatCount: formatCapped,
   },

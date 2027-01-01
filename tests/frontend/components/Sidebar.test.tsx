@@ -46,58 +46,126 @@ const renderSidebarWithAuth = (
 };
 
 describe('Sidebar', () => {
+  // The shared setup's localStorage is a stub that keeps nothing
+  const stored = new Map<string, string>();
   beforeEach(() => {
     jest.clearAllMocks();
+    stored.clear();
+    (localStorage.getItem as jest.Mock).mockImplementation(
+      (key: string) => stored.get(key) ?? null
+    );
+    (localStorage.setItem as jest.Mock).mockImplementation(
+      (key: string, value: string) => stored.set(key, value)
+    );
   });
 
-  describe('Category Headers', () => {
-    it('renders category headers for navigation groups', () => {
-      const authStatus: AuthStatus = {
-        discogs: { authenticated: true, username: 'discogs_user' },
-        lastfm: { authenticated: true, username: 'lastfm_user' },
-      };
+  const bothConnected: AuthStatus = {
+    discogs: { authenticated: true, username: 'discogs_user' },
+    lastfm: { authenticated: true, username: 'lastfm_user' },
+  };
+  const moreButton = () => screen.getByRole('button', { name: 'More' });
+  const labels = () =>
+    Array.from(document.querySelectorAll('.nav-link-label')).map(
+      el => el.textContent
+    );
 
-      renderSidebarWithAuth(authStatus);
+  describe('Main items and More', () => {
+    it('lists the main pages first, then More and Settings', () => {
+      renderSidebarWithAuth(bothConnected);
 
-      expect(screen.getByText('Dashboard')).toBeInTheDocument();
-      expect(screen.getByText('Library')).toBeInTheDocument();
-      expect(screen.getByText('Listening')).toBeInTheDocument();
-      expect(screen.getByText('Discover')).toBeInTheDocument();
-      expect(screen.getByText('System')).toBeInTheDocument();
+      expect(labels()).toEqual([
+        'Home',
+        'Stats',
+        'Collection',
+        'Marketplace',
+        'History',
+        'More',
+        'Settings',
+      ]);
+      expect(moreButton()).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('shows the other pages, grouped, when More is opened', async () => {
+      renderSidebarWithAuth(bothConnected);
+      await userEvent.click(moreButton());
+
+      expect(moreButton()).toHaveAttribute('aria-expanded', 'true');
+      for (const label of [
+        'What to Play',
+        'Recommendations',
+        'Playlists',
+        'Memory Scrobble',
+        'Wrapped',
+        'Discovery',
+        'Crates',
+        'Discard Pile',
+        'Collection Analytics',
+      ]) {
+        expect(screen.getByRole('button', { name: label })).toBeEnabled();
+      }
+      for (const group of ['Play', 'Listening', 'Organize']) {
+        expect(screen.getByText(group)).toHaveClass('nav-category-header');
+      }
+    });
+
+    it('remembers that More was left open', async () => {
+      const { unmount } = renderSidebarWithAuth(bothConnected);
+      await userEvent.click(moreButton());
+      unmount();
+
+      renderSidebarWithAuth(bothConnected);
+      expect(moreButton()).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('opens More on one of its pages, and closes it again after leaving', () => {
+      const sidebar = (currentPage: string) => (
+        <AuthProvider value={createMockAuthContext(bothConnected)}>
+          <Sidebar
+            currentPage={currentPage}
+            onPageChange={jest.fn()}
+            collapsed={false}
+            onCollapsedChange={jest.fn()}
+          />
+        </AuthProvider>
+      );
+      const { rerender } = render(sidebar(ROUTES.HOME));
+      expect(moreButton()).toHaveAttribute('aria-expanded', 'false');
+
+      rerender(sidebar(ROUTES.CRATES));
+      expect(moreButton()).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('button', { name: 'Crates' })).toHaveAttribute(
+        'aria-current',
+        'page'
+      );
+
+      rerender(sidebar(ROUTES.HOME));
+      expect(moreButton()).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('marks More itself when it is closed over the current page', async () => {
+      renderSidebarWithAuth(bothConnected, ROUTES.CRATES);
+      expect(moreButton()).not.toHaveClass('active');
+      await userEvent.click(moreButton());
+      expect(moreButton()).toHaveClass('active');
+    });
+
+    it('keeps Stats marked on the full rankings', () => {
+      renderSidebarWithAuth(bothConnected, ROUTES.RANKINGS);
+      expect(screen.getByRole('button', { name: 'Stats' })).toHaveClass(
+        'active'
+      );
+    });
+
+    it('opens More from the collapsed sidebar too', async () => {
+      renderSidebarWithAuth(bothConnected, 'home', jest.fn(), true);
+      await userEvent.click(moreButton());
+      expect(
+        screen.getByRole('button', { name: 'What to Play' })
+      ).toBeInTheDocument();
     });
   });
 
   describe('Navigation Items', () => {
-    it('renders all navigation items in correct groups', () => {
-      const authStatus: AuthStatus = {
-        discogs: { authenticated: true, username: 'discogs_user' },
-        lastfm: { authenticated: true, username: 'lastfm_user' },
-      };
-
-      renderSidebarWithAuth(authStatus);
-
-      // Dashboard group
-      expect(screen.getByText('Home')).toBeInTheDocument();
-
-      // Library group
-      expect(screen.getByText('Browse Collection')).toBeInTheDocument();
-      expect(screen.getByText('Discard Pile')).toBeInTheDocument();
-
-      // Listening group
-      expect(screen.getByText('What to Play')).toBeInTheDocument();
-      expect(screen.getByText('Scrobble History')).toBeInTheDocument();
-      expect(screen.getByText('Stats Dashboard')).toBeInTheDocument();
-      expect(screen.getByText('Wrapped')).toBeInTheDocument();
-
-      // Discover group
-      expect(screen.getByText('Recommendations')).toBeInTheDocument();
-      expect(screen.getByText('Marketplace')).toBeInTheDocument();
-      expect(screen.getByText('Discovery')).toBeInTheDocument();
-
-      // System group
-      expect(screen.getByText('Settings')).toBeInTheDocument();
-    });
-
     it('does not render removed navigation items (Setup, Scrobble Tracks)', () => {
       const authStatus: AuthStatus = {
         discogs: { authenticated: true, username: 'discogs_user' },
@@ -113,6 +181,7 @@ describe('Sidebar', () => {
     });
 
     it('shows correct icons for each navigation item', () => {
+      localStorage.setItem('sidebar-more-open', 'true');
       const authStatus: AuthStatus = {
         discogs: { authenticated: true, username: 'discogs_user' },
         lastfm: { authenticated: true, username: 'lastfm_user' },
@@ -147,9 +216,7 @@ describe('Sidebar', () => {
 
       renderSidebarWithAuth(authStatus, 'collection');
 
-      const collectionButton = screen
-        .getByText('Browse Collection')
-        .closest('button');
+      const collectionButton = screen.getByText('Collection').closest('button');
       expect(collectionButton).toHaveClass('active');
 
       const homeButton = screen.getByText('Home').closest('button');
@@ -181,9 +248,7 @@ describe('Sidebar', () => {
 
       renderSidebarWithAuth(authStatus);
 
-      const collectionButton = screen
-        .getByText('Browse Collection')
-        .closest('button');
+      const collectionButton = screen.getByText('Collection').closest('button');
       const marketplaceButton = screen
         .getByText('Marketplace')
         .closest('button');
@@ -202,9 +267,7 @@ describe('Sidebar', () => {
 
       renderSidebarWithAuth(authStatus);
 
-      const collectionButton = screen
-        .getByText('Browse Collection')
-        .closest('button');
+      const collectionButton = screen.getByText('Collection').closest('button');
       const marketplaceButton = screen
         .getByText('Marketplace')
         .closest('button');
@@ -216,6 +279,7 @@ describe('Sidebar', () => {
     });
 
     it('disables What to Play when either service is not authenticated', () => {
+      localStorage.setItem('sidebar-more-open', 'true');
       const authStatusPartial: AuthStatus = {
         discogs: { authenticated: true, username: 'discogs_user' },
         lastfm: { authenticated: false, username: undefined },
@@ -231,6 +295,7 @@ describe('Sidebar', () => {
     });
 
     it('enables What to Play when both services are authenticated', () => {
+      localStorage.setItem('sidebar-more-open', 'true');
       const authStatus: AuthStatus = {
         discogs: { authenticated: true, username: 'discogs_user' },
         lastfm: { authenticated: true, username: 'lastfm_user' },
@@ -246,6 +311,7 @@ describe('Sidebar', () => {
     });
 
     it('disables History, Discovery, and Stats when Last.fm is not authenticated', () => {
+      localStorage.setItem('sidebar-more-open', 'true');
       const authStatus: AuthStatus = {
         discogs: { authenticated: true, username: 'discogs_user' },
         lastfm: { authenticated: false, username: undefined },
@@ -253,11 +319,9 @@ describe('Sidebar', () => {
 
       renderSidebarWithAuth(authStatus);
 
-      const historyButton = screen
-        .getByText('Scrobble History')
-        .closest('button');
+      const historyButton = screen.getByText('History').closest('button');
       const discoveryButton = screen.getByText('Discovery').closest('button');
-      const statsButton = screen.getByText('Stats Dashboard').closest('button');
+      const statsButton = screen.getByText('Stats').closest('button');
 
       expect(historyButton).toBeDisabled();
       expect(historyButton).toHaveClass('disabled');
@@ -267,7 +331,8 @@ describe('Sidebar', () => {
       expect(statsButton).toHaveClass('disabled');
     });
 
-    it('enables History, Discovery, and Stats when Last.fm is authenticated', () => {
+    it('enables History and Stats with only Last.fm, but not Discovery', () => {
+      localStorage.setItem('sidebar-more-open', 'true');
       const authStatus: AuthStatus = {
         discogs: { authenticated: false, username: undefined },
         lastfm: { authenticated: true, username: 'lastfm_user' },
@@ -275,16 +340,14 @@ describe('Sidebar', () => {
 
       renderSidebarWithAuth(authStatus);
 
-      const historyButton = screen
-        .getByText('Scrobble History')
-        .closest('button');
+      const historyButton = screen.getByText('History').closest('button');
       const discoveryButton = screen.getByText('Discovery').closest('button');
-      const statsButton = screen.getByText('Stats Dashboard').closest('button');
+      const statsButton = screen.getByText('Stats').closest('button');
 
       expect(historyButton).toBeEnabled();
       expect(historyButton).not.toHaveClass('disabled');
-      expect(discoveryButton).toBeEnabled();
-      expect(discoveryButton).not.toHaveClass('disabled');
+      // Its lists are checked against the collection
+      expect(discoveryButton).toBeDisabled();
       expect(statsButton).toBeEnabled();
       expect(statsButton).not.toHaveClass('disabled');
     });
@@ -350,9 +413,7 @@ describe('Sidebar', () => {
       expect(readCollectionViewSnapshotForReturn()).not.toBeNull();
 
       renderSidebarWithAuth(authStatus, ROUTES.RELEASE_DETAILS, onPageChange);
-      await user.click(
-        screen.getByText('Browse Collection').closest('button')!
-      );
+      await user.click(screen.getByText('Collection').closest('button')!);
 
       expect(onPageChange).toHaveBeenCalledWith(ROUTES.COLLECTION);
       expect(readCollectionViewSnapshotForReturn()).toBeNull();
@@ -368,9 +429,7 @@ describe('Sidebar', () => {
 
       renderSidebarWithAuth(authStatus, 'home', onPageChange);
 
-      const collectionButton = screen
-        .getByText('Browse Collection')
-        .closest('button');
+      const collectionButton = screen.getByText('Collection').closest('button');
       await user.click(collectionButton!);
 
       expect(onPageChange).not.toHaveBeenCalled();
@@ -378,17 +437,6 @@ describe('Sidebar', () => {
   });
 
   describe('Status Section', () => {
-    it('displays authentication status section', () => {
-      const authStatus: AuthStatus = {
-        discogs: { authenticated: true, username: 'discogs_user' },
-        lastfm: { authenticated: false, username: undefined },
-      };
-
-      renderSidebarWithAuth(authStatus);
-
-      expect(screen.getByText('Status:')).toBeInTheDocument();
-    });
-
     it('shows connected status for authenticated services', () => {
       const authStatus: AuthStatus = {
         discogs: { authenticated: true, username: 'discogs_user' },
@@ -424,81 +472,12 @@ describe('Sidebar', () => {
       const discogsStatus = screen.getByText(/Discogs:.*Connected/);
       const lastfmStatus = screen.getByText(/Last\.fm:.*Not connected/);
 
-      expect(discogsStatus).toHaveClass('sidebar-status-connected');
-      expect(lastfmStatus).toHaveClass('sidebar-status-disconnected');
-    });
-  });
-
-  describe('Phone drawer', () => {
-    const authStatus: AuthStatus = {
-      discogs: { authenticated: true, username: 'u' },
-      lastfm: { authenticated: true, username: 'u' },
-    };
-
-    const renderDrawer = (mobileOpen: boolean, onMobileClose = jest.fn()) =>
-      render(
-        <AuthProvider value={createMockAuthContext(authStatus)}>
-          <Sidebar
-            currentPage={ROUTES.COLLECTION}
-            onPageChange={jest.fn()}
-            collapsed={false}
-            onCollapsedChange={jest.fn()}
-            isPhone
-            mobileOpen={mobileOpen}
-            onMobileClose={onMobileClose}
-          />
-        </AuthProvider>
+      expect(discogsStatus.parentElement).toHaveClass(
+        'sidebar-status-connected'
       );
-
-    it('is off screen and out of the tab order while closed', () => {
-      renderDrawer(false);
-      const nav = screen.getByRole('navigation', {
-        name: 'Main navigation',
-        hidden: true,
-      });
-      expect(nav).toHaveClass('sidebar--drawer');
-      expect(nav).not.toHaveClass('sidebar--drawer-open');
-      expect(nav).toHaveAttribute('inert');
-    });
-
-    it('shows labels, hides the collapse button and focuses the current page when open', () => {
-      renderDrawer(true);
-      const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-      expect(nav).toHaveClass('sidebar--drawer-open');
-      expect(nav).not.toHaveAttribute('inert');
-      expect(screen.getByText('Browse Collection')).toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: /collapse sidebar/i })
-      ).not.toBeInTheDocument();
-      expect(document.activeElement).toHaveTextContent('Browse Collection');
-    });
-
-    it('closes on Escape', async () => {
-      const onMobileClose = jest.fn();
-      renderDrawer(true, onMobileClose);
-      await userEvent.keyboard('{Escape}');
-      expect(onMobileClose).toHaveBeenCalledWith('dismiss');
-    });
-
-    it('leaves Escape to a dialog open over the drawer', async () => {
-      const onMobileClose = jest.fn();
-      renderDrawer(true, onMobileClose);
-      const dialog = document.createElement('div');
-      dialog.setAttribute('role', 'dialog');
-      document.body.appendChild(dialog);
-      try {
-        await userEvent.keyboard('{Escape}');
-        expect(onMobileClose).not.toHaveBeenCalled();
-      } finally {
-        dialog.remove();
-      }
-    });
-
-    it('closes when the current page is picked again', async () => {
-      const onMobileClose = jest.fn();
-      renderDrawer(true, onMobileClose);
-      await userEvent.click(screen.getByText('Browse Collection'));
-      expect(onMobileClose).toHaveBeenCalledWith('navigate');
+      expect(lastfmStatus.parentElement).toHaveClass(
+        'sidebar-status-disconnected'
+      );
     });
   });
 });
